@@ -8,7 +8,8 @@ export function getAgentPositions(agentIds: string[]): Record<string, [number, n
   const map: Record<string, [number, number, number]> = {};
   const count = Math.max(1, agentIds.length);
   agentIds.forEach((id, idx) => {
-    const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
+    // Start at +PI/4 (front-right) so a single OVERSEER pod never sits directly behind CERBERUS CORE in Overview
+    const angle = (idx / count) * Math.PI * 2 + Math.PI / 4;
     map[id] = [
       Math.cos(angle) * AGENT_RING_RADIUS,
       0,

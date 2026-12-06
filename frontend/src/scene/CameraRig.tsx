@@ -13,7 +13,7 @@ interface CameraRigProps {
 export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera } = useThree();
-  const desiredPos = useRef(new THREE.Vector3(0, 10.5, 14.5));
+  const desiredPos = useRef(new THREE.Vector3(2.8, 10.2, 14.8));
   const desiredTarget = useRef(new THREE.Vector3(0, 0.5, 0));
   const transitioning = useRef(true);
   const initialFlyIn = useRef(true);
@@ -25,7 +25,7 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
       controlsRef.current.target.set(0, -1, 0);
       controlsRef.current.update();
     }
-    desiredPos.current.set(0, 10.5, 14.5);
+    desiredPos.current.set(2.8, 10.2, 14.8);
     desiredTarget.current.set(0, 0.5, 0);
     transitioning.current = true;
     initialFlyIn.current = true;
@@ -37,7 +37,7 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
     }
     initialFlyIn.current = false;
     if (preset === 'overview') {
-      desiredPos.current.set(0, 10.5, 14.5);
+      desiredPos.current.set(2.8, 10.2, 14.8);
       desiredTarget.current.set(0, 0.5, 0);
     } else if (preset === 'topdown') {
       desiredPos.current.set(0, 21.5, 0.01);
