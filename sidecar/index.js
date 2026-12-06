@@ -15513,7 +15513,10 @@ const ROUTES = [
   { m: 'GET', prefix: '/api/runs', h: serveRuns },
   { m: 'GET', qsplit: '/api/audit/export', h: handleAuditExport },
   { m: 'GET', exact: '/api/erp/skills', h: handleErpSkillsList },
+  { m: 'POST', exact: '/api/erp/skills', h: handleErpSkillCreate },
   { m: 'POST', exact: '/api/erp/run', h: handleErpRun },
+  { m: 'GET', exact: '/api/erp/policies', h: handleErpPoliciesGet },
+  { m: 'POST', exact: '/api/erp/policies', h: handleErpPoliciesSave },
   { m: 'GET', qsplit: '/api/recipes/drift', h: serveRecipeDrift },   // qsplit: ?recipeId= narrows
   { m: 'GET', prefix: '/api/autonomy/ledger', h: serveAutonomyLedger },   // NS-0: recent autonomy decisions
   { m: 'GET', prefix: '/api/transcript', h: serveTranscript },
@@ -33699,6 +33702,36 @@ function handleErpSkillsList(_req, res) {
   }
 }
 
+async function handleErpSkillCreate(req, res) {
+  let body;
+  try { body = JSON.parse(await readBody(req, 1 << 16)) || {}; } catch (_) { return respondJson(res, 400, { ok: false, error: 'bad json' }); }
+  try {
+    const out = getErpRuntime().createSkill(body);
+    return respondJson(res, out && out.ok ? 200 : 400, out);
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+function handleErpPoliciesGet(_req, res) {
+  try {
+    return respondJson(res, 200, { ok: true, policies: getErpRuntime().getPolicies() });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+async function handleErpPoliciesSave(req, res) {
+  let body;
+  try { body = JSON.parse(await readBody(req, 1 << 16)) || {}; } catch (_) { return respondJson(res, 400, { ok: false, error: 'bad json' }); }
+  try {
+    const policies = getErpRuntime().savePolicies(body);
+    return respondJson(res, 200, { ok: true, policies });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
 async function handleErpRun(req, res) {
   let body;
   try { body = JSON.parse(await readBody(req, 1 << 16)) || {}; } catch (_) { return respondJson(res, 400, { ok: false, error: 'bad json' }); }
@@ -33721,7 +33754,7 @@ function handleAuditExport(req, res) {
     const erpById = new Map(erpAuditRows.map(r => [r.runId, r]));
     const enriched = stored.map(r => {
       const e = r && erpById.get(r.runId);
-      return e ? Object.assign({}, r, { toolCalls: e.toolCalls, approvals: e.approvals, prompt: r.prompt || e.prompt }) : r;
+      return e ? Object.assign({}, r, { toolCalls: e.toolCalls, approvals: e.approvals, steps: e.steps, diffRows: e.diffRows, prompt: r.prompt || e.prompt }) : r;
     });
     const seen = new Set(enriched.map(r => r && r.runId).filter(Boolean));
     const merged = enriched.concat(erpAuditRows.filter(r => r && !seen.has(r.runId)));
@@ -33763,13 +33796,28 @@ function serveRuns(req, res) {
     // carries it, and each worker row carried up to 24 KB twice on every reconcile). The page sees textLength differ
     // from the missing text and reads the verified delivery projection. Old envelopes without textLength keep their
     // text, and ?runId= (withRunChildren) is unchanged.
+    const erpById = new Map(erpAuditRows.map(r => [r.runId, r]));
     const rows = page.slice(0, limit).filter(r => runView('runs', r)).map(r => {
       const out = withRunTruth(r), d = out.dispatchDelivery;
       if (d && d.state === 'final' && Number.isSafeInteger(d.textLength) && d.textLength > 0 && 'text' in d) {
         out.dispatchDelivery = Object.assign({}, d); delete out.dispatchDelivery.text;
       }
+      const erpRow = out && erpById.get(out.runId);
+      if (erpRow) {
+        out.toolCalls = erpRow.toolCalls;
+        out.approvals = erpRow.approvals;
+        out.steps = erpRow.steps;
+        out.diffRows = erpRow.diffRows;
+        if (!out.prompt && erpRow.prompt) out.prompt = erpRow.prompt;
+      }
       return out;
     });
+    const seenIds = new Set(rows.map(r => r && r.runId).filter(Boolean));
+    for (const er of erpAuditRows) {
+      if (er && !seenIds.has(er.runId) && (agent === '*' || er.agentId === agent)) {
+        rows.unshift(er);
+      }
+    }
     const nextCursor = page.length > limit ? page[limit - 1].runId : '';   // the page's own last row, not the last one shown: a hidden row must not end the paging
     json(200, { runs: rows, nextCursor, snapshotAt });
   } catch (e) {

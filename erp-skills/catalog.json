@@ -18,17 +18,37 @@
     {
       "slug": "invoice-po-reconcile",
       "name": "Invoice-to-PO Reconciliation",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "governanceTier": "commit_write_requires_approval",
       "systems": ["Odoo", "NetSuite", "SAP", "QuickBooks", "PostgreSQL"],
       "triggers": ["manual", "folder_watch"],
       "runnable": true,
-      "summary": "Watches INBOX for vendor CSV/PDF invoices, cross-checks line items against the PO SQL ledger, flags price/quantity variances, and stages an interactive approval card before committing."
+      "summary": "Watches INBOX for vendor CSV/PDF invoices, cross-checks line items against the PO SQL ledger, flags price/quantity variances, and stages an approval card before committing."
+    },
+    {
+      "slug": "three-way-match-ap",
+      "name": "3-Way AP Match (Invoice + PO + Receipt)",
+      "version": "1.0.0",
+      "governanceTier": "commit_write_requires_approval",
+      "systems": ["SAP", "NetSuite", "Odoo", "PostgreSQL"],
+      "triggers": ["manual", "folder_watch"],
+      "runnable": true,
+      "summary": "Matches Vendor Invoice + Purchase Order + Warehouse Receiving Slip line-by-line, flagging short-shipments or unit-price variances before AP payment release."
+    },
+    {
+      "slug": "gl-month-end-reconcile",
+      "name": "GL Month-End Bank Reconciliation",
+      "version": "1.0.0",
+      "governanceTier": "commit_write_requires_approval",
+      "systems": ["NetSuite", "SAP", "QuickBooks", "Odoo", "PostgreSQL"],
+      "triggers": ["manual", "schedule"],
+      "runnable": true,
+      "summary": "Reconciles bank statement CSV transactions against ERP General Ledger entries, isolates unbooked fees/timing diffs, and drafts adjusting journal entries for approval."
     },
     {
       "slug": "inventory-exception-guard",
       "name": "Inventory & Fulfillment Exception Handler",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "governanceTier": "stage_draft",
       "systems": ["Odoo", "NetSuite", "SAP", "PostgreSQL"],
       "triggers": ["nightshift", "schedule", "manual"],
@@ -36,13 +56,43 @@
       "summary": "Night Shift autonomous scan of low-stock SKUs and stalled fulfillment orders; drafts supplier restock POs into OUTBOX and emits structured alert payloads."
     },
     {
+      "slug": "ar-collections-guard",
+      "name": "AR Collections & Credit Exposure Guard",
+      "version": "1.0.0",
+      "governanceTier": "stage_draft",
+      "systems": ["NetSuite", "QuickBooks", "Odoo", "SAP"],
+      "triggers": ["nightshift", "schedule", "manual"],
+      "runnable": true,
+      "summary": "Detects overdue customer AR invoices (30/60/90+ days), checks credit-limit exposure, and stages tiered collection reminder drafts in OUTBOX."
+    },
+    {
+      "slug": "vendor-kyc-onboarding",
+      "name": "Vendor KYC & Tax Compliance Onboarding",
+      "version": "1.0.0",
+      "governanceTier": "stage_draft",
+      "systems": ["SAP", "NetSuite", "Odoo", "QuickBooks"],
+      "triggers": ["manual", "folder_watch"],
+      "runnable": true,
+      "summary": "Validates tax IDs (EIN / GST / VAT), IBAN/routing banking fields, and W-9/COI compliance documents before staging a verified vendor master record in OUTBOX."
+    },
+    {
+      "slug": "contract-clause-auditor",
+      "name": "Vendor Contract Clause Auditor",
+      "version": "1.0.0",
+      "governanceTier": "read_only",
+      "systems": ["Odoo", "NetSuite", "SAP", "PostgreSQL"],
+      "triggers": ["manual", "folder_watch"],
+      "runnable": true,
+      "summary": "Extracts auto-renewal deadlines, Net payment terms, price-escalation clauses, and liability caps from vendor agreements with zero ledger mutation."
+    },
+    {
       "slug": "erp-ledger-audit",
       "name": "ERP Read-Only Ledger Audit",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "governanceTier": "read_only",
       "systems": ["Odoo", "NetSuite", "SAP", "QuickBooks", "PostgreSQL"],
       "triggers": ["manual", "schedule"],
-      "runnable": false,
+      "runnable": true,
       "summary": "Performs non-mutating SQL/API sanity checks across AP/AR subledgers, duplicate vendor bills, and unmapped GL accounts."
     }
   ]
