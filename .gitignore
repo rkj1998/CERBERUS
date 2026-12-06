@@ -1,6 +1,7 @@
 # dependencies
 node_modules/
 frontend/dist/
+*.tsbuildinfo
 
 # OS junk
 Thumbs.db
