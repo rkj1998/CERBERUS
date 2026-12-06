@@ -4,6 +4,22 @@ export type CameraPreset = 'overview' | 'focus' | 'topdown';
 
 export type ViewMode = '3d' | 'graph';
 
+export type ErpGovernanceTier =
+  | 'read_only'
+  | 'stage_draft'
+  | 'commit_write_requires_approval';
+
+export interface ErpSkillInfo {
+  slug: string;
+  name: string;
+  version: string;
+  governanceTier: ErpGovernanceTier;
+  systems: string[];
+  triggers: string[];
+  runnable: boolean;
+  summary: string;
+}
+
 export interface ProviderInfo {
   id: string;
   label: string;

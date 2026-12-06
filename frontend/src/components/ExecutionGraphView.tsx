@@ -4,12 +4,14 @@ import {
   CheckCircle2,
   Clock,
   Cpu,
+  Download,
   GitBranch,
   Search,
   ShieldAlert,
   Wrench,
   XCircle,
 } from 'lucide-react';
+import { downloadComplianceExport } from '../lib/api';
 import { useCommandStore } from '../store/commandStore';
 import type { RunRecord } from '../types/cerberus';
 
@@ -39,6 +41,20 @@ export function ExecutionGraphView() {
   const [filter, setFilter] = useState<'all' | 'ok' | 'error'>('all');
   const [selectedRunId, setSelectedRunId] = useState<string>('');
   const [selectedNodeId, setSelectedNodeId] = useState<string>('');
+  const [exportDigest, setExportDigest] = useState<string>('');
+  const [exportBusy, setExportBusy] = useState<boolean>(false);
+
+  const handleExport = async (fmt: 'json' | 'csv') => {
+    setExportBusy(true);
+    try {
+      const r = await downloadComplianceExport(fmt);
+      if (r.ok && r.digest) {
+        setExportDigest(`${fmt.toUpperCase()} · ${r.digest.slice(0, 22)}…`);
+      }
+    } finally {
+      setExportBusy(false);
+    }
+  };
 
   // Merge live in-flight agents with durable /api/runs history
   const allRuns = useMemo<RunRecord[]>(() => {
@@ -371,6 +387,32 @@ export function ExecutionGraphView() {
                 {f}
               </button>
             ))}
+
+            <span className="h-4 w-px bg-slate-800" />
+
+            <button
+              type="button"
+              disabled={exportBusy}
+              onClick={() => void handleExport('json')}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-100 disabled:opacity-45"
+            >
+              <Download className="h-3 w-3 text-cyan-400" />
+              Export JSON
+            </button>
+            <button
+              type="button"
+              disabled={exportBusy}
+              onClick={() => void handleExport('csv')}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-100 disabled:opacity-45"
+            >
+              <Download className="h-3 w-3 text-emerald-400" />
+              Export CSV
+            </button>
+            {exportDigest && (
+              <span className="hidden rounded border border-emerald-500/35 bg-emerald-950/30 px-2 py-0.5 font-mono text-[9px] text-emerald-300 lg:inline">
+                {exportDigest}
+              </span>
+            )}
           </div>
         </div>
 

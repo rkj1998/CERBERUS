@@ -3,6 +3,7 @@ import {
   ackConsent,
   apiFetch,
   cancelRun,
+  fetchErpSkills,
   fetchHealth,
   fetchProviderModels,
   fetchProviders,
@@ -24,6 +25,8 @@ import type {
   BudgetSnapshot,
   CameraPreset,
   ConduitPulse,
+  ErpGovernanceTier,
+  ErpSkillInfo,
   ModelInfo,
   PendingApproval,
   PermissionsSnapshot,
@@ -83,6 +86,8 @@ export interface CommandState {
   inspectorOpen: boolean;
   inspectorTab: 'transcript' | 'files' | 'approvals';
   providersModalOpen: boolean;
+  erpModalOpen: boolean;
+  erpSkills: ErpSkillInfo[];
   audioEnabled: boolean;
   keychainMode: boolean;
   providers: ProviderInfo[];
@@ -129,6 +134,8 @@ let state: CommandState = {
   inspectorOpen: true,
   inspectorTab: 'transcript',
   providersModalOpen: false,
+  erpModalOpen: false,
+  erpSkills: [],
   audioEnabled: isAudioEnabled(),
   keychainMode: false,
   providers: [],
@@ -638,11 +645,31 @@ export function reconnectSse(): void {
   };
 }
 
+async function pollErpSkills(): Promise<void> {
+  try {
+    const { skills } = await fetchErpSkills();
+    const mapped: ErpSkillInfo[] = skills.map((s) => ({
+      slug: String(s.slug || ''),
+      name: String(s.name || s.slug || ''),
+      version: String(s.version || '1.0.0'),
+      governanceTier: (String(s.governanceTier || 'read_only') as ErpGovernanceTier),
+      systems: Array.isArray(s.systems) ? s.systems.map(String) : [],
+      triggers: Array.isArray(s.triggers) ? s.triggers.map(String) : [],
+      runnable: Boolean(s.runnable),
+      summary: String(s.summary || ''),
+    }));
+    setState({ erpSkills: mapped });
+  } catch {
+    // non-fatal
+  }
+}
+
 export function startCommandStore(): void {
   if (started) return;
   started = true;
   void pollSnapshots();
   void pollProviders(true);
+  void pollErpSkills();
   reconnectSse();
   pollTimer = window.setInterval(() => void pollSnapshots(), 12000);
   pulsePruneTimer = window.setInterval(() => {
@@ -674,6 +701,10 @@ export const commandActions = {
   setProvidersModalOpen(open: boolean) {
     setState({ providersModalOpen: open });
     if (open) void pollProviders(false);
+  },
+  setErpModalOpen(open: boolean) {
+    setState({ erpModalOpen: open });
+    if (open) void pollErpSkills();
   },
   refreshProviders() {
     void pollProviders(false);

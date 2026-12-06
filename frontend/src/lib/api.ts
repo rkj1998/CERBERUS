@@ -202,3 +202,52 @@ export async function fetchRunHistory(limit = 80): Promise<Array<Record<string, 
   const data = (await res.json().catch(() => ({}))) as { runs?: Array<Record<string, unknown>> };
   return Array.isArray(data.runs) ? data.runs : [];
 }
+
+export async function fetchErpSkills(): Promise<{
+  skills: Array<Record<string, unknown>>;
+  recentRuns: Array<Record<string, unknown>>;
+}> {
+  const res = await apiFetch('/api/erp/skills');
+  if (!res.ok) return { skills: [], recentRuns: [] };
+  const data = (await res.json().catch(() => ({}))) as {
+    skills?: Array<Record<string, unknown>>;
+    recentRuns?: Array<Record<string, unknown>>;
+  };
+  return {
+    skills: Array.isArray(data.skills) ? data.skills : [],
+    recentRuns: Array.isArray(data.recentRuns) ? data.recentRuns : [],
+  };
+}
+
+export async function runErpWorkflow(
+  skill: string,
+  agentId = 'agent'
+): Promise<Record<string, unknown>> {
+  const res = await apiFetch('/api/erp/run', {
+    method: 'POST',
+    body: JSON.stringify({ skill, agentId }),
+  });
+  const data = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
+  return data;
+}
+
+export async function downloadComplianceExport(
+  format: 'json' | 'csv'
+): Promise<{ ok: boolean; digest: string; filename: string; error?: string }> {
+  const res = await apiFetch(`/api/audit/export?format=${format}`);
+  if (!res.ok) {
+    return { ok: false, digest: '', filename: '', error: `Export HTTP ${res.status}` };
+  }
+  const digest = res.headers.get('X-Cerberus-Digest') || '';
+  const blob = await res.blob();
+  const filename = `cerberus-compliance-audit-${new Date().toISOString().slice(0, 10)}.${format}`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return { ok: true, digest, filename };
+}

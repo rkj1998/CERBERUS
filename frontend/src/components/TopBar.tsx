@@ -2,6 +2,7 @@ import { motion } from 'motion/react';
 import {
   Activity,
   Box,
+  Building2,
   Camera,
   GitBranch,
   Radio,
@@ -127,6 +128,15 @@ export function TopBar() {
 
       {/* Right: Engines/Providers + Spend + Policy + Audio + Refresh */}
       <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 px-2.5 py-1.5 shadow-lg backdrop-blur-xl">
+        <button
+          type="button"
+          onClick={() => commandActions.setErpModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
+        >
+          <Building2 className="h-3 w-3 text-cyan-400" />
+          <span>ERP</span>
+        </button>
+
         <button
           type="button"
           onClick={() => commandActions.setProvidersModalOpen(true)}

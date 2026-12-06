@@ -6,6 +6,7 @@ import { CrewRail } from './components/CrewRail';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { CommandBar } from './components/CommandBar';
 import { ProviderModal } from './components/ProviderModal';
+import { ErpWorkflowsModal } from './components/ErpWorkflowsModal';
 import { ExecutionGraphView } from './components/ExecutionGraphView';
 import {
   commandActions,
@@ -59,6 +60,7 @@ export function App() {
 
       <CommandBar />
       <ProviderModal />
+      <ErpWorkflowsModal />
     </div>
   );
 }
