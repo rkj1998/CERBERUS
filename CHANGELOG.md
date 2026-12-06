@@ -4,6 +4,21 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Phase 3 — Cinematic Polish, Provider Onboarding & Live Execution Graph (2026-12-06)
+- **3D Visual & Material Overhaul (`frontend/src/scene/`):**
+  - Added procedural studio `<Environment resolution={256}>` with overhead and rim `<Lightformer>` strips, directional rim lighting, `<ContactShadows>`, and radial floor circuit markings in `CommandScene.tsx`.
+  - Upgraded `CentralCore.tsx`, `AgentPod.tsx`, and peripheral relay pylons in `DataConduits.tsx` into multi-tiered architectural obsidian-and-titanium assemblies with beveled bases, recessed glowing light wells, counter-rotating gyroscopic rings, and translucent `MeshPhysicalMaterial` glass containment shrouds.
+  - Added visible smoked-glass/titanium fiber-optic conduit casings across all topology paths at rest while keeping bright high-energy data pulses strictly bound to live `agent.tool_call`, `crew.tool_step`, and `workitem.*` events.
+  - Added a smooth, skippable initial WebGL camera fly-in in `CameraRig.tsx` settling into the Overview preset.
+- **Provider & Engine Setup Modal (`frontend/src/components/ProviderModal.tsx`):**
+  - Added `Engines` trigger in `TopBar.tsx` with gentle first-boot auto-prompt when no provider key or local Ollama model is configured.
+  - Wired OpenRouter BYOK, Anthropic, OpenAI, Google/Gemini (+ Google Workspace OAuth), and local Ollama (`127.0.0.1:11434` probe + model list) directly to sidecar `/api/providers*` and `/api/models/ollama` endpoints with zero browser credential storage.
+- **2D Live Execution Graph & Audit Ledger (`frontend/src/components/ExecutionGraphView.tsx`):**
+  - Added `3D Floor` / `Graph & Ledger` switcher pill in `TopBar.tsx` animated via `motion/react` `layoutId`.
+  - Built an interactive node-based Execution DAG and filterable Audit Ledger reading live `/api/runs` history and real-time SSE/NDJSON steps (prompts, tool args, approvals, latency, USD cost).
+- **Opt-In Web Audio UI Feedback (`frontend/src/lib/audio.ts`):**
+  - Added a zero-asset Web Audio synthesizer with subtle low-frequency chimes for `permission.prompt`, `agent.run.end`, and `agent.run.error`, toggled via a mute/unmute button in `TopBar.tsx`.
+
 ### Phase 2 — Cinematic 3D Command Center (2026-12-06)
 - **React 19 + TypeScript + Vite + Tailwind CSS + R3F Frontend (`frontend/`):**
   - Scaffolded Vite 6 + React 19 + TypeScript + Tailwind CSS v4 + `@react-three/fiber` + `@react-three/drei` + `@react-three/postprocessing` + `motion/react` while preserving all 44 shared CommonJS `frontend/app/` modules and `recipe-catalog/` via `frontend/app/package.json` (`"type": "commonjs"`).
