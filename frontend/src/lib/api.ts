@@ -231,6 +231,46 @@ export async function runErpWorkflow(
   return data;
 }
 
+export async function createCustomErpSkill(input: {
+  name: string;
+  description: string;
+  systems: string[];
+  governanceTier: string;
+  instructions: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/erp/skills', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  const data = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as {
+    ok?: boolean;
+    error?: string;
+  };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function fetchErpPolicies(): Promise<Record<string, unknown> | null> {
+  const res = await apiFetch('/api/erp/policies');
+  if (!res.ok) return null;
+  const data = (await res.json().catch(() => null)) as { policies?: Record<string, unknown> } | null;
+  return data?.policies || null;
+}
+
+export async function saveErpPolicies(
+  patch: Record<string, unknown>
+): Promise<{ ok: boolean; policies?: Record<string, unknown>; error?: string }> {
+  const res = await apiFetch('/api/erp/policies', {
+    method: 'POST',
+    body: JSON.stringify(patch),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    policies?: Record<string, unknown>;
+    error?: string;
+  };
+  return { ok: Boolean(res.ok && data.ok !== false), policies: data.policies, error: data.error };
+}
+
 export async function downloadComplianceExport(
   format: 'json' | 'csv'
 ): Promise<{ ok: boolean; digest: string; filename: string; error?: string }> {

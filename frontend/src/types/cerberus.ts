@@ -9,6 +9,46 @@ export type ErpGovernanceTier =
   | 'stage_draft'
   | 'commit_write_requires_approval';
 
+export type ThemePreset = 'obsidian-cyan' | 'emerald-ops' | 'titanium-amber';
+
+export interface ErpPolicies {
+  autoApproveVarianceUsd: number;
+  autoApproveVariancePct: number;
+  dailySpendCapUsd: number;
+  nightShiftEnabled: boolean;
+  workspaceTitle: string;
+  themePreset: ThemePreset;
+  updatedAt?: string | null;
+}
+
+export interface ExecutionStepRecord {
+  id: string;
+  label: string;
+  kind: 'read' | 'query' | 'analyze' | 'approval' | 'commit' | 'outbox' | string;
+  status: 'ok' | 'running' | 'warn' | 'error' | 'neutral';
+  startedAt: number;
+  durationMs: number;
+  businessSummary: string;
+  inputJson?: unknown;
+  outputJson?: unknown;
+}
+
+export interface BusinessDiffRow {
+  item: string;
+  field: string;
+  expected: string;
+  actual: string;
+  variance: string;
+  status: 'matched' | 'flagged';
+}
+
+export interface SseEventLogEntry {
+  id: string;
+  ts: number;
+  name: string;
+  payload: Record<string, unknown>;
+}
+
 export interface ErpSkillInfo {
   slug: string;
   name: string;
@@ -17,7 +57,9 @@ export interface ErpSkillInfo {
   systems: string[];
   triggers: string[];
   runnable: boolean;
+  custom?: boolean;
   summary: string;
+  instructions?: string;
 }
 
 export interface ProviderInfo {
@@ -66,6 +108,8 @@ export interface RunRecord {
     tool?: string;
     decision?: string;
   }>;
+  steps?: ExecutionStepRecord[];
+  diffRows?: BusinessDiffRow[];
 }
 
 export interface WorkspaceFileRef {

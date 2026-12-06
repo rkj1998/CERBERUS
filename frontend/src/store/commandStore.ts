@@ -3,12 +3,14 @@ import {
   ackConsent,
   apiFetch,
   cancelRun,
+  fetchErpPolicies,
   fetchErpSkills,
   fetchHealth,
   fetchProviderModels,
   fetchProviders,
   fetchRunHistory,
   postConsent,
+  saveErpPolicies,
   streamAgentRun,
 } from '../lib/api';
 import {
@@ -23,16 +25,21 @@ import type {
   AgentNode,
   AgentVisualState,
   BudgetSnapshot,
+  BusinessDiffRow,
   CameraPreset,
   ConduitPulse,
   ErpGovernanceTier,
+  ErpPolicies,
   ErpSkillInfo,
+  ExecutionStepRecord,
   ModelInfo,
   PendingApproval,
   PermissionsSnapshot,
   ProviderInfo,
   RunRecord,
+  SseEventLogEntry,
   SseStatus,
+  ThemePreset,
   ToolCallRecord,
   TranscriptEntry,
   ViewMode,
@@ -88,6 +95,8 @@ export interface CommandState {
   providersModalOpen: boolean;
   erpModalOpen: boolean;
   erpSkills: ErpSkillInfo[];
+  policies: ErpPolicies;
+  sseLog: SseEventLogEntry[];
   audioEnabled: boolean;
   keychainMode: boolean;
   providers: ProviderInfo[];
@@ -136,6 +145,15 @@ let state: CommandState = {
   providersModalOpen: false,
   erpModalOpen: false,
   erpSkills: [],
+  policies: {
+    autoApproveVarianceUsd: 50,
+    autoApproveVariancePct: 2,
+    dailySpendCapUsd: 25,
+    nightShiftEnabled: true,
+    workspaceTitle: 'CERBERUS',
+    themePreset: 'obsidian-cyan',
+  },
+  sseLog: [],
   audioEnabled: isAudioEnabled(),
   keychainMode: false,
   providers: [],
@@ -239,6 +257,13 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
   const p = rawPayload || {};
   const agentId = String(p.agentId || 'agent');
   const runId = String(p.runId || '');
+
+  setState({
+    sseLog: [
+      { id: nextId('ev'), ts: Date.now(), name, payload: p },
+      ...state.sseLog.slice(0, 149),
+    ],
+  });
 
   switch (name) {
     case 'agent.run.start': {
@@ -587,6 +612,8 @@ async function pollRuns(): Promise<void> {
       summary: r.summary ? String(r.summary) : undefined,
       toolCalls: Array.isArray(r.toolCalls) ? (r.toolCalls as RunRecord['toolCalls']) : undefined,
       approvals: Array.isArray(r.approvals) ? (r.approvals as RunRecord['approvals']) : undefined,
+      steps: Array.isArray(r.steps) ? (r.steps as ExecutionStepRecord[]) : undefined,
+      diffRows: Array.isArray(r.diffRows) ? (r.diffRows as BusinessDiffRow[]) : undefined,
     }));
     setState({ runs });
   } catch {
@@ -647,7 +674,10 @@ export function reconnectSse(): void {
 
 async function pollErpSkills(): Promise<void> {
   try {
-    const { skills } = await fetchErpSkills();
+    const [{ skills }, pol] = await Promise.all([
+      fetchErpSkills(),
+      fetchErpPolicies(),
+    ]);
     const mapped: ErpSkillInfo[] = skills.map((s) => ({
       slug: String(s.slug || ''),
       name: String(s.name || s.slug || ''),
@@ -656,9 +686,22 @@ async function pollErpSkills(): Promise<void> {
       systems: Array.isArray(s.systems) ? s.systems.map(String) : [],
       triggers: Array.isArray(s.triggers) ? s.triggers.map(String) : [],
       runnable: Boolean(s.runnable),
+      custom: Boolean(s.custom),
       summary: String(s.summary || ''),
+      instructions: s.instructions ? String(s.instructions) : undefined,
     }));
-    setState({ erpSkills: mapped });
+    const nextPolicies: ErpPolicies = pol
+      ? {
+          autoApproveVarianceUsd: Number(pol.autoApproveVarianceUsd ?? 50),
+          autoApproveVariancePct: Number(pol.autoApproveVariancePct ?? 2),
+          dailySpendCapUsd: Number(pol.dailySpendCapUsd ?? 25),
+          nightShiftEnabled: Boolean(pol.nightShiftEnabled ?? true),
+          workspaceTitle: String(pol.workspaceTitle || 'CERBERUS'),
+          themePreset: (String(pol.themePreset || 'obsidian-cyan') as ThemePreset),
+          updatedAt: pol.updatedAt ? String(pol.updatedAt) : null,
+        }
+      : state.policies;
+    setState({ erpSkills: mapped, policies: nextPolicies });
   } catch {
     // non-fatal
   }
@@ -705,6 +748,16 @@ export const commandActions = {
   setErpModalOpen(open: boolean) {
     setState({ erpModalOpen: open });
     if (open) void pollErpSkills();
+  },
+  refreshErp() {
+    void pollErpSkills();
+  },
+  async updatePolicies(patch: Partial<ErpPolicies>) {
+    const r = await saveErpPolicies(patch as Record<string, unknown>);
+    if (r.ok && r.policies) {
+      await pollErpSkills();
+    }
+    return r;
   },
   refreshProviders() {
     void pollProviders(false);
