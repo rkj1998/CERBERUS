@@ -1,67 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cerberus — Diagnostic Shell</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="diagnostic.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cerberus — Command Center</title>
+  <link rel="icon" href="data:," />
 </head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark">CERBERUS</span>
-      <span class="brand-sub">Diagnostic Shell</span>
-    </div>
-    <div class="status-group">
-      <span id="health-pill" class="pill pill-muted">HEALTH: …</span>
-      <span id="sse-pill" class="pill pill-muted">SSE: CONNECTING</span>
-      <span id="cursor-label" class="meta">cursor: —</span>
-      <button id="btn-refresh" type="button" class="btn">Refresh</button>
-      <button id="btn-reconnect" type="button" class="btn">Reconnect SSE</button>
-    </div>
-  </header>
-
-  <main class="grid">
-    <section class="panel" aria-labelledby="h-agents">
-      <div class="panel-head">
-        <h2 id="h-agents">Agent States</h2>
-        <span id="agent-count" class="count">0</span>
-      </div>
-      <div id="agents-body" class="panel-body empty">No active agents reported.</div>
-    </section>
-
-    <section class="panel" aria-labelledby="h-tools">
-      <div class="panel-head">
-        <h2 id="h-tools">Active Tool Calls</h2>
-        <span id="tool-count" class="count">0</span>
-      </div>
-      <div id="tools-body" class="panel-body empty">No active or recent tool calls.</div>
-    </section>
-
-    <section class="panel" aria-labelledby="h-approvals">
-      <div class="panel-head">
-        <h2 id="h-approvals">Pending Approvals</h2>
-        <span id="approval-count" class="count">0</span>
-      </div>
-      <div id="approvals-body" class="panel-body empty">No pending approvals.</div>
-      <div id="permissions-meta" class="panel-foot">Permissions: loading…</div>
-    </section>
-
-    <section class="panel panel-wide" aria-labelledby="h-stream">
-      <div class="panel-head">
-        <h2 id="h-stream">Live SSE Stream</h2>
-        <div class="stream-controls">
-          <input id="stream-filter" type="search" placeholder="Filter event name…" aria-label="Filter SSE events">
-          <span id="event-count" class="count">0</span>
-          <button id="btn-clear" type="button" class="btn btn-sm">Clear</button>
-        </div>
-      </div>
-      <div id="stream-body" class="panel-body log-body empty">Waiting for SSE frames on /api/channels/events…</div>
-    </section>
-  </main>
-
-  <script src="app/apiticket.js"></script>
-  <script src="diagnostic.js"></script>
+<body class="bg-[#07090d] text-slate-100 antialiased overflow-hidden selection:bg-cyan-500/30 selection:text-cyan-100">
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

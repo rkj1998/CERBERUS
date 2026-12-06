@@ -1,5 +1,6 @@
 # dependencies
 node_modules/
+frontend/dist/
 
 # OS junk
 Thumbs.db

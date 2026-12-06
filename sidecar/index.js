@@ -35227,10 +35227,17 @@ async function serveStatic(req, res) {
   try {
     const url = decodeURIComponent((req.url || '/').split('?')[0]);
     const rel = (url === '/' ? 'index.html' : url.replace(/^\/+/, ''));
-    const abs = path.resolve(FRONTEND, rel);
-    if (abs !== FRONTEND && abs.indexOf(FRONTEND + path.sep) !== 0) { res.writeHead(403); return res.end('forbidden'); }
+    const distRoot = path.resolve(FRONTEND, 'dist');
+    const useDist = fs.existsSync(path.join(distRoot, 'index.html'));
+    const primaryRoot = useDist ? distRoot : FRONTEND;
+    let abs = path.resolve(primaryRoot, rel);
+    if (abs !== primaryRoot && abs.indexOf(primaryRoot + path.sep) !== 0) { res.writeHead(403); return res.end('forbidden'); }
+    if (useDist && !fs.existsSync(abs)) {
+      const fallback = path.resolve(FRONTEND, rel);
+      if (fallback.indexOf(FRONTEND + path.sep) === 0 && fs.existsSync(fallback)) abs = fallback;
+    }
     let data = await fsp.readFile(abs);
-    const isAppPage = abs.toLowerCase() === path.resolve(FRONTEND, 'index.html').toLowerCase();
+    const isAppPage = abs.toLowerCase() === path.resolve(primaryRoot, 'index.html').toLowerCase();
     let scriptNonce = '';
     if (isAppPage) {
       const sock = req.socket || {};
