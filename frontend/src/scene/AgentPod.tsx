@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
@@ -12,7 +12,7 @@ interface AgentPodProps {
 }
 
 const STATE_COLOR: Record<AgentVisualState, string> = {
-  idle: '#475569',
+  idle: '#64748b',
   streaming: '#22d3ee',
   approval: '#f59e0b',
   error: '#ef4444',
@@ -20,30 +20,38 @@ const STATE_COLOR: Record<AgentVisualState, string> = {
 
 export function AgentPod({ agent, position, selected, onSelect }: AgentPodProps) {
   const coreRef = useRef<THREE.Mesh>(null);
+  const ringRef = useRef<THREE.Mesh>(null);
   const coreMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const beaconMatRef = useRef<THREE.MeshStandardMaterial>(null);
 
   const hex = STATE_COLOR[agent.visualState] || STATE_COLOR.idle;
 
+  const stanchions = useMemo(() => [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3], []);
+
   useFrame((state, delta) => {
     const t = state.clock.elapsedTime;
     if (coreRef.current) {
-      coreRef.current.rotation.y += delta * (agent.visualState === 'streaming' ? 0.9 : 0.18);
-      coreRef.current.position.y = 0.95 + Math.sin(t * 2 + position[0]) * 0.04;
+      coreRef.current.rotation.y += delta * (agent.visualState === 'streaming' ? 1.15 : 0.24);
+      coreRef.current.position.y = 1.12 + Math.sin(t * 2.1 + position[0]) * 0.045;
+    }
+    if (ringRef.current) {
+      ringRef.current.rotation.z -= delta * (agent.visualState === 'streaming' ? 0.95 : 0.2);
+      ringRef.current.rotation.x = Math.PI / 2.2 + Math.sin(t * 1.2) * 0.12;
     }
     if (coreMatRef.current) {
       if (agent.visualState === 'streaming') {
-        coreMatRef.current.emissiveIntensity = 1.35 + Math.sin(t * 5.2) * 0.65;
+        coreMatRef.current.emissiveIntensity = 1.45 + Math.sin(t * 5.2) * 0.65;
       } else if (agent.visualState === 'approval') {
-        coreMatRef.current.emissiveIntensity = 1.4 + Math.sin(t * 7.5) * 0.7;
+        coreMatRef.current.emissiveIntensity = 1.5 + Math.sin(t * 7.5) * 0.7;
       } else if (agent.visualState === 'error') {
-        coreMatRef.current.emissiveIntensity = 1.7;
+        coreMatRef.current.emissiveIntensity = 1.8;
       } else {
-        coreMatRef.current.emissiveIntensity = 0.22;
+        coreMatRef.current.emissiveIntensity = 0.35;
       }
     }
     if (beaconMatRef.current) {
-      beaconMatRef.current.opacity = agent.visualState === 'approval' ? 0.28 + Math.sin(t * 6) * 0.14 : 0;
+      beaconMatRef.current.opacity =
+        agent.visualState === 'approval' ? 0.28 + Math.sin(t * 6) * 0.14 : 0;
     }
   });
 
@@ -55,69 +63,114 @@ export function AgentPod({ agent, position, selected, onSelect }: AgentPodProps)
         onSelect();
       }}
     >
-      {/* Hexagonal obsidian pedestal */}
-      <mesh position={[0, 0.14, 0]} receiveShadow castShadow>
-        <cylinderGeometry args={[0.92, 1.08, 0.28, 6]} />
-        <meshStandardMaterial color="#0f141d" metalness={0.88} roughness={0.3} />
+      {/* Tier 1: Beveled hexagonal obsidian plinth */}
+      <mesh position={[0, 0.12, 0]} receiveShadow castShadow>
+        <cylinderGeometry args={[1.0, 1.18, 0.24, 6]} />
+        <meshStandardMaterial color="#0e141f" metalness={0.88} roughness={0.28} />
       </mesh>
 
-      {/* Titanium collar */}
-      <mesh position={[0, 0.34, 0]} receiveShadow>
-        <cylinderGeometry args={[0.7, 0.78, 0.12, 6]} />
-        <meshStandardMaterial color="#273142" metalness={0.92} roughness={0.22} />
+      {/* Tier 2: Brushed titanium collar */}
+      <mesh position={[0, 0.3, 0]} receiveShadow castShadow>
+        <cylinderGeometry args={[0.78, 0.88, 0.14, 6]} />
+        <meshStandardMaterial color="#2c384b" metalness={0.94} roughness={0.18} />
       </mesh>
 
-      {/* Emissive state ring */}
-      <mesh position={[0, 0.41, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.56, 0.66, 32]} />
+      {/* Recessed glowing state light well */}
+      <mesh position={[0, 0.38, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.52, 0.68, 36]} />
         <meshStandardMaterial
           color={hex}
           emissive={hex}
-          emissiveIntensity={agent.visualState === 'idle' ? 0.3 : 1.5}
+          emissiveIntensity={agent.visualState === 'idle' ? 0.45 : 1.65}
           toneMapped={false}
           side={THREE.DoubleSide}
         />
       </mesh>
 
-      {/* Selected indicator outer ring */}
+      {/* 3 Vertical titanium stanchion ribs */}
+      {stanchions.map((angle, i) => (
+        <group key={i} rotation={[0, angle, 0]}>
+          <mesh position={[0.68, 1.04, 0]} castShadow>
+            <boxGeometry args={[0.07, 1.32, 0.11]} />
+            <meshStandardMaterial color="#3c4a60" metalness={0.94} roughness={0.18} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Translucent glass containment shroud */}
+      <mesh position={[0, 1.05, 0]}>
+        <cylinderGeometry args={[0.62, 0.66, 1.24, 24, 1, true]} />
+        <meshPhysicalMaterial
+          color="#101d30"
+          metalness={0.08}
+          roughness={0.08}
+          transmission={0.75}
+          thickness={0.3}
+          ior={1.45}
+          clearcoat={1}
+          transparent
+          opacity={0.38}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* Upper titanium crown ring */}
+      <mesh position={[0, 1.69, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.65, 0.036, 12, 24]} />
+        <meshStandardMaterial color="#475569" metalness={0.94} roughness={0.18} />
+      </mesh>
+
+      {/* Selected indicator floor halo */}
       {selected && (
-        <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[1.18, 1.26, 48]} />
+        <mesh position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[1.26, 1.36, 48]} />
           <meshStandardMaterial
             color="#38bdf8"
             emissive="#38bdf8"
-            emissiveIntensity={1.2}
+            emissiveIntensity={1.3}
             toneMapped={false}
             side={THREE.DoubleSide}
           />
         </mesh>
       )}
 
-      {/* Faceted obsidian-and-emissive pod node */}
-      <mesh ref={coreRef} position={[0, 0.95, 0]} castShadow>
-        <dodecahedronGeometry args={[0.38, 0]} />
+      {/* Gyroscopic inner telemetry ring */}
+      <mesh ref={ringRef} position={[0, 1.12, 0]}>
+        <torusGeometry args={[0.48, 0.02, 12, 36]} />
         <meshStandardMaterial
-          ref={coreMatRef}
-          color="#111827"
+          color={hex}
           emissive={hex}
-          emissiveIntensity={0.25}
-          metalness={0.86}
-          roughness={0.18}
+          emissiveIntensity={agent.visualState === 'idle' ? 0.35 : 1.3}
           toneMapped={false}
         />
       </mesh>
 
-      {/* Amber vertical beacon column only on pending approval */}
+      {/* Suspended faceted core */}
+      <mesh ref={coreRef} position={[0, 1.12, 0]} castShadow>
+        <dodecahedronGeometry args={[0.32, 0]} />
+        <meshStandardMaterial
+          ref={coreMatRef}
+          color="#111827"
+          emissive={hex}
+          emissiveIntensity={0.35}
+          metalness={0.9}
+          roughness={0.14}
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* Amber vertical beacon column strictly on pending approval */}
       {agent.visualState === 'approval' && (
-        <mesh position={[0, 2.2, 0]}>
-          <cylinderGeometry args={[0.08, 0.35, 3.4, 16, 1, true]} />
+        <mesh position={[0, 2.5, 0]}>
+          <cylinderGeometry args={[0.08, 0.34, 3.6, 16, 1, true]} />
           <meshStandardMaterial
             ref={beaconMatRef}
             color="#f59e0b"
             emissive="#f59e0b"
-            emissiveIntensity={1.6}
+            emissiveIntensity={1.7}
             transparent
-            opacity={0.3}
+            opacity={0.32}
             side={THREE.DoubleSide}
             depthWrite={false}
             toneMapped={false}
@@ -125,13 +178,13 @@ export function AgentPod({ agent, position, selected, onSelect }: AgentPodProps)
         </mesh>
       )}
 
-      {/* Spatial telemetry label */}
-      <Html position={[0, 1.85, 0]} center distanceFactor={14} zIndexRange={[10, 0]}>
+      {/* Floating telemetry label */}
+      <Html position={[0, 2.15, 0]} center distanceFactor={14} zIndexRange={[10, 0]}>
         <div
-          className={`pointer-events-none select-none rounded border px-2 py-0.5 text-center font-mono text-[10px] backdrop-blur-md ${
+          className={`pointer-events-none select-none rounded-md border px-2 py-0.5 text-center font-mono text-[10px] shadow-md backdrop-blur-md ${
             selected
-              ? 'border-cyan-400/70 bg-[#0b1220]/90 text-cyan-100'
-              : 'border-slate-700/60 bg-[#090c12]/80 text-slate-300'
+              ? 'border-cyan-400/75 bg-[#0b1322]/90 text-cyan-100'
+              : 'border-slate-600/60 bg-[#080c14]/82 text-slate-300'
           }`}
         >
           <div className="font-semibold">{agent.label}</div>

@@ -14,13 +14,31 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera } = useThree();
   const desiredPos = useRef(new THREE.Vector3(0, 10.5, 14.5));
-  const desiredTarget = useRef(new THREE.Vector3(0, 0.4, 0));
+  const desiredTarget = useRef(new THREE.Vector3(0, 0.5, 0));
   const transitioning = useRef(true);
+  const initialFlyIn = useRef(true);
+
+  // Initial cinematic camera fly-in on mount, settling into Overview; skipped on any user input
+  useEffect(() => {
+    camera.position.set(-14, 17, 22);
+    if (controlsRef.current) {
+      controlsRef.current.target.set(0, -1, 0);
+      controlsRef.current.update();
+    }
+    desiredPos.current.set(0, 10.5, 14.5);
+    desiredTarget.current.set(0, 0.5, 0);
+    transitioning.current = true;
+    initialFlyIn.current = true;
+  }, [camera]);
 
   useEffect(() => {
+    if (initialFlyIn.current && preset === 'overview') {
+      return;
+    }
+    initialFlyIn.current = false;
     if (preset === 'overview') {
       desiredPos.current.set(0, 10.5, 14.5);
-      desiredTarget.current.set(0, 0.4, 0);
+      desiredTarget.current.set(0, 0.5, 0);
     } else if (preset === 'topdown') {
       desiredPos.current.set(0, 21.5, 0.01);
       desiredTarget.current.set(0, 0, 0);
@@ -29,23 +47,25 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
       const dir = new THREE.Vector3(x, 0, z);
       if (dir.lengthSq() < 0.01) dir.set(0, 0, 1);
       dir.normalize();
-      desiredPos.current.set(x + dir.x * 4.4, y + 3.4, z + dir.z * 4.4);
-      desiredTarget.current.set(x, y + 0.85, z);
+      desiredPos.current.set(x + dir.x * 4.5, y + 3.5, z + dir.z * 4.5);
+      desiredTarget.current.set(x, y + 0.95, z);
     }
     transitioning.current = true;
   }, [preset, selectedAgentPos[0], selectedAgentPos[1], selectedAgentPos[2]]);
 
   useFrame((_, delta) => {
     if (!transitioning.current || !controlsRef.current) return;
-    const alpha = 1 - Math.exp(-delta * 4.5);
+    const rate = initialFlyIn.current ? 2.1 : 4.5;
+    const alpha = 1 - Math.exp(-delta * rate);
     camera.position.lerp(desiredPos.current, alpha);
     controlsRef.current.target.lerp(desiredTarget.current, alpha);
     controlsRef.current.update();
     if (
-      camera.position.distanceTo(desiredPos.current) < 0.05 &&
-      controlsRef.current.target.distanceTo(desiredTarget.current) < 0.05
+      camera.position.distanceTo(desiredPos.current) < 0.06 &&
+      controlsRef.current.target.distanceTo(desiredTarget.current) < 0.06
     ) {
       transitioning.current = false;
+      initialFlyIn.current = false;
     }
   });
 
@@ -56,10 +76,11 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
       enableDamping
       dampingFactor={0.06}
       minDistance={3.5}
-      maxDistance={32}
-      maxPolarAngle={Math.PI / 2 - 0.06}
+      maxDistance={34}
+      maxPolarAngle={Math.PI / 2 - 0.05}
       onStart={() => {
         transitioning.current = false;
+        initialFlyIn.current = false;
       }}
     />
   );

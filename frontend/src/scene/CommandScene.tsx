@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
+import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { commandActions, useCommandStore } from '../store/commandStore';
@@ -15,24 +16,56 @@ import { DataConduits } from './DataConduits';
 import { CameraRig } from './CameraRig';
 
 function ObsidianFloor() {
+  const radialSpokes = useMemo(() => {
+    const angles: number[] = [];
+    for (let i = 0; i < 12; i++) angles.push((i / 12) * Math.PI * 2);
+    return angles;
+  }, []);
+
   return (
     <group>
-      {/* Matte obsidian base deck */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-        <circleGeometry args={[28, 72]} />
-        <meshStandardMaterial color="#070a10" metalness={0.78} roughness={0.42} />
+      {/* Brushed obsidian deck */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.005, 0]} receiveShadow>
+        <circleGeometry args={[30, 96]} />
+        <meshStandardMaterial color="#090d14" metalness={0.82} roughness={0.34} />
       </mesh>
 
-      {/* Architectural titanium concentric rings */}
-      {[2.2, AGENT_RING_RADIUS, PERIPHERAL_RING_RADIUS, 13.5].map((r) => (
-        <mesh key={r} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]}>
-          <ringGeometry args={[r - 0.03, r + 0.03, 96]} />
-          <meshStandardMaterial color="#1f2937" metalness={0.9} roughness={0.25} side={THREE.DoubleSide} />
-        </mesh>
+      {/* Subtle etched titanium concentric circuit rings */}
+      {[2.35, AGENT_RING_RADIUS - 0.9, AGENT_RING_RADIUS, AGENT_RING_RADIUS + 0.9, PERIPHERAL_RING_RADIUS, 13.4].map(
+        (r, i) => (
+          <mesh key={r} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, 0]}>
+            <ringGeometry args={[r - (i % 2 === 0 ? 0.032 : 0.016), r + (i % 2 === 0 ? 0.032 : 0.016), 96]} />
+            <meshStandardMaterial
+              color={i === 2 || i === 4 ? '#334155' : '#1e293b'}
+              metalness={0.92}
+              roughness={0.22}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        )
+      )}
+
+      {/* Radial floor circuit spokes & compass ticks */}
+      {radialSpokes.map((angle, idx) => (
+        <group key={idx} rotation={[0, angle, 0]}>
+          <mesh position={[6.8, 0.007, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[8.8, 0.022]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.9} roughness={0.28} />
+          </mesh>
+          <mesh position={[13.85, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[0.55, 0.05]} />
+            <meshStandardMaterial
+              color="#38bdf8"
+              emissive="#0ea5e9"
+              emissiveIntensity={0.45}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
       ))}
 
-      {/* Subtle architectural grid */}
-      <gridHelper args={[44, 44, '#1e293b', '#0f172a']} position={[0, 0.004, 0]} />
+      {/* Subtle architectural micro-grid */}
+      <gridHelper args={[44, 44, '#1e293b', '#0d1422']} position={[0, 0.003, 0]} />
     </group>
   );
 }
@@ -41,7 +74,10 @@ export function CommandScene() {
   const store = useCommandStore();
 
   const agentList = useMemo(
-    () => Object.values(store.agents).sort((a, b) => (a.agentId === 'agent' ? -1 : b.agentId === 'agent' ? 1 : a.agentId.localeCompare(b.agentId))),
+    () =>
+      Object.values(store.agents).sort((a, b) =>
+        a.agentId === 'agent' ? -1 : b.agentId === 'agent' ? 1 : a.agentId.localeCompare(b.agentId)
+      ),
     [store.agents]
   );
 
@@ -51,7 +87,6 @@ export function CommandScene() {
   );
 
   const peripheralPositions = useMemo(() => getPeripheralPositions(), []);
-
   const selectedPos = agentPositions[store.selectedAgentId] || [0, 0, 0];
   const hasActiveRuns = agentList.some((a) => a.visualState === 'streaming');
 
@@ -60,25 +95,75 @@ export function CommandScene() {
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [0, 10.5, 14.5], fov: 42, near: 0.1, far: 120 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+        camera={{ position: [-14, 17, 22], fov: 42, near: 0.1, far: 140 }}
+        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
       >
-        <color attach="background" args={['#07090d']} />
-        <fog attach="fog" args={['#07090d', 18, 42]} />
+        <color attach="background" args={['#06090f']} />
+        <fog attach="fog" args={['#06090f', 20, 48]} />
 
-        {/* Obsidian-and-titanium architectural lighting */}
-        <ambientLight intensity={0.35} color="#94a3b8" />
+        {/* Procedural studio environment for crisp specular titanium & glass reflections */}
+        <Environment resolution={256} frames={1}>
+          {/* Overhead cool-white architectural light strip */}
+          <Lightformer
+            form="rect"
+            intensity={2.4}
+            color="#e2f1ff"
+            scale={[18, 2.5, 1]}
+            position={[0, 12, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+          />
+          {/* Left cyan-titanium rim strip */}
+          <Lightformer
+            form="rect"
+            intensity={1.8}
+            color="#38bdf8"
+            scale={[14, 2, 1]}
+            position={[-14, 6, -4]}
+            rotation={[0, Math.PI / 2, 0]}
+          />
+          {/* Right silver-indigo rim strip */}
+          <Lightformer
+            form="rect"
+            intensity={1.5}
+            color="#a5b4fc"
+            scale={[14, 2, 1]}
+            position={[14, 6, -4]}
+            rotation={[0, -Math.PI / 2, 0]}
+          />
+          {/* Back horizon accent bar */}
+          <Lightformer
+            form="ring"
+            intensity={1.1}
+            color="#cbd5e1"
+            scale={10}
+            position={[0, 7, -15]}
+          />
+        </Environment>
+
+        {/* Studio key + rim lighting */}
+        <ambientLight intensity={0.28} color="#94a3b8" />
         <directionalLight
-          position={[8, 16, 10]}
-          intensity={1.35}
-          color="#e2e8f0"
+          position={[9, 18, 11]}
+          intensity={1.6}
+          color="#f1f5f9"
           castShadow
           shadow-mapSize={[1024, 1024]}
+          shadow-bias={-0.0004}
         />
-        <pointLight position={[-10, 6, -8]} intensity={0.65} color="#38bdf8" distance={28} />
-        <pointLight position={[10, 5, -6]} intensity={0.45} color="#818cf8" distance={24} />
+        <directionalLight position={[-12, 8, -10]} intensity={0.75} color="#38bdf8" />
+        <pointLight position={[0, 5.5, 0]} intensity={0.7} color="#bae6fd" distance={16} />
 
         <ObsidianFloor />
+
+        <ContactShadows
+          position={[0, 0.012, 0]}
+          opacity={0.62}
+          scale={30}
+          blur={2.1}
+          far={6}
+          resolution={512}
+          color="#02040a"
+        />
 
         <CentralCore
           healthOk={store.healthOk}
@@ -109,13 +194,8 @@ export function CommandScene() {
         <CameraRig preset={store.cameraPreset} selectedAgentPos={selectedPos} />
 
         <EffectComposer multisampling={0}>
-          <Bloom
-            mipmapBlur
-            luminanceThreshold={0.95}
-            intensity={0.55}
-            radius={0.55}
-          />
-          <Vignette eskil={false} offset={0.22} darkness={0.62} />
+          <Bloom mipmapBlur luminanceThreshold={0.95} intensity={0.58} radius={0.55} />
+          <Vignette eskil={false} offset={0.2} darkness={0.58} />
         </EffectComposer>
       </Canvas>
     </div>
