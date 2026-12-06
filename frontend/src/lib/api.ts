@@ -118,3 +118,87 @@ export async function transcribeAudioBlob(blob: Blob): Promise<string> {
   const data = (await res.json()) as { text?: string; transcript?: string };
   return String(data.text || data.transcript || '').trim();
 }
+
+export async function fetchProviders(): Promise<{
+  providers: Array<Record<string, unknown>>;
+  keychainMode: boolean;
+}> {
+  const res = await apiFetch('/api/providers');
+  if (!res.ok) throw new Error(`Providers HTTP ${res.status}`);
+  const data = (await res.json()) as {
+    providers?: Array<Record<string, unknown>>;
+    keychainMode?: boolean;
+  };
+  return {
+    providers: Array.isArray(data.providers) ? data.providers : [],
+    keychainMode: Boolean(data.keychainMode),
+  };
+}
+
+export async function validateProviderKey(
+  provider: string,
+  key: string,
+  baseUrl?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/providers/validate', {
+    method: 'POST',
+    body: JSON.stringify({ provider, key, ...(baseUrl ? { baseUrl } : {}) }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function saveProviderEngineKey(
+  provider: string,
+  key: string,
+  baseUrl?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/providers/engine-key', {
+    method: 'POST',
+    body: JSON.stringify({ provider, key, ...(baseUrl ? { baseUrl } : {}) }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function probeProvider(
+  provider: string,
+  baseUrl?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/providers/probe', {
+    method: 'POST',
+    body: JSON.stringify({ provider, ...(baseUrl ? { baseUrl } : {}) }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function fetchProviderModels(
+  provider: string,
+  baseUrl?: string
+): Promise<{ models: Array<{ id: string; name?: string; context_length?: number }>; error?: string }> {
+  const qs = baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : '';
+  const res = await apiFetch(`/api/models/${encodeURIComponent(provider)}${qs}`);
+  if (!res.ok) return { models: [], error: `HTTP ${res.status}` };
+  const data = (await res.json().catch(() => ({}))) as {
+    models?: Array<{ id: string; name?: string; context_length?: number }>;
+    error?: string;
+  };
+  return { models: Array.isArray(data.models) ? data.models : [], error: data.error };
+}
+
+export async function startGoogleConnectorOAuth(): Promise<{ ok: boolean; authUrl?: string; error?: string }> {
+  const res = await apiFetch('/api/connectors/oauth/start', {
+    method: 'POST',
+    body: JSON.stringify({ connectorId: 'google' }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; authUrl?: string; url?: string; error?: string };
+  return { ok: res.ok && data.ok !== false, authUrl: data.authUrl || data.url, error: data.error };
+}
+
+export async function fetchRunHistory(limit = 80): Promise<Array<Record<string, unknown>>> {
+  const res = await apiFetch(`/api/runs?agent=*&limit=${limit}`);
+  if (!res.ok) return [];
+  const data = (await res.json().catch(() => ({}))) as { runs?: Array<Record<string, unknown>> };
+  return Array.isArray(data.runs) ? data.runs : [];
+}

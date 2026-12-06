@@ -2,6 +2,56 @@ export type AgentVisualState = 'idle' | 'streaming' | 'approval' | 'error';
 
 export type CameraPreset = 'overview' | 'focus' | 'topdown';
 
+export type ViewMode = '3d' | 'graph';
+
+export interface ProviderInfo {
+  id: string;
+  label: string;
+  configured: boolean;
+  unattendedReady?: boolean;
+  credentialStatus?: string;
+  credentialSource?: string;
+  currentBaseUrl?: string;
+  reason?: string;
+}
+
+export interface ModelInfo {
+  id: string;
+  name?: string;
+  context_length?: number;
+}
+
+export interface RunRecord {
+  runId: string;
+  agentId: string;
+  model?: string;
+  trigger?: string;
+  reason?: string;
+  outcome?: string;
+  failureCode?: string;
+  turns?: number;
+  usd?: number;
+  tokensIn?: number;
+  tokensOut?: number;
+  startedAt?: number;
+  endedAt?: number;
+  durationMs?: number;
+  prompt?: string;
+  summary?: string;
+  toolCalls?: Array<{
+    callId?: string;
+    name?: string;
+    ok?: boolean;
+    ms?: number;
+    argsSummary?: string;
+  }>;
+  approvals?: Array<{
+    promptId?: string;
+    tool?: string;
+    decision?: string;
+  }>;
+}
+
 export interface WorkspaceFileRef {
   path: string;
   agentId: string;

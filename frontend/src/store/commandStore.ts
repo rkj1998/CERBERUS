@@ -4,9 +4,19 @@ import {
   apiFetch,
   cancelRun,
   fetchHealth,
+  fetchProviderModels,
+  fetchProviders,
+  fetchRunHistory,
   postConsent,
   streamAgentRun,
 } from '../lib/api';
+import {
+  isAudioEnabled,
+  playApprovalChime,
+  playErrorChime,
+  playRunEndChime,
+  setAudioEnabled,
+} from '../lib/audio';
 import { buildSseUrl, getApiToken } from '../lib/tickets';
 import type {
   AgentNode,
@@ -14,11 +24,15 @@ import type {
   BudgetSnapshot,
   CameraPreset,
   ConduitPulse,
+  ModelInfo,
   PendingApproval,
   PermissionsSnapshot,
+  ProviderInfo,
+  RunRecord,
   SseStatus,
   ToolCallRecord,
   TranscriptEntry,
+  ViewMode,
   WorkspaceFileRef,
 } from '../types/cerberus';
 
@@ -62,11 +76,18 @@ export interface CommandState {
   healthText: string;
   sseStatus: SseStatus;
   cursor: string;
+  viewMode: ViewMode;
   cameraPreset: CameraPreset;
   selectedAgentId: string;
   leftRailOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: 'transcript' | 'files' | 'approvals';
+  providersModalOpen: boolean;
+  audioEnabled: boolean;
+  keychainMode: boolean;
+  providers: ProviderInfo[];
+  ollamaModels: ModelInfo[];
+  runs: RunRecord[];
   agents: Record<string, AgentNode>;
   tools: ToolCallRecord[];
   pulses: ConduitPulse[];
@@ -101,11 +122,18 @@ let state: CommandState = {
   healthText: 'INIT',
   sseStatus: 'connecting',
   cursor: '',
+  viewMode: '3d',
   cameraPreset: 'overview',
   selectedAgentId: 'agent',
   leftRailOpen: true,
   inspectorOpen: true,
   inspectorTab: 'transcript',
+  providersModalOpen: false,
+  audioEnabled: isAudioEnabled(),
+  keychainMode: false,
+  providers: [],
+  ollamaModels: [],
+  runs: [],
   agents: { agent: DEFAULT_OVERSEER },
   tools: [],
   pulses: [],
@@ -115,6 +143,8 @@ let state: CommandState = {
   permissions: { grantsCount: 0, masterBypass: false, envFullAccess: false },
   activeRunAbort: false,
 };
+
+let providerAutoPromptDone = false;
 
 const listeners = new Set<() => void>();
 let eventSource: EventSource | null = null;
@@ -277,6 +307,9 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
         text: `Run ended: ${reason}`,
         meta: typeof p.usd === 'number' ? `$${Number(p.usd).toFixed(4)}` : undefined,
       });
+      if (isErr) playErrorChime();
+      else playRunEndChime();
+      void pollRuns();
       break;
     }
     case 'agent.run.error': {
@@ -290,6 +323,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
         waiting: '',
       });
       appendTranscript({ agentId, runId, role: 'error', text: message });
+      playErrorChime();
       break;
     }
     case 'agent.tool_call': {
@@ -376,6 +410,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       const approvals = [approval, ...state.approvals.filter((a) => a.promptId !== promptId)];
       setState({ approvals, inspectorOpen: true, inspectorTab: 'approvals' });
       upsertAgent(agentId, { visualState: 'approval' });
+      playApprovalChime();
       void ackConsent(promptId, runId);
       break;
     }
@@ -488,6 +523,68 @@ async function pollSnapshots(): Promise<void> {
   } catch {
     // non-fatal
   }
+
+  void pollRuns();
+}
+
+async function pollProviders(allowAutoPrompt = false): Promise<void> {
+  try {
+    const [{ providers: raw, keychainMode }, ollama] = await Promise.all([
+      fetchProviders(),
+      fetchProviderModels('ollama').catch(() => ({ models: [] as ModelInfo[] })),
+    ]);
+    const providers: ProviderInfo[] = raw.map((p) => ({
+      id: String(p.id || ''),
+      label: String(p.label || p.id || ''),
+      configured: Boolean(p.configured),
+      unattendedReady: Boolean(p.unattendedReady),
+      credentialStatus: p.credentialStatus ? String(p.credentialStatus) : undefined,
+      credentialSource: p.credentialSource ? String(p.credentialSource) : undefined,
+      currentBaseUrl: p.currentBaseUrl ? String(p.currentBaseUrl) : undefined,
+      reason: p.reason ? String(p.reason) : undefined,
+    }));
+    const ollamaModels = Array.isArray(ollama.models) ? ollama.models : [];
+    const anyReady = providers.some((p) => p.configured) || ollamaModels.length > 0;
+    const shouldPrompt = allowAutoPrompt && !providerAutoPromptDone && !anyReady;
+    if (allowAutoPrompt) providerAutoPromptDone = true;
+    setState({
+      providers,
+      keychainMode,
+      ollamaModels,
+      ...(shouldPrompt ? { providersModalOpen: true } : {}),
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+async function pollRuns(): Promise<void> {
+  try {
+    const raw = await fetchRunHistory(100);
+    const runs: RunRecord[] = raw.map((r) => ({
+      runId: String(r.runId || r.id || ''),
+      agentId: String(r.agentId || 'agent'),
+      model: r.model ? String(r.model) : undefined,
+      trigger: r.trigger ? String(r.trigger) : undefined,
+      reason: r.reason ? String(r.reason) : undefined,
+      outcome: r.outcome ? String(r.outcome) : undefined,
+      failureCode: r.failureCode ? String(r.failureCode) : undefined,
+      turns: typeof r.turns === 'number' ? r.turns : undefined,
+      usd: typeof r.usd === 'number' ? r.usd : undefined,
+      tokensIn: typeof r.tokensIn === 'number' ? r.tokensIn : undefined,
+      tokensOut: typeof r.tokensOut === 'number' ? r.tokensOut : undefined,
+      startedAt: typeof r.startedAt === 'number' ? r.startedAt : (typeof r.ts === 'number' ? r.ts : undefined),
+      endedAt: typeof r.endedAt === 'number' ? r.endedAt : undefined,
+      durationMs: typeof r.durationMs === 'number' ? r.durationMs : (typeof r.ms === 'number' ? r.ms : undefined),
+      prompt: r.prompt ? String(r.prompt) : (r.directive ? String(r.directive) : undefined),
+      summary: r.summary ? String(r.summary) : undefined,
+      toolCalls: Array.isArray(r.toolCalls) ? (r.toolCalls as RunRecord['toolCalls']) : undefined,
+      approvals: Array.isArray(r.approvals) ? (r.approvals as RunRecord['approvals']) : undefined,
+    }));
+    setState({ runs });
+  } catch {
+    // non-fatal
+  }
 }
 
 export function reconnectSse(): void {
@@ -545,6 +642,7 @@ export function startCommandStore(): void {
   if (started) return;
   started = true;
   void pollSnapshots();
+  void pollProviders(true);
   reconnectSse();
   pollTimer = window.setInterval(() => void pollSnapshots(), 12000);
   pulsePruneTimer = window.setInterval(() => {
@@ -570,6 +668,20 @@ export function stopCommandStore(): void {
 }
 
 export const commandActions = {
+  setViewMode(viewMode: ViewMode) {
+    setState({ viewMode });
+  },
+  setProvidersModalOpen(open: boolean) {
+    setState({ providersModalOpen: open });
+    if (open) void pollProviders(false);
+  },
+  refreshProviders() {
+    void pollProviders(false);
+  },
+  toggleAudio() {
+    const next = setAudioEnabled(!state.audioEnabled);
+    setState({ audioEnabled: next });
+  },
   setCameraPreset(preset: CameraPreset) {
     setState({ cameraPreset: preset });
   },
