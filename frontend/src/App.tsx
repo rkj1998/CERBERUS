@@ -1,12 +1,22 @@
 import { useEffect } from 'react';
+import { AnimatePresence } from 'motion/react';
 import { CommandScene } from './scene/CommandScene';
 import { TopBar } from './components/TopBar';
 import { CrewRail } from './components/CrewRail';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { CommandBar } from './components/CommandBar';
-import { commandActions, startCommandStore, stopCommandStore } from './store/commandStore';
+import { ProviderModal } from './components/ProviderModal';
+import { ExecutionGraphView } from './components/ExecutionGraphView';
+import {
+  commandActions,
+  startCommandStore,
+  stopCommandStore,
+  useCommandStore,
+} from './store/commandStore';
 
 export function App() {
+  const store = useCommandStore();
+
   useEffect(() => {
     startCommandStore();
     return () => stopCommandStore();
@@ -32,12 +42,23 @@ export function App() {
   }, []);
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#07090d]">
+    <div className="relative h-screen w-screen overflow-hidden bg-[#06090f]">
       <CommandScene />
       <TopBar />
-      <CrewRail />
-      <InspectorDrawer />
+
+      {store.viewMode === '3d' && (
+        <>
+          <CrewRail />
+          <InspectorDrawer />
+        </>
+      )}
+
+      <AnimatePresence>
+        {store.viewMode === 'graph' && <ExecutionGraphView />}
+      </AnimatePresence>
+
       <CommandBar />
+      <ProviderModal />
     </div>
   );
 }
