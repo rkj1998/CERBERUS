@@ -41,12 +41,19 @@ export function TopBar() {
   const anyProviderReady =
     store.providers.some((p) => p.configured) || store.ollamaModels.length > 0;
 
+  const brandAccent =
+    store.policies.themePreset === 'emerald-ops'
+      ? 'text-emerald-300'
+      : store.policies.themePreset === 'titanium-amber'
+        ? 'text-amber-300'
+        : 'text-slate-100';
+
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex flex-wrap items-center justify-between gap-2 px-4 py-3">
       {/* Brand + live telemetry */}
       <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 px-3 py-1.5 shadow-lg backdrop-blur-xl">
-        <span className="font-mono text-xs font-bold tracking-[0.22em] text-slate-100">
-          CERBERUS
+        <span className={`font-mono text-xs font-bold tracking-[0.22em] ${brandAccent}`}>
+          {store.policies.workspaceTitle || 'CERBERUS'}
         </span>
         <span className="h-3.5 w-px bg-slate-700/70" />
         <span

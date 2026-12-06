@@ -1,10 +1,19 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { PERIPHERAL_NODES } from '../store/commandStore';
+import { commandActions, PERIPHERAL_NODES } from '../store/commandStore';
 import type { ConduitPulse, ToolCallRecord } from '../types/cerberus';
 import { buildConduitCurve } from './layout';
+
+const PYLON_HELP: Record<string, { desc: string; actionLabel: string }> = {
+  'tool:fs': { desc: 'Reads vendor invoices, contracts & workspace files', actionLabel: 'Click → Open Files' },
+  'tool:shell': { desc: 'Executes gated shell commands & local verifiers', actionLabel: 'Click → Execution Logs' },
+  'tool:web': { desc: 'Performs live web research & API lookups', actionLabel: 'Click → Execution Logs' },
+  'tool:browser': { desc: 'Operates headless browser portals & login handoffs', actionLabel: 'Click → Execution Logs' },
+  'mcp:connectors': { desc: 'Connects Odoo, NetSuite, SAP, QuickBooks & SQL', actionLabel: 'Click → ERP Workflows' },
+  'outbox:handoff': { desc: 'Stages restock POs & deliverables for review', actionLabel: 'Click → Open Files / Outbox' },
+};
 
 interface DataConduitsProps {
   agentPositions: Record<string, [number, number, number]>;
@@ -68,6 +77,17 @@ export function DataConduits({
   tools,
   pulses,
 }: DataConduitsProps) {
+  const [hoveredPylon, setHoveredPylon] = useState<string | null>(null);
+
+  const handlePylonClick = (nodeId: string) => {
+    if (nodeId === 'mcp:connectors') {
+      commandActions.setErpModalOpen(true);
+    } else if (nodeId === 'tool:fs' || nodeId === 'outbox:handoff') {
+      commandActions.setInspectorTab('files');
+    } else {
+      commandActions.setViewMode('graph');
+    }
+  };
   // Structural core -> agent pod conduits (smoked-glass casing + titanium core)
   const coreCurves = useMemo(() => {
     return Object.entries(agentPositions).map(([agentId, pos]) => ({
@@ -114,8 +134,27 @@ export function DataConduits({
         const accent =
           node.category === 'outbox' ? '#34d399' : node.category === 'mcp' ? '#a78bfa' : '#38bdf8';
 
+        const isHovered = hoveredPylon === node.id;
+        const help = PYLON_HELP[node.id];
+
         return (
-          <group key={node.id} position={pos}>
+          <group
+            key={node.id}
+            position={pos}
+            onClick={(e) => {
+              e.stopPropagation();
+              handlePylonClick(node.id);
+            }}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              setHoveredPylon(node.id);
+              document.body.style.cursor = 'pointer';
+            }}
+            onPointerOut={() => {
+              setHoveredPylon((cur) => (cur === node.id ? null : cur));
+              document.body.style.cursor = 'auto';
+            }}
+          >
             {/* Beveled obsidian hex plinth */}
             <mesh position={[0, 0.12, 0]} castShadow receiveShadow>
               <cylinderGeometry args={[0.56, 0.72, 0.24, 6]} />
@@ -132,7 +171,7 @@ export function DataConduits({
               <meshStandardMaterial
                 color={accent}
                 emissive={accent}
-                emissiveIntensity={isLit ? 2.1 : 0.45}
+                emissiveIntensity={isLit || isHovered ? 2.2 : 0.45}
                 toneMapped={false}
                 side={THREE.DoubleSide}
               />
@@ -159,7 +198,7 @@ export function DataConduits({
               <meshStandardMaterial
                 color="#111827"
                 emissive={accent}
-                emissiveIntensity={isLit ? 2.0 : 0.4}
+                emissiveIntensity={isLit || isHovered ? 2.1 : 0.4}
                 toneMapped={false}
               />
             </mesh>
@@ -172,9 +211,21 @@ export function DataConduits({
               <cylinderGeometry args={[0.015, 0.02, 0.26, 8]} />
               <meshStandardMaterial color="#94a3b8" metalness={0.95} roughness={0.15} />
             </mesh>
-            <Html position={[0, 1.52, 0]} center distanceFactor={16} zIndexRange={[5, 0]}>
-              <div className="pointer-events-none select-none whitespace-nowrap rounded border border-slate-700/80 bg-[#080c14]/82 px-2 py-0.5 font-mono text-[9px] tracking-wider text-slate-300 backdrop-blur-sm">
-                {node.label}
+            <Html position={[0, isHovered ? 1.8 : 1.52, 0]} center distanceFactor={16} zIndexRange={[15, 0]}>
+              <div
+                className={`pointer-events-none select-none rounded border px-2 py-0.5 text-center font-mono backdrop-blur-md transition ${
+                  isHovered
+                    ? 'border-cyan-400/75 bg-[#091220]/95 text-cyan-100 shadow-lg'
+                    : 'whitespace-nowrap border-slate-700/80 bg-[#080c14]/82 text-slate-300'
+                }`}
+              >
+                <div className="text-[9px] font-semibold tracking-wider">{node.label}</div>
+                {isHovered && help && (
+                  <div className="mt-0.5 max-w-[190px] text-[8px] font-normal text-slate-300">
+                    <div>{help.desc}</div>
+                    <div className="mt-0.5 text-cyan-300">{help.actionLabel}</div>
+                  </div>
+                )}
               </div>
             </Html>
           </group>

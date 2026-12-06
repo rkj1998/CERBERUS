@@ -5,6 +5,7 @@ import { TopBar } from './components/TopBar';
 import { CrewRail } from './components/CrewRail';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { CommandBar } from './components/CommandBar';
+import { QuickStartBar } from './components/QuickStartBar';
 import { ProviderModal } from './components/ProviderModal';
 import { ErpWorkflowsModal } from './components/ErpWorkflowsModal';
 import { ExecutionGraphView } from './components/ExecutionGraphView';
@@ -51,6 +52,7 @@ export function App() {
         <>
           <CrewRail />
           <InspectorDrawer />
+          <QuickStartBar />
         </>
       )}
 
