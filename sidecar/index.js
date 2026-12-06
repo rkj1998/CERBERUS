@@ -626,7 +626,7 @@ function applyApiCors(req, res) {
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');   // PATCH: /api/routing/triggers/:id (line triggers)
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type,X-Cerberus-Token,X-StarNet-Token,X-Skynet-Token,X-Speech-Deadline-Ms,X-Cerberus-Desk-Proof,X-Cerberus-Desk-Code,X-StarNet-Desk-Proof,X-StarNet-Desk-Code');   // the desk proof: deskGate
-  res.setHeader('Access-Control-Expose-Headers', 'X-Voice-Provider, X-Voice-Cache, X-Cerberus-Code, X-StarNet-Code');
+  res.setHeader('Access-Control-Expose-Headers', 'X-Voice-Provider, X-Voice-Cache, X-Cerberus-Code, X-Cerberus-Digest, X-StarNet-Code');
   res.setHeader('Access-Control-Max-Age', '600');
 }
 /* #62: a refused API call used to be SILENT server-side — the browser got a bare 403, the sidecar log and
@@ -15511,6 +15511,9 @@ const ROUTES = [
   { m: 'POST', exact: '/api/taste/keep-style', h: handleTasteKeepStyle },   // DESIGN ANCHOR: ★ KEEP THIS STYLE -> station-wide taste with the run's real reference
   { m: ['GET', 'POST'], qsplit: '/api/growth/ratings', h: handleGrowthRatings },
   { m: 'GET', prefix: '/api/runs', h: serveRuns },
+  { m: 'GET', qsplit: '/api/audit/export', h: handleAuditExport },
+  { m: 'GET', exact: '/api/erp/skills', h: handleErpSkillsList },
+  { m: 'POST', exact: '/api/erp/run', h: handleErpRun },
   { m: 'GET', qsplit: '/api/recipes/drift', h: serveRecipeDrift },   // qsplit: ?recipeId= narrows
   { m: 'GET', prefix: '/api/autonomy/ledger', h: serveAutonomyLedger },   // NS-0: recent autonomy decisions
   { m: 'GET', prefix: '/api/transcript', h: serveTranscript },
@@ -33645,6 +33648,92 @@ function serveRecipeDrift(req, res) {
     return json(500, { error: 'run history unreadable: ' + String(e && e.message || e).slice(0, 200) });
   }
 }
+const { makeErpRuntime } = require('./erp/index.js');
+const { buildComplianceExport } = require('./audit-export.js');
+const erpAuditRows = [];
+let _erpRuntime = null;
+function getErpRuntime() {
+  if (_erpRuntime) return _erpRuntime;
+  _erpRuntime = makeErpRuntime({
+    workspaces: WORKSPACES,
+    emit: (name, payload) => {
+      try { chanEmit(name, payload); } catch (_) {}
+    },
+    requestApproval: ({ promptId, agentId, runId, tool, scope, argsSummary, onSettled }) => {
+      let settled = false;
+      const finish = (decision) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const map = pendingByRun.get(runId);
+        if (map) {
+          map.delete(promptId);
+          if (map.size === 0) pendingByRun.delete(runId);
+        }
+        try { chanEmit('permission.response', { promptId, decision: String(decision || 'deny') }); } catch (_) {}
+        if (typeof onSettled === 'function') {
+          try { onSettled(String(decision || 'deny')); } catch (_) {}
+        }
+      };
+      finish.freshConsent = true;
+      finish.askRow = { promptId, agentId, runId, tool, scope, argsSummary };
+      const timer = setTimeout(() => finish('deny'), 10 * 60 * 1000);
+      if (!pendingByRun.has(runId)) pendingByRun.set(runId, new Map());
+      pendingByRun.get(runId).set(promptId, finish);
+      try { chanEmit('permission.prompt', { promptId, agentId, tool, scope, argsSummary }); } catch (_) {}
+    },
+    recordRun: (row) => {
+      erpAuditRows.unshift(row);
+      if (erpAuditRows.length > 200) erpAuditRows.pop();
+      try { if (runStore && typeof runStore.record === 'function') runStore.record(row); } catch (_) {}
+    },
+  });
+  return _erpRuntime;
+}
+
+function handleErpSkillsList(_req, res) {
+  try {
+    return respondJson(res, 200, getErpRuntime().listSkills());
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+async function handleErpRun(req, res) {
+  let body;
+  try { body = JSON.parse(await readBody(req, 1 << 16)) || {}; } catch (_) { return respondJson(res, 400, { ok: false, error: 'bad json' }); }
+  const slug = String(body.skill || body.slug || '').trim();
+  const agentId = String(body.agentId || 'agent').trim();
+  if (!slug) return respondJson(res, 400, { ok: false, error: 'skill slug is required' });
+  try {
+    const out = await getErpRuntime().runSkill(slug, { agentId });
+    return respondJson(res, out && out.ok ? 200 : 400, out);
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+function handleAuditExport(req, res) {
+  try {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const fmt = String(u.searchParams.get('format') || 'json').toLowerCase() === 'csv' ? 'csv' : 'json';
+    const stored = (runStore && typeof runStore.all === 'function') ? runStore.all().filter(r => runView('runs', r)) : [];
+    const seen = new Set(stored.map(r => r && r.runId).filter(Boolean));
+    const merged = stored.concat(erpAuditRows.filter(r => r && !seen.has(r.runId)));
+    const exp = buildComplianceExport({ runs: merged, version: BUILD_VERSION });
+    const filename = `cerberus-compliance-audit-${new Date().toISOString().slice(0, 10)}.${fmt}`;
+    res.writeHead(200, {
+      'Content-Type': fmt === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+      'X-Cerberus-Digest': 'sha256=' + exp.digest,
+    });
+    return res.end(fmt === 'csv' ? exp.csv : exp.json);
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: 'compliance export failed: ' + String((e && e.message) || e) });
+  }
+}
+
 function serveRuns(req, res) {
   const json = (code, obj) => respondJson(res, code, obj);   // canonical helper (sidecar/respond.js)
   try {

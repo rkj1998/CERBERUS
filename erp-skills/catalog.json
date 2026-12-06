@@ -1,0 +1,49 @@
+{
+  "schema": "cerberus-erp-skills/v1",
+  "governanceTiers": {
+    "read_only": {
+      "label": "Read-Only",
+      "description": "Non-mutating ERP/SQL queries, reconciliation reads, and variance reporting."
+    },
+    "stage_draft": {
+      "label": "Stage Draft",
+      "description": "Drafts purchase orders, journal entries, or alerts into OUTBOX for review without mutating production ERP tables."
+    },
+    "commit_write_requires_approval": {
+      "label": "Commit (Approval Required)",
+      "description": "Mutating ERP ledger writes that always halt and emit a human-in-the-loop permission.prompt before committing."
+    }
+  },
+  "skills": [
+    {
+      "slug": "invoice-po-reconcile",
+      "name": "Invoice-to-PO Reconciliation",
+      "version": "1.0.0",
+      "governanceTier": "commit_write_requires_approval",
+      "systems": ["Odoo", "NetSuite", "SAP", "QuickBooks", "PostgreSQL"],
+      "triggers": ["manual", "folder_watch"],
+      "runnable": true,
+      "summary": "Watches INBOX for vendor CSV/PDF invoices, cross-checks line items against the PO SQL ledger, flags price/quantity variances, and stages an interactive approval card before committing."
+    },
+    {
+      "slug": "inventory-exception-guard",
+      "name": "Inventory & Fulfillment Exception Handler",
+      "version": "1.0.0",
+      "governanceTier": "stage_draft",
+      "systems": ["Odoo", "NetSuite", "SAP", "PostgreSQL"],
+      "triggers": ["nightshift", "schedule", "manual"],
+      "runnable": true,
+      "summary": "Night Shift autonomous scan of low-stock SKUs and stalled fulfillment orders; drafts supplier restock POs into OUTBOX and emits structured alert payloads."
+    },
+    {
+      "slug": "erp-ledger-audit",
+      "name": "ERP Read-Only Ledger Audit",
+      "version": "1.0.0",
+      "governanceTier": "read_only",
+      "systems": ["Odoo", "NetSuite", "SAP", "QuickBooks", "PostgreSQL"],
+      "triggers": ["manual", "schedule"],
+      "runnable": false,
+      "summary": "Performs non-mutating SQL/API sanity checks across AP/AR subledgers, duplicate vendor bills, and unmapped GL accounts."
+    }
+  ]
+}
