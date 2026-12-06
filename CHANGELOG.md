@@ -4,6 +4,23 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Phase 4.5 — Enterprise Skill Library Expansion, Policy Customization & Deep Process UX (2026-12-06)
+- **Expanded ERP Skill Library (`erp-skills/`, `sidecar/erp/index.js`):**
+  - Added 5 production-structured ERP skills (8 built-in skills total), each with `SKILL.md` and runnable connector handlers emitting step-by-step deep traces (`steps` + `diffRows`):
+    - `three-way-match-ap` (`commit_write_requires_approval`)
+    - `gl-month-end-reconcile` (`commit_write_requires_approval`)
+    - `ar-collections-guard` (`stage_draft`)
+    - `vendor-kyc-onboarding` (`stage_draft`)
+    - `contract-clause-auditor` (`read_only`)
+  - Added `POST /api/erp/skills` and a **+ Create Custom Skill** tab in `ErpWorkflowsModal.tsx` to register and run custom ERP skills (`erp-data/custom-skills.json`).
+- **Governance Policies & Workspace Branding (`GET/POST /api/erp/policies`, `ErpWorkflowsModal.tsx`, `TopBar.tsx`):**
+  - Persisted configurable auto-approval variance thresholds (USD & %), daily spend ceiling, Night Shift toggle, workspace display title, and accent theme preset (`Obsidian Cyan`, `Emerald Ops`, `Titanium Amber`) in `erp-data/policies.json`.
+  - Wired commit-tier ERP workflows to enforce live auto-approval thresholds before staging `permission.prompt`.
+- **Deep Process Dive & Human-Friendly UX (`DataConduits.tsx`, `QuickStartBar.tsx`, `ExecutionGraphView.tsx`):**
+  - Made all 3D peripheral pylons interactive with plain-English hover tooltips and click-to-open drawer/modal routing.
+  - Added a collapsible **Quick-Start Action Strip** (`QuickStartBar.tsx`) above `CommandBar.tsx` with 1-click workflow chips and a live plain-English status summary pill.
+  - Upgraded `ExecutionGraphView.tsx` to a true multi-step horizontal execution timeline with a **Business View** (matched vs. flagged diff table, plain-English summaries) and **Developer Logs View** (raw step JSON inputs/outputs + searchable live SSE event log).
+
 ### Phase 4 — Enterprise & ERP Automation Layer (2026-12-06)
 - **3D Overview Polish (`frontend/src/scene/`):**
   - Offset the initial radial agent pod angle (`+π/4`) and Overview camera azimuth (`[2.8, 10.2, 14.8]`) in `layout.ts` and `CameraRig.tsx` so `OVERSEER` never overlaps behind the `CERBERUS CORE` badge.
