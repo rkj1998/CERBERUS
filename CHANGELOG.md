@@ -4,6 +4,19 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Phase 4 — Enterprise & ERP Automation Layer (2026-12-06)
+- **3D Overview Polish (`frontend/src/scene/`):**
+  - Offset the initial radial agent pod angle (`+π/4`) and Overview camera azimuth (`[2.8, 10.2, 14.8]`) in `layout.ts` and `CameraRig.tsx` so `OVERSEER` never overlaps behind the `CERBERUS CORE` badge.
+- **Enterprise ERP Skill Pack Architecture (`erp-skills/`, `sidecar/erp/index.js`):**
+  - Created `erp-skills/catalog.json` and `SKILL.md` definitions with explicit governance tiers (`read_only`, `stage_draft`, `commit_write_requires_approval`) targeting Odoo, NetSuite, SAP, QuickBooks, and PostgreSQL ledgers.
+  - Built two complete runnable reference ERP connectors wired to `GET /api/erp/skills` and `POST /api/erp/run`:
+    - `invoice-po-reconcile` (`commit_write_requires_approval`): reads vendor CSV invoices from `erp-inbox/`, cross-checks line items against the PO ledger via read-only queries, flags price/quantity variances, and stages a live `permission.prompt` card in the 3D HUD (`POST /api/consent`) before committing to `erp-data/ledger-commits.jsonl`.
+    - `inventory-exception-guard` (`stage_draft`): Night Shift autonomous scan of low-stock SKUs and stalled orders, staging supplier restock PO drafts into `erp-outbox/` and emitting `workitem.delivered` (`finalQueueId: 'outbox'`) pulses.
+  - Added [ErpWorkflowsModal.tsx](frontend/src/components/ErpWorkflowsModal.tsx) and an `ERP` trigger in `TopBar.tsx` displaying governance tier badges, ERP targets, and one-click demo workflow runners.
+- **Signed Enterprise Compliance Export (`sidecar/audit-export.js`, `ExecutionGraphView.tsx`):**
+  - Added `GET /api/audit/export?format=json|csv` (token-protected) exporting all recorded runs, tool invocations, human approval decisions, and USD spend with a deterministic SHA-256 integrity digest (`X-Cerberus-Digest` header + embedded `integrity.digest` / CSV header digest).
+  - Added `Export JSON` and `Export CSV` compliance report buttons with live SHA-256 digest confirmation in `ExecutionGraphView.tsx`.
+
 ### Phase 3 — Cinematic Polish, Provider Onboarding & Live Execution Graph (2026-12-06)
 - **3D Visual & Material Overhaul (`frontend/src/scene/`):**
   - Added procedural studio `<Environment resolution={256}>` with overhead and rim `<Lightformer>` strips, directional rim lighting, `<ContactShadows>`, and radial floor circuit markings in `CommandScene.tsx`.

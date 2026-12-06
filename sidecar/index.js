@@ -33718,8 +33718,13 @@ function handleAuditExport(req, res) {
     const u = new URL(req.url, 'http://127.0.0.1');
     const fmt = String(u.searchParams.get('format') || 'json').toLowerCase() === 'csv' ? 'csv' : 'json';
     const stored = (runStore && typeof runStore.all === 'function') ? runStore.all().filter(r => runView('runs', r)) : [];
-    const seen = new Set(stored.map(r => r && r.runId).filter(Boolean));
-    const merged = stored.concat(erpAuditRows.filter(r => r && !seen.has(r.runId)));
+    const erpById = new Map(erpAuditRows.map(r => [r.runId, r]));
+    const enriched = stored.map(r => {
+      const e = r && erpById.get(r.runId);
+      return e ? Object.assign({}, r, { toolCalls: e.toolCalls, approvals: e.approvals, prompt: r.prompt || e.prompt }) : r;
+    });
+    const seen = new Set(enriched.map(r => r && r.runId).filter(Boolean));
+    const merged = enriched.concat(erpAuditRows.filter(r => r && !seen.has(r.runId)));
     const exp = buildComplianceExport({ runs: merged, version: BUILD_VERSION });
     const filename = `cerberus-compliance-audit-${new Date().toISOString().slice(0, 10)}.${fmt}`;
     res.writeHead(200, {
