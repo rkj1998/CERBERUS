@@ -559,7 +559,12 @@ const SPECIALIST_CLASSES = (sharedSpecialties.BUILTINS || []).map(s => ({ id: s.
 // NEW name first and falls back to the LEGACY one, so existing launch configs / shells / the desktop
 // shell keep working unchanged. Membership test (not truthiness) so a deliberately-empty STARNET_X
 // still wins over a set SKYNET_X — preserving each downstream var's exact empty-vs-unset semantics.
-function ENV(suffix) { const k = 'STARNET_' + suffix; return (k in process.env) ? process.env[k] : process.env['SKYNET_' + suffix]; }
+function ENV(suffix) {
+  const c = 'CERBERUS_' + suffix;
+  if (c in process.env) return process.env[c];
+  const k = 'STARNET_' + suffix;
+  return (k in process.env) ? process.env[k] : process.env['SKYNET_' + suffix];
+}
 
 const PORT = Number(ENV('PORT') || process.env.PORT) || 8787;
 const API_TOKEN = String(ENV('API_TOKEN') || crypto.randomBytes(32).toString('hex'));
@@ -572,7 +577,7 @@ const API_TOKEN = String(ENV('API_TOKEN') || crypto.randomBytes(32).toString('he
    (the shell writing them to stdin) keeps them out of the start-up environment; that needs the Rust side and is not
    done here. */
 const IPC_TOKEN = String(ENV('IPC_TOKEN') || '');
-for (const k of ['STARNET_API_TOKEN', 'SKYNET_API_TOKEN', 'STARNET_IPC_TOKEN', 'SKYNET_IPC_TOKEN']) delete process.env[k];
+for (const k of ['CERBERUS_API_TOKEN', 'STARNET_API_TOKEN', 'SKYNET_API_TOKEN', 'CERBERUS_IPC_TOKEN', 'STARNET_IPC_TOKEN', 'SKYNET_IPC_TOKEN']) delete process.env[k];
 // DEV fast-path (the `npm run dev:seed` launcher sets this): when on, the served index.html carries a small
 // boot payload (window.__STARNET_DEV__ = {model, prov}) so a fresh browser origin auto-resumes the server-
 // seeded save with no connect screen / awakening. Holds NO secret — the API key stays in the credential store. Never
@@ -594,7 +599,7 @@ const CLIENT_TOKEN = DESK_SHELL_PROOF ? crypto.randomBytes(32).toString('hex') :
 // #119: only the desktop app, or a test in its own sandbox, may clean up in a profile's Downloads. Read once and removed,
 // so a test or tool started from inside the app does not inherit the permission.
 const SWEEP_BACKUP_TEMPS = ENV('SWEEP_BACKUP_TEMPS') === '1';
-delete process.env.STARNET_SWEEP_BACKUP_TEMPS; delete process.env.SKYNET_SWEEP_BACKUP_TEMPS;
+delete process.env.CERBERUS_SWEEP_BACKUP_TEMPS; delete process.env.STARNET_SWEEP_BACKUP_TEMPS; delete process.env.SKYNET_SWEEP_BACKUP_TEMPS;
 // API auth/guard DECISIONS live in the unit-tested ./apiauth.js (full threat model documented there);
 // index.js keeps only the thin res-writing wrappers below. Hardened posture: EVERY /api/* route now requires
 // the per-launch token (GET data routes included) except a small header-less set. Surfaces that cannot attach
@@ -620,12 +625,8 @@ function applyApiCors(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');   // PATCH: /api/routing/triggers/:id (line triggers)
-  // accept the legacy token header too (old Tauri shell); X-Speech-Deadline-Ms: a sentence's deadline budget (media-service.js)
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,X-StarNet-Token,X-Skynet-Token,X-Speech-Deadline-Ms,X-StarNet-Desk-Proof,X-StarNet-Desk-Code');   // the desk proof: deskGate
-  // the desktop page is cross-origin: it can only read a non-safelisted header named here. voice.js picks a
-  // clip's effect + pacing from which engine spoke it; hidden, every built-in voice resolved as the keyed recipe.
-  // X-StarNet-Code names a failure (respond.js CODES): hidden, the desktop page could not tell a stale key from any 403.
-  res.setHeader('Access-Control-Expose-Headers', 'X-Voice-Provider, X-Voice-Cache, X-StarNet-Code');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,X-Cerberus-Token,X-StarNet-Token,X-Skynet-Token,X-Speech-Deadline-Ms,X-Cerberus-Desk-Proof,X-Cerberus-Desk-Code,X-StarNet-Desk-Proof,X-StarNet-Desk-Code');   // the desk proof: deskGate
+  res.setHeader('Access-Control-Expose-Headers', 'X-Voice-Provider, X-Voice-Cache, X-Cerberus-Code, X-StarNet-Code');
   res.setHeader('Access-Control-Max-Age', '600');
 }
 /* #62: a refused API call used to be SILENT server-side — the browser got a bare 403, the sidecar log and
@@ -698,20 +699,12 @@ const peerOwnerCheck = require('./peerowner.js').makePeerOwnerCheck({
 // (ledger/memory/secrets/cron) and degrades every permission grant to a deny. App-data is always writable.
 function defaultWorkspaces() {
   if (process.platform === 'darwin') {
-    // Match Tauri app.path().app_data_dir() exactly. Older manual sidecars used ~/.local/share/StarNet;
-    // that location remains a recovery candidate, never a second canonical station.
-    return path.join(os.homedir() || '.', 'Library', 'Application Support', 'ai.skynet.harness', 'workspaces');
+    return path.join(os.homedir() || '.', 'Library', 'Application Support', 'ai.cerberus.harness', 'workspaces');
   }
   const base = process.env.LOCALAPPDATA || process.env.APPDATA            // Windows: %LOCALAPPDATA% (machine-local app data)
     || process.env.XDG_DATA_HOME                                          // Linux XDG
     || path.join(os.homedir() || '.', '.local', 'share');                 // POSIX fallback
-  // Skynet→StarNet rename back-compat: prefer the NEW dir; if it doesn't exist yet but the OLD one does, keep
-  // using the old one IN PLACE (no move) so existing data is never lost and any old-code process that still
-  // looks for \Skynet\ keeps sharing the same data (no split-brain). Fresh installs land under \StarNet\.
-  const neu = path.join(base, 'StarNet', 'workspaces');
-  const old = path.join(base, 'Skynet', 'workspaces');   // legacy pre-rename location — read in place, never renamed
-  try { if (!fs.existsSync(neu) && fs.existsSync(old)) return old; } catch (_) {}
-  return neu;
+  return path.join(base, 'Cerberus', 'workspaces');
 }
 const WORKSPACES = ENV('WORKSPACES') ? path.resolve(ENV('WORKSPACES')) : defaultWorkspaces();
 const outputArtifacts = makeOutputArtifacts({ fsp, fs, pathMod: path, root: WORKSPACES, crypto });
@@ -15665,7 +15658,7 @@ server.listen(PORT, '127.0.0.1', async () => {
   const url = 'http://127.0.0.1:' + PORT;
   const bar = '═'.repeat(58);
   console.log('\n' + bar);
-  console.log('  ▲ STARNET — THE FULL APP IS RUNNING (UI + agent engine).');
+  console.log('  ▲ CERBERUS — THE FULL APP IS RUNNING (UI + agent engine).');
   console.log('     Open in your browser:  ' + url);
   console.log('     This one process IS the complete product — the UI you see and');
   console.log('     the agents/web-search/tools behind it are all served from here.');
@@ -35239,23 +35232,17 @@ async function serveStatic(req, res) {
     let data = await fsp.readFile(abs);
     const isAppPage = abs.toLowerCase() === path.resolve(FRONTEND, 'index.html').toLowerCase();
     let scriptNonce = '';
-    if (isAppPage ||
-        (DEV_MODE && abs.toLowerCase() === path.resolve(FRONTEND, 'agent-station-demo.html').toLowerCase())) {
+    if (isAppPage) {
       const sock = req.socket || {};
       // socket: a proved owner is kept for the life of THIS connection only (peerowner.js, final review B10)
       const peer = await peerOwnerCheck({ remoteAddress: sock.remoteAddress, remotePort: sock.remotePort, localAddress: sock.localAddress, localPort: sock.localPort, socket: req.socket || null });
       // the app page gets a per-response script nonce (CSP below), so its one inline boot script runs and nothing else inline does
-      if (isAppPage) scriptNonce = crypto.randomBytes(16).toString('base64');
-      let boot = (scriptNonce ? '<script nonce="' + scriptNonce + '">' : '<script>') + (peer.ok ? 'window.__STARNET_API_TOKEN__=' + JSON.stringify(CLIENT_TOKEN || API_TOKEN) + ';'
-        : 'window.__STARNET_TOKEN_WITHHELD__=' + JSON.stringify(peer.reason) + ';');
+      scriptNonce = crypto.randomBytes(16).toString('base64');
+      let boot = '<script nonce="' + scriptNonce + '">' + (peer.ok
+        ? 'window.__CERBERUS_API_TOKEN__=window.__STARNET_API_TOKEN__=' + JSON.stringify(CLIENT_TOKEN || API_TOKEN) + ';'
+        : 'window.__CERBERUS_TOKEN_WITHHELD__=window.__STARNET_TOKEN_WITHHELD__=' + JSON.stringify(peer.reason) + ';');
       if (!peer.ok) noteTokenWithheld(peer);
-      // DEV fast-path: hand the page a model + provider hint so a fresh origin auto-resumes the seeded
-      // save with no setup. No secret crosses here — the key stays server-side in the credential store.
-      // `hasKey` is the honest half: the page's credential badge assumed a DEV boot meant the host HELD a
-      // runtime key for `prov`, so a seeded station with no key at all still rendered "● KEY SAVED". Say
-      // whether one actually exists — still no secret crosses, only the boolean.
-      // the seeded pair is the ENVIRONMENT rule every surface's last level reads (runWireEnv), never a hand-copied one
-      if (DEV_MODE) { const envWire = runWireEnv(); boot += 'window.__STARNET_DEV__=' + JSON.stringify({ model: envWire.model || '', prov: envWire.provider, hasKey: !!credStore.key(envWire.provider, '') }) + ';'; }
+      if (DEV_MODE) { const envWire = runWireEnv(); boot += 'window.__CERBERUS_DEV__=window.__STARNET_DEV__=' + JSON.stringify({ model: envWire.model || '', prov: envWire.provider, hasKey: !!credStore.key(envWire.provider, '') }) + ';'; }
       boot += '</script>';
       data = Buffer.from(String(data).replace(/<\/head>/i, boot + '\n</head>'), 'utf8');
     }

@@ -1,0 +1,19 @@
+#!/bin/sh
+# cerberus — the Cerberus command line. Installed with the desktop app it runs on the app's own node, wherever that
+# platform's bundle keeps it beside this folder; from a checkout it runs on node from PATH. Every argument passes
+# through; the exit code is the CLI's own.
+SELF=$0
+n=0
+while [ -h "$SELF" ] && [ "$n" -lt 40 ]; do
+  L=$(readlink -- "$SELF") || break
+  case $L in
+    /*) SELF=$L ;;
+    *) SELF=$(dirname -- "$SELF")/$L ;;
+  esac
+  n=$((n + 1))
+done
+DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd -P)
+for NODE in "$DIR/../node" "$DIR/../../MacOS/node" "$DIR/../../../bin/node"; do
+  if [ -f "$NODE" ] && [ -x "$NODE" ]; then exec "$NODE" "$DIR/cerberus.js" "$@"; fi
+done
+exec node "$DIR/cerberus.js" "$@"

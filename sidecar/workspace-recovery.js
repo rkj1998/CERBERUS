@@ -44,9 +44,9 @@ const MAX_RECOVERY_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;   // 2 GiB aggregate so
 const SAVE_NAMES = ['agent.save.json', 'agent.save.json.bak'];
 // The workspace's own lifecycle files (its station record and legacy reset marker) never travel with a recovered station:
 // a copied marker used to replace the live generation's erase choice (gh#101). The restored stage gets its own record.
-const SKIP_TOP = new Set(['.browser-profile', '.starnet-workspace-owner.json.generations'].concat(stationRecord.LIFECYCLE_FILES));
+const SKIP_TOP = new Set(['.browser-profile', '.cerberus-workspace-owner.json.generations', '.starnet-workspace-owner.json.generations'].concat(stationRecord.LIFECYCLE_FILES));
 const SKIP_FILES = new Set([
-  '.starnet-workspace-owner.json', 'cron.lock', 'proc-ledger.json',
+  '.cerberus-workspace-owner.json', '.starnet-workspace-owner.json', 'cron.lock', 'proc-ledger.json',
   '.migration-pending', '.migration-receipt.json', '.migrated'
 ]);
 

@@ -105,8 +105,8 @@
     const msg = DOMAIN + '\n' + k.method + '\n' + scope + '\n' + exp + '\n' + nonce;
     return 'st1.' + exp.toString(36) + '.' + nonce + '.' + b64url(hmacSha256(utf8(key), utf8(msg)));
   }
-  function key() { try { return (root && root.__STARNET_API_TOKEN__) ? String(root.__STARNET_API_TOKEN__) : ''; } catch (_) { return ''; } }
-  function base() { try { return (root && root.__STARNET_API__) ? String(root.__STARNET_API__) : ''; } catch (_) { return ''; } }
+  function key() { try { return (root && (root.__CERBERUS_API_TOKEN__ || root.__STARNET_API_TOKEN__)) ? String(root.__CERBERUS_API_TOKEN__ || root.__STARNET_API_TOKEN__) : ''; } catch (_) { return ''; } }
+  function base() { try { return (root && (root.__CERBERUS_API__ || root.__STARNET_API__)) ? String(root.__CERBERUS_API__ || root.__STARNET_API__) : ''; } catch (_) { return ''; } }
   function mint(kind, scope) { const k = key(); if (!k) return ''; try { return mintWith(k, kind, scope, Date.now(), randomHex(16)); } catch (_) { return ''; } }
 
   // ---- URL builders: every one returns a URL that carries NO master token ----

@@ -1,5 +1,7 @@
 # Third-party notices & credits
 
+> **Cerberus derivative notice:** Cerberus is a derivative work based on the MIT-licensed StarNet codebase (Copyright © 2026 Andrew Sims; see `LICENSE`). All StarNet trademarks, logos, station artwork, and pixel-art sprites have been removed. All required upstream MIT, Apache-2.0, SIL OFL, and LGPL notices are preserved below.
+
 StarNet bundles a library of **pure-prompt skill recipes** (`sidecar/skills/library/*.md`).
 Many are adaptations of MIT-licensed community skills. This file preserves the attribution
 and license notices for that upstream work, as the MIT License requires. The recipe text in

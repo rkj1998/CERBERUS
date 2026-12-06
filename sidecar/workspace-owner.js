@@ -130,7 +130,7 @@ function makeWorkspaceOwner(deps) {
     // kill(0) once more. Only ESRCH answers false and a live holder never answers ESRCH, so this is the same proof as the first look.
     return !!lastIdentity && lastIdentity.verdict === 'unknown' && !pidAlive(holder.pid);
   }
-  const filename = String(d.filename || '.starnet-workspace-owner.json');
+  const filename = String(d.filename || '.cerberus-workspace-owner.json');
   if (!fs || typeof fs.openSync !== 'function' || typeof fs.renameSync !== 'function') {
     throw new Error('workspace-owner: an injected fs with openSync/renameSync is required');
   }

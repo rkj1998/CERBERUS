@@ -15,11 +15,11 @@ const { pathToFileURL } = require('node:url');
    and pulls no legacy root in. test/fixtures/voice-cache-roots.json pins this one rule against erase_all.rs
    voice_model_cache_roots, which is how ERASE EVERYTHING deletes both. */
 function voiceCacheRoots({ platform, env, homedir, join = path.join }) {
-  if (env.STARNET_MODEL_CACHE) return { root: env.STARNET_MODEL_CACHE, legacy: null };
+  if (env.CERBERUS_MODEL_CACHE || env.STARNET_MODEL_CACHE) return { root: env.CERBERUS_MODEL_CACHE || env.STARNET_MODEL_CACHE, legacy: null };
   const appData = platform === 'win32' ? env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
     : platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : '';
-  if (!appData) return { root: join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'starnet', 'models'), legacy: null };
-  return { root: join(appData, 'ai.skynet.harness', 'models'), legacy: join(appData, 'StarNet', 'models') };
+  if (!appData) return { root: join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'cerberus', 'models'), legacy: null };
+  return { root: join(appData, 'ai.cerberus.harness', 'models'), legacy: join(appData, 'Cerberus', 'models') };
 }
 
 const roots = voiceCacheRoots({ platform: process.platform, env: process.env, homedir: os.homedir });

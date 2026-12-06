@@ -22,7 +22,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-const OWNED_NAMES: [&str; 3] = ["ai.skynet.harness", "starnet", "skynet"];
+const OWNED_NAMES: [&str; 5] = ["ai.cerberus.harness", "cerberus", "ai.skynet.harness", "starnet", "skynet"];
 
 /// Everywhere the local voice-model download can be: the root it lands in now, then the root an older build left it in
 /// (Linux never moved, so it has one). `platform` is `std::env::consts::OS` and `var` reads one environment variable.
@@ -45,7 +45,7 @@ pub fn voice_model_cache_roots(
         _ => {
             return set("XDG_CACHE_HOME")
                 .or_else(|| set("HOME").map(|home| home.join(".cache")))
-                .map(|base| base.join("starnet").join("models"))
+                .map(|base| base.join("cerberus").join("models"))
                 .into_iter()
                 .collect();
         }
@@ -53,8 +53,8 @@ pub fn voice_model_cache_roots(
     app_data
         .map(|base| {
             vec![
-                base.join("ai.skynet.harness").join("models"),
-                base.join("StarNet").join("models"),
+                base.join("ai.cerberus.harness").join("models"),
+                base.join("Cerberus").join("models"),
             ]
         })
         .unwrap_or_default()

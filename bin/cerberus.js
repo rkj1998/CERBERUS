@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-/* bin/starnet.js — StarNet from a terminal: `starnet -p "…"` runs one real agent task headlessly.
+/* bin/Cerberus.js — Cerberus from a terminal: `Cerberus -p "…"` runs one real agent task headlessly.
 
    The desktop app is the station; this is the same station driven without the UI. Every decision lives in the
    pure core (./lib/cli-core.js); this file owns the ambient I/O only: argv/env, loopback sockets, the OS port
    lookup for the desktop's sidecar, spawning a sidecar when none is running, stdout/stderr, exit codes.
 
    ── HOW A RUN FINDS ITS STATION ─────────────────────────────────────────────────────────────────────────────
-   1. --port / STARNET_PORT → that station, or an error (never a spawn beside a station the operator named).
+   1. --port / Cerberus_PORT → that station, or an error (never a spawn beside a station the operator named).
    2. the default port (8787, `npm start`).
    3. the DESKTOP app's station: its workspace owner file names the sidecar pid; the OS says which loopback
       port that pid listens on (netstat/lsof; the shell's startup.log as a fallback). The per-launch API token
@@ -14,7 +14,7 @@
    4. the desktop app's station with the app CLOSED → START THE APP in the background (`--background
       --terminal-pid <this pid>`): it reads its own keychain and spawns its keyed sidecar exactly as when a person
       opens it, window parked (the tray shows it runs), and we attach as in 3. The app watches that pid: when every
-      starnet session it runs for is gone and nobody opened its window, it decides as a window close does. The
+      Cerberus session it runs for is gone and nobody opened its window, it decides as a window close does. The
       terminal never boots that station itself — the keys live in the app, so that would be a keyless copy.
    5. nothing reachable → boot a sidecar of our own against the default workspace (bootstrapping a full-power
       agent into it first if it is empty), run, and shut it down on exit.
@@ -40,7 +40,7 @@ const { runPairOf } = require('./lib/station-model.js');   // a roster row's pai
 
 const REPO = path.resolve(__dirname, '..');
 const SIDECAR = path.join(REPO, 'sidecar', 'index.js');
-const DESKTOP_IDENTIFIER = 'ai.skynet.harness';   // Tauri identifier — app_data_dir()/workspaces is the desktop station
+const DESKTOP_IDENTIFIER = 'ai.cerberus.harness';   // Tauri identifier — app_data_dir()/workspaces is the desktop station
 const CANCEL_GRACE_MS = 5000;
 
 function log() { try { process.stderr.write(Array.prototype.join.call(arguments, ' ') + '\n'); } catch (_) {} }
@@ -60,7 +60,7 @@ function bareWorkspaces(env, platform) {
   const home = os.homedir() || '.';
   if (p === 'darwin') return path.join(home, 'Library', 'Application Support', DESKTOP_IDENTIFIER, 'workspaces');
   const base = e.LOCALAPPDATA || e.APPDATA || e.XDG_DATA_HOME || path.join(home, '.local', 'share');
-  const neu = path.join(base, 'StarNet', 'workspaces');
+  const neu = path.join(base, 'Cerberus', 'workspaces');
   const old = path.join(base, 'Skynet', 'workspaces');
   try { if (!fs.existsSync(neu) && fs.existsSync(old)) return old; } catch (_) {}
   return neu;
@@ -69,7 +69,7 @@ function exists(p) { try { return fs.existsSync(p); } catch (_) { return false; 
 /* WHETHER A WORKSPACE HOLDS A STATION is its station record's answer (sidecar/station-record.js, the lifecycle's one
    module, which the app's gate and its automatic recovery read too): P1, so a save or roster on disk under any of its
    names always counts, the record decides soft bookkeeping, and a workspace with no usable record falls back to the
-   gate's own rule. read() never writes. Loaded on first use, so `starnet --version` never reads sidecar/. */
+   gate's own rule. read() never writes. Loaded on first use, so `Cerberus --version` never reads sidecar/. */
 let stationRecordModule = null;
 function stationOf(ws) {
   if (!stationRecordModule) stationRecordModule = require(path.join(REPO, 'sidecar', 'station-record.js'));
@@ -98,7 +98,7 @@ function pidAlive(pid) {
 }
 /* A live PID is the claim's station only while the process that STAMPED the claim still holds it. A hard-killed
    station leaves its claim behind and Windows recycles PIDs within one boot, so a claim can name a PID that now belongs
-   to an unrelated program; read as alive, that made `starnet` refuse ("its port could not be discovered") until a
+   to an unrelated program; read as alive, that made `Cerberus` refuse ("its port could not be discovered") until a
    reboot. sidecar/process-identity.js judges it exactly as the station's own boot does: 'reused' only on proof, an
    unreadable identity stays the owner. A live process never changes identity, so each claim is probed once. */
 const claimVerdicts = new Map();
@@ -140,7 +140,7 @@ function listeningPortOf(pid) {
    The claim is judged by the station's own rules, cheapest first: a claim stamped before this computer last started
    is dead (sidecar/process-identity.js predatesBoot); a dead PID is dead; a live PID the OS shows LISTENING is a
    station to attach to (no identity probe on that path — the probe is a PowerShell/ps call, seconds on every
-   `starnet` while the app runs). Only a live PID with no port the OS can name — the case that refused — is probed:
+   `Cerberus` while the app runs). Only a live PID with no port the OS can name — the case that refused — is probed:
    a recycled PID is no owner. */
 function discoverDesktop(ws, deps) {
   const d = Object.assign({ pidAlive, listeningPortOf, claimVerdict, bootedAt: defaultBootedAt }, deps || {});
@@ -149,7 +149,7 @@ function discoverDesktop(ws, deps) {
   const out = { workspace: ws, ownerPid: 0, ownerAlive: false, port: 0, source: '', station: hasStation(ws),
     appRan: exists(path.join(path.dirname(ws), 'startup.log')) || exists(path.join(path.dirname(ws), 'last-run-version')) };
   let claim = null;
-  try { claim = JSON.parse(fs.readFileSync(path.join(ws, '.starnet-workspace-owner.json'), 'utf8')); } catch (_) { return out; }
+  try { claim = JSON.parse(fs.readFileSync(path.join(ws, '.cerberus-workspace-owner.json'), 'utf8')); } catch (_) { return out; }
   out.ownerPid = Number(claim && claim.pid) || 0;
   if (claimPredatesBoot(claim, d.bootedAt())) { out.ownerStale = true; return out; }
   out.ownerAlive = d.pidAlive(out.ownerPid);
@@ -174,16 +174,16 @@ function readTail(file, bytes) {
     return buf.toString('utf8');
   } finally { fs.closeSync(fd); }
 }
-/* The StarNet app that owns the desktop station — what `starnet` starts in the background while it is closed. In
-   order: STARNET_APP_EXE; the app this CLI was installed with (Windows ..\skynet-desktop.exe, macOS
-   StarNet.app/Contents/MacOS, Linux usr/bin — the layouts bin/starnet knows); the path the app wrote into its own
+/* The Cerberus app that owns the desktop station — what `Cerberus` starts in the background while it is closed. In
+   order: Cerberus_APP_EXE; the app this CLI was installed with (Windows ..\skynet-desktop.exe, macOS
+   Cerberus.app/Contents/MacOS, Linux usr/bin — the layouts bin/Cerberus knows); the path the app wrote into its own
    startup.log the last time it started (`startupText`: that log's tail, when the caller already read it). '' when
    none of them is on disk. */
-const APP_NAMES = ['skynet-desktop', 'StarNet'];
+const APP_NAMES = ['skynet-desktop', 'Cerberus'];
 function findAppExe(ws, env, platform, startupText) {
   const e = env || process.env, p = platform || process.platform;
   const isFile = f => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } };
-  const pick = String(e.STARNET_APP_EXE || '').trim();
+  const pick = String(e.Cerberus_APP_EXE || '').trim();
   if (pick) return isFile(pick) ? path.resolve(pick) : '';
   const beside = p === 'darwin' ? path.join(__dirname, '..', '..', 'MacOS') : p === 'win32' ? path.join(__dirname, '..') : path.join(__dirname, '..', '..', '..', 'bin');
   for (const n of APP_NAMES) { const f = path.join(beside, n + (p === 'win32' ? '.exe' : '')); if (isFile(f)) return f; }
@@ -200,11 +200,11 @@ function makeClient(host, port) {
     const o = opts || {};
     return new Promise(resolve => {
       const headers = { 'Origin': base, 'Accept': 'application/json, text/plain, */*' };
-      if (token && !o.noToken) headers['x-starnet-token'] = token;
+      if (token && !o.noToken) headers['x-cerberus-token'] = token;
       // a desk confirmation's proof (GHSA-2hpj #1): only a bare station issues one a terminal may replay (dashboard /yolo),
       // with the desk code that station showed only at its console or over our own IPC channel (fix-sec2, review 2)
-      if (o.deskProof) headers['x-starnet-desk-proof'] = String(o.deskProof);
-      if (o.deskProof && o.deskCode) headers['x-starnet-desk-code'] = String(o.deskCode);
+      if (o.deskProof) headers['x-cerberus-desk-proof'] = String(o.deskProof);
+      if (o.deskProof && o.deskCode) headers['x-cerberus-desk-code'] = String(o.deskCode);
       let payload = null;
       if (body != null) { payload = Buffer.from(JSON.stringify(body), 'utf8'); headers['Content-Type'] = 'application/json'; headers['Content-Length'] = payload.length; }
       let req;
@@ -235,7 +235,7 @@ function makeClient(host, port) {
     if (token) return token;
     const r = await request('GET', '/', null, { noToken: true, timeoutMs: 8000 });
     if (r.ok && r.status === 200 && typeof r.text === 'string') {
-      const m = r.text.match(/window\.__STARNET_API_TOKEN__=("(?:\\.|[^"])*")/);
+      const m = r.text.match(/window\\.__CERBERUS_API_TOKEN__=("(?:\\.|[^"])*")/);
       if (m) { try { token = String(JSON.parse(m[1]) || ''); } catch (_) {} }
     }
     return token;
@@ -244,7 +244,7 @@ function makeClient(host, port) {
 }
 /* THE DESK CODES OF A STATION WE STARTED (fix-sec2, review 2; sidecar/deskproof.js). A bare station shows each confirmation's
    six-digit code only at its own console; one this terminal spawned sends it here instead, over the IPC channel only the two
-   processes share (STARNET_DESK_CODE_IPC=1). The book keeps each code by its challenge id until it expires, so the dashboard
+   processes share (Cerberus_DESK_CODE_IPC=1). The book keeps each code by its challenge id until it expires, so the dashboard
    can confirm ITS OWN challenge (the 'a' key, /yolo) when the person at this terminal asked for that change. A code nobody
    here claims within NOTE_AFTER_MS is shown to the person (onNote: the dashboard's line, else stderr), so a page that asks
    for it can be answered; wrong-code and lock notes are shown at once.
@@ -256,9 +256,9 @@ function makeDeskCodeBook(deps) {
   const NOTE_AFTER_MS = 1500;
   const codes = new Map(), waiting = new Map();
   let listener = null;
-  const show = (text, kind) => { if (!text) return; if (listener) listener(text, kind); else log('starnet: ' + text); };
+  const show = (text, kind) => { if (!text) return; if (listener) listener(text, kind); else log('cerberus: ' + text); };
   function take(m) {
-    if (!m || m.type !== 'starnet.desk-code') return false;
+    if (!m || m.type !== 'Cerberus.desk-code') return false;
     const text = String(m.text || '').slice(0, 600);
     if (m.kind === 'code' && typeof m.id === 'string' && /^\d{6}$/.test(String(m.code || ''))) {
       for (const [k, v] of codes) if (v.expiresAt <= clock()) codes.delete(k);
@@ -309,10 +309,10 @@ async function spawnSidecar(ws, env, onLine) {
   const port = await freePort();
   const token = nodeCrypto.randomBytes(32).toString('hex');
   const childEnv = Object.assign({}, env, {
-    STARNET_WORKSPACES: ws, SKYNET_WORKSPACES: ws,
-    STARNET_PORT: String(port), SKYNET_PORT: String(port),
-    STARNET_API_TOKEN: token, SKYNET_API_TOKEN: token,
-    STARNET_DESK_CODE_IPC: '1', SKYNET_DESK_CODE_IPC: '1'   // its desk codes come to this terminal (makeDeskCodeBook)
+    Cerberus_WORKSPACES: ws, SKYNET_WORKSPACES: ws,
+    Cerberus_PORT: String(port), SKYNET_PORT: String(port),
+    Cerberus_API_TOKEN: token, SKYNET_API_TOKEN: token,
+    Cerberus_DESK_CODE_IPC: '1', SKYNET_DESK_CODE_IPC: '1'   // its desk codes come to this terminal (makeDeskCodeBook)
   });
   // an ipc channel so stopChild can ask for the sidecar's GRACEFUL shutdown (Windows has no SIGTERM)
   const child = spawn(process.execPath, [SIDECAR], { cwd: REPO, env: childEnv, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
@@ -356,7 +356,7 @@ async function stopChild(child, ws, timing) {
     /* 1. Ask over IPC. On Windows child.kill() is TerminateProcess: the sidecar's graceful path (reap background
           jobs, MCP/LSP children, release locks) never ran, so they leaked. The message runs that path on every OS. */
     if (child.connected && typeof child.send === 'function') {
-      try { child.send({ type: 'starnet.shutdown' }); await Promise.race([gone, sleep(t.graceMs)]); } catch (_) {}
+      try { child.send({ type: 'Cerberus.shutdown' }); await Promise.race([gone, sleep(t.graceMs)]); } catch (_) {}
     }
     // 2. SIGTERM → the sidecar's graceful path on POSIX (TerminateProcess on Windows) — with the same full grace
     if (alive()) { try { child.kill(); } catch (_) {}; await Promise.race([gone, sleep(t.termMs)]); }
@@ -381,7 +381,7 @@ function priorStationEvidence(ws, env) {
   try {
     const lineage = require(path.join(REPO, 'sidecar', 'workspace-lineage.js'));
     const safety = require(path.join(REPO, 'sidecar', 'workspace-safety.js'));
-    const dev = /^(1|true|yes|on)$/i.test(String((('STARNET_DEV' in env) ? env.STARNET_DEV : env.SKYNET_DEV) || '').trim());   // the sidecar's DEV_MODE: no sideways look
+    const dev = /^(1|true|yes|on)$/i.test(String((('Cerberus_DEV' in env) ? env.Cerberus_DEV : env.SKYNET_DEV) || '').trim());   // the sidecar's DEV_MODE: no sideways look
     const roots = dev ? [] : safety.workspaceCandidates({ path, env, platform: process.platform, homedir: () => os.homedir() })
       .concat([path.join(REPO, 'sidecar', 'workspaces'), path.join(REPO, 'workspaces')]);
     return !!lineage.inspectWorkspaceLineage({ fs, path, platform: process.platform, workspaceRoot: ws, candidateRoots: roots, now: Date.now }).priorInstallEvidence;
@@ -396,15 +396,15 @@ function priorStationEvidence(ws, env) {
 function bootstrapWorkspace(ws, opts, env) {
   const record = stationOf(ws);
   if (record.holdsHardProof()) return { wrote: false, reason: 'workspace already holds a station' };
-  if (record.station()) return { wrote: false, refused: true, reason: 'this workspace holds a station whose save is missing — open the StarNet app to recover it before setting up a new one' };
-  if (!opts.workspace && priorStationEvidence(ws, env)) return { wrote: false, refused: true, reason: 'this computer has a station from an earlier StarNet install — open the StarNet app to recover it before setting up a new one' };
+  if (record.station()) return { wrote: false, refused: true, reason: 'this workspace holds a station whose save is missing — open the Cerberus app to recover it before setting up a new one' };
+  if (!opts.workspace && priorStationEvidence(ws, env)) return { wrote: false, refused: true, reason: 'this computer has a station from an earlier Cerberus install — open the Cerberus app to recover it before setting up a new one' };
   const reg = loadRegistry();
   const profiles = reg ? reg.listProviderProfiles() : [];
   const inferred = core.inferProvider({
     explicit: opts.provider, env, profiles,
     codexTokensPresent: exists(path.join(ws, 'codex', 'tokens.json'))
   });
-  const model = String(opts.model || env.STARNET_DEFAULT_MODEL || env.SKYNET_DEFAULT_MODEL || '').trim();
+  const model = String(opts.model || env.Cerberus_DEFAULT_MODEL || env.SKYNET_DEFAULT_MODEL || '').trim();
   const docs = core.bootstrapDocs({ name: opts.name, model, provider: inferred.provider || 'openrouter', now: Date.now() });
   fs.mkdirSync(ws, { recursive: true });
   try {
@@ -461,7 +461,7 @@ function streamRun(client, body, handlers) {
     try {
       req = http.request({
         host: client.host, port: client.port, method: 'POST', path: '/api/run',
-        headers: { 'Origin': client.base, 'Content-Type': 'application/json', 'Content-Length': payload.length, 'x-starnet-token': client.token(), 'Accept': 'application/x-ndjson' }
+        headers: { 'Origin': client.base, 'Content-Type': 'application/json', 'Content-Length': payload.length, 'x-cerberus-token': client.token(), 'Accept': 'application/x-ndjson' }
       }, res => {
         if (res.statusCode !== 200) {
           const chunks = [];
@@ -509,7 +509,7 @@ async function runCommand(opts, station) {
   const tracker = core.makeRunTracker();
   const startedAt = Date.now();
   if (!opts.json) log('▸ ' + sel.name + ' (' + sel.agentId + ') · ' + sel.provider + '/' + sel.model + ' · ' + mode + ' ' + client.base + (cwd ? ' · in ' + cwd : ''));
-  if (untrusted) log('· ' + untrusted + ' is not a trusted project, so ' + sel.name + ' works in its own workspace — run `starnet` there once and press y to trust it, or pass --cwd');
+  if (untrusted) log('· ' + untrusted + ' is not a trusted project, so ' + sel.name + ' works in its own workspace — run `Cerberus` there once and press y to trust it, or pass --cwd');
 
   let abortSocket = null, cancelSent = false, graceTimer = null, timeoutTimer = null;
   async function cancel(why) {
@@ -559,7 +559,7 @@ async function runCommand(opts, station) {
     if (summary.text && !summary.text.endsWith('\n')) process.stdout.write('\n');
     const spend = summary.usd ? ' · $' + summary.usd.toFixed(4) : '';
     // the station's outcome in words beside the run's end (a 'done' the provider cut reads "the reply was cut short"). The end itself is
-    // RunOutcome.reasonOf (review 4.3): a cut or error-outranked run's receipt never leads with '■ done', as `starnet watch` prints it
+    // RunOutcome.reasonOf (review 4.3): a cut or error-outranked run's receipt never leads with '■ done', as `Cerberus watch` prints it
     const RO = require('../frontend/app/runoutcome.js');
     const said = summary.outcome ? ' · ' + RO.line(summary) : '';
     if (summary.proven) log('■ ' + RO.reasonOf(summary) + (summary.finishReason ? ' (' + summary.finishReason + ')' : '') + said + ' · ' + summary.turns + ' turn(s)' + spend + ' · ' + summary.toolCalls.length + ' tool call(s) · run ' + (summary.runId || '?'));
@@ -614,7 +614,7 @@ async function doctorCommand(opts, station) {
 
 // ---- station resolution ------------------------------------------------------------------------
 function stationError(msg) { const e = new Error(msg); e.exitCode = core.EXIT.STATION; return e; }
-// StarNet's own workspaces: never offered as a project folder
+// Cerberus's own workspaces: never offered as a project folder
 function stationDirs(station) { return [station && station.workspace, desktopWorkspaces(process.env)].filter(Boolean); }
 
 // a station answering: read its API token the way the browser does (or --token) and prove it is accepted
@@ -665,17 +665,17 @@ async function awaitJoinOutcome(desktopWs, offset, ms) {
   }
 }
 /* The station the app brings up: its owner file names the new sidecar, the OS its port (discoverDesktop). `avoidOwner`
-   is the sidecar of a StarNet that is closing: never attached to, unless that StarNet turns out to stay (in the tray).
-   A launch that hands off to a StarNet on its way out is told so (`closing`) and starts again once it has gone. */
+   is the sidecar of a Cerberus that is closing: never attached to, unless that Cerberus turns out to stay (in the tray).
+   A launch that hands off to a Cerberus on its way out is told so (`closing`) and starts again once it has gone. */
 async function startAppStation(exe, desktopWs, host, said, avoidOwner) {
   const logFile = startupLogFile(desktopWs);
-  log(said || '· StarNet isn\'t running — starting it in the background (your keys stay in the app; no window opens)');
+  log(said || '· Cerberus isn\'t running — starting it in the background (your keys stay in the app; no window opens)');
   const t0 = Date.now();
   let slow = false, avoid = avoidOwner || 0;
   for (let tries = 0; tries < 30 && Date.now() - t0 < APP_START_MS; tries++) {
     const at = startupLogSize(desktopWs);
     let gone = null, child, again = false;
-    try { child = launchApp(exe); } catch (e) { throw stationError('StarNet could not be started (' + exe + '): ' + ((e && e.message) || e)); }
+    try { child = launchApp(exe); } catch (e) { throw stationError('Cerberus could not be started (' + exe + '): ' + ((e && e.message) || e)); }
     child.on('error', e => { gone = { error: e }; });
     child.on('exit', (code, signal) => { gone = gone || { code, signal }; });
     while (Date.now() - t0 < APP_START_MS) {
@@ -684,23 +684,23 @@ async function startAppStation(exe, desktopWs, host, said, avoidOwner) {
         const client = makeClient(host, d.port);
         if (await client.health(1500)) return client;
       }
-      if (gone && gone.error) throw stationError('StarNet could not be started (' + exe + '): ' + ((gone.error && gone.error.message) || gone.error));
-      if (gone && gone.code === core.APP_EXIT_START_CANCELLED) throw stationError('StarNet\'s engine didn\'t start, and its startup dialog was cancelled — ' + logFile + ' says why');
-      if (gone && (gone.code || gone.signal)) throw stationError('StarNet stopped while starting (' + (gone.signal || 'exit ' + gone.code) + ') — ' + logFile + ' says why');
-      // exit 0 is a hand-off to a StarNet already running or starting: one on its way out says `closing` (start again
+      if (gone && gone.error) throw stationError('Cerberus could not be started (' + exe + '): ' + ((gone.error && gone.error.message) || gone.error));
+      if (gone && gone.code === core.APP_EXIT_START_CANCELLED) throw stationError('Cerberus\'s engine didn\'t start, and its startup dialog was cancelled — ' + logFile + ' says why');
+      if (gone && (gone.code || gone.signal)) throw stationError('Cerberus stopped while starting (' + (gone.signal || 'exit ' + gone.code) + ') — ' + logFile + ' says why');
+      // exit 0 is a hand-off to a Cerberus already running or starting: one on its way out says `closing` (start again
       // once it has gone); one that stayed in the tray after all says this terminal is not tracked (its station is fine)
       if (gone) {
         const told = core.joinOutcome(startupLogFrom(desktopWs, at), process.pid);
         if (told === 'closing') { again = true; break; }
         if (told === 'not-tracked') avoid = 0;
       }
-      if (!slow && Date.now() - t0 > 20000) { slow = true; log('· still starting StarNet…'); }
+      if (!slow && Date.now() - t0 > 20000) { slow = true; log('· still starting Cerberus…'); }
       await sleep(400);
     }
     if (!again) break;
     await sleep(1000);
   }
-  throw stationError('StarNet was started in the background, but its station did not answer within ' + (APP_START_MS / 1000) + 's — if a StarNet dialog is open, answer it; ' + logFile + ' says why');
+  throw stationError('Cerberus was started in the background, but its station did not answer within ' + (APP_START_MS / 1000) + 's — if a Cerberus dialog is open, answer it; ' + logFile + ' says why');
 }
 // the app's own record of the sidecar it spawned last (startup.log), so a station some OTHER terminal booted on the
 // desktop's workspace is never mistaken for the app's
@@ -738,20 +738,20 @@ async function resolveStation(opts, env) {
   if (choice.mode === 'attach') {
     const c = candidates.find(x => x.port === choice.port);
     /* joining the app's station: tell the app this terminal uses it too (the same --background launch; it reaches the
-       running app and ends), so when it was started for another starnet session, that one ending never closes the
+       running app and ends), so when it was started for another Cerberus session, that one ending never closes the
        station under this one. Sent BEFORE the token fetch (the sooner the app hears, the less room for a close to
-       overtake it), then confirmed from what the app logs: tracked, a person's StarNet (nothing to track), or closing
+       overtake it), then confirmed from what the app logs: tracked, a person's Cerberus (nothing to track), or closing
        — its last session just ended — so start it again once it has quit (review 0.14.1, F7). */
     const joining = !!(desktop.appOwned && desktop.appExe && desktop.port === choice.port && APP_SESSIONS.indexOf(opts.cmd) >= 0);
     const joinAt = joining ? startupLogSize(desktopWs) : -1;
     if (joining) { try { launchApp(desktop.appExe).on('error', () => {}); } catch (_) {} }
     // the attach and the app's answer run together: a closing station can fail the token fetch before its "closing" is
-    // read, and a StarNet on its way out is started again either way
+    // read, and a Cerberus on its way out is started again either way
     const attaching = attachClient(c.client, opts).then(cl => ({ cl }), err => ({ err }));
     const told = joining ? await awaitJoinOutcome(desktopWs, joinAt, JOIN_CONFIRM_MS) : null;
     const attached = await attaching;
     if (told === 'closing') {
-      const fresh = await startAppStation(desktop.appExe, desktopWs, host, '· StarNet is closing (its last starnet session just ended) — starting it again', desktop.ownerPid);
+      const fresh = await startAppStation(desktop.appExe, desktopWs, host, '· Cerberus is closing (its last Cerberus session just ended) — starting it again', desktop.ownerPid);
       return { mode: 'attached', client: await attachClient(fresh, opts), workspace: desktopWs, child: null };
     }
     if (attached.err) throw attached.err;
@@ -763,7 +763,7 @@ async function resolveStation(opts, env) {
   // the dashboard sets a new station up itself (the awakening); a headless run gets the one-agent station it needs
   const boot = opts.cmd === 'dash' ? { wrote: false } : bootstrapWorkspace(ws, opts, env);
   if (boot.refused) throw stationError(boot.reason);
-  if (boot.wrote) log('· bootstrapped ' + ws + ' — agent ' + opts.name + ' (full power)' + (boot.provider ? ' · provider ' + boot.provider + ' from ' + boot.providerSource : ' · no provider credential found in the environment') + (boot.model ? ' · model ' + boot.model : ' · no model (pass --model or set STARNET_DEFAULT_MODEL)'));
+  if (boot.wrote) log('· bootstrapped ' + ws + ' — agent ' + opts.name + ' (full power)' + (boot.provider ? ' · provider ' + boot.provider + ' from ' + boot.providerSource : ' · no provider credential found in the environment') + (boot.model ? ' · model ' + boot.model : ' · no model (pass --model or set Cerberus_DEFAULT_MODEL)'));
   log('· booting a station on ' + ws);
   const sp = await spawnSidecar(ws, env, null);
   return { mode: 'spawned', client: sp.client, workspace: ws, child: sp.child };
@@ -773,27 +773,27 @@ async function resolveStation(opts, env) {
 async function main() {
   let opts;
   try { opts = core.parseArgs(process.argv.slice(2), process.env, { tty: !!(process.stdin.isTTY && process.stdout.isTTY) }); }
-  catch (e) { log('starnet: ' + e.message + '\n'); log(core.USAGE); return core.EXIT.USAGE; }
-  if (opts.version) { process.stdout.write('starnet ' + require('./lib/version.js').cliVersion(REPO) + '\n'); return 0; }
+  catch (e) { log('cerberus: ' + e.message + '\n'); log(core.USAGE); return core.EXIT.USAGE; }
+  if (opts.version) { process.stdout.write('cerberus ' + require('./lib/version.js').cliVersion(REPO) + '\n'); return 0; }
   if (opts.help) { process.stdout.write(core.USAGE + '\n'); return 0; }
   if (opts.promptFromStdin) {
     opts.prompt = await new Promise(r => { let s = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', d => { s += d; }); process.stdin.on('end', () => r(s)); });
     opts.prompt = opts.prompt.replace(/\s+$/, '');
-    if (!opts.prompt) { log('starnet: stdin carried no prompt'); return core.EXIT.USAGE; }
+    if (!opts.prompt) { log('cerberus: stdin carried no prompt'); return core.EXIT.USAGE; }
   }
 
   if (opts.cmd === 'init') {
     const ws = defaultWorkspace(opts);
     const desktop = discoverDesktop(desktopWorkspaces(process.env));
-    if (path.resolve(ws) === path.resolve(desktop.workspace) && desktop.ownerAlive) { log('starnet: the desktop app is running on ' + ws + ' — nothing to bootstrap'); return 0; }
+    if (path.resolve(ws) === path.resolve(desktop.workspace) && desktop.ownerAlive) { log('cerberus: the desktop app is running on ' + ws + ' — nothing to bootstrap'); return 0; }
     const r = bootstrapWorkspace(ws, opts, process.env);
-    if (!r.wrote) { log('starnet: ' + ws + ' — ' + r.reason); return r.refused ? core.EXIT.STATION : 0; }
-    log('starnet: bootstrapped ' + ws + '\n  agent    ' + opts.name + ' (approvalMode full)\n  provider ' + (r.provider || 'openrouter (no credential found in the environment yet)') + (r.providerSource ? ' — from ' + r.providerSource : '') + '\n  model    ' + (r.model || '(none — pass --model or set STARNET_DEFAULT_MODEL)'));
+    if (!r.wrote) { log('cerberus: ' + ws + ' — ' + r.reason); return r.refused ? core.EXIT.STATION : 0; }
+    log('cerberus: bootstrapped ' + ws + '\n  agent    ' + opts.name + ' (approvalMode full)\n  provider ' + (r.provider || 'openrouter (no credential found in the environment yet)') + (r.providerSource ? ' — from ' + r.providerSource : '') + '\n  model    ' + (r.model || '(none — pass --model or set Cerberus_DEFAULT_MODEL)'));
     return 0;
   }
 
   if (opts.cmd === 'dash' && !(process.stdin.isTTY && process.stdout.isTTY)) {
-    log('starnet: the dashboard needs an interactive terminal — for a pipe or a script use `starnet ls`, `starnet watch` or `starnet approve`');
+    log('cerberus: the dashboard needs an interactive terminal — for a pipe or a script use `Cerberus ls`, `Cerberus watch` or `Cerberus approve`');
     return core.EXIT.USAGE;
   }
   let station = null;
@@ -815,8 +815,8 @@ async function main() {
   } catch (e) {
     const code = (e && e.exitCode) || core.EXIT.RUN_FAILED;
     if (opts.json) process.stdout.write(JSON.stringify({ ok: false, reason: 'error', proven: false, exitCode: code, error: String((e && e.message) || e) }) + '\n');
-    log('starnet: ' + String((e && e.message) || e));
-    if (opts.cmd === 'status' && code === core.EXIT.STATION && !opts.json && String(e && e.message) !== core.DESKTOP_CLOSED) log('(no station reachable — run `starnet -p "…"` to boot one, or start the desktop app)');
+    log('cerberus: ' + String((e && e.message) || e));
+    if (opts.cmd === 'status' && code === core.EXIT.STATION && !opts.json && String(e && e.message) !== core.DESKTOP_CLOSED) log('(no station reachable — run `Cerberus -p "…"` to boot one, or start the desktop app)');
     return code;
   } finally {
     if (station && station.child) await stopChild(station.child, station.workspace);
@@ -825,7 +825,7 @@ async function main() {
 
 if (require.main === module) {
   main().then(code => { process.exitCode = code; setTimeout(() => process.exit(code), 50).unref(); },
-    e => { log('starnet: ' + ((e && e.stack) || e)); process.exit(core.EXIT.RUN_FAILED); });
+    e => { log('cerberus: ' + ((e && e.stack) || e)); process.exit(core.EXIT.RUN_FAILED); });
 }
 
 module.exports = { desktopWorkspaces, bareWorkspaces, defaultWorkspace, discoverDesktop, findAppExe, readTail, makeClient, makeDeskCodeBook, bootstrapWorkspace, resolveStation, stopChild, STOP_GRACE_MS, SIDECAR_SHUTDOWN_DEADLINE_MS, _core: core };

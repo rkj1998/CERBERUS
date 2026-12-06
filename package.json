@@ -1,18 +1,10 @@
 {
-  "name": "starnet-harness",
+  "name": "cerberus-harness",
   "version": "0.15.5",
   "private": true,
-  "description": "A local-first, gamified desktop harness for building and running real AI-agent teams.",
+  "description": "Cerberus — a local-first desktop harness for building and running real AI-agent teams.",
   "license": "MIT",
-  "author": "Andrew Sims",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/androoAGI/starnet.git"
-  },
-  "homepage": "https://github.com/androoAGI/starnet#readme",
-  "bugs": {
-    "url": "https://github.com/androoAGI/starnet/issues"
-  },
+  "author": "Cerberus",
   "keywords": [
     "ai-agents",
     "local-first",
@@ -23,7 +15,7 @@
     "node": ">=18"
   },
   "bin": {
-    "starnet": "bin/starnet.js"
+    "cerberus": "bin/cerberus.js"
   },
   "scripts": {
     "test:http": "node scripts/timeout.mjs --label test:http --timeout=7200000 -- npm run test:http:raw",

@@ -551,7 +551,7 @@ fn workspace_path(app: &tauri::AppHandle) -> PathBuf {
                 .or_else(|| std::env::var_os("APPDATA"))
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."));
-            base.join("ai.skynet.harness").join("workspaces")
+            base.join("ai.cerberus.harness").join("workspaces")
         })
 }
 
@@ -589,6 +589,8 @@ fn legacy_workspace_paths(root: &Path, current: &Path) -> Vec<PathBuf> {
         appdata_bases.push(home.join(".local").join("share"));
     }
     for base in appdata_bases {
+        push_unique_path(&mut out, base.join("Cerberus").join("workspaces"));
+        push_unique_path(&mut out, base.join("ai.cerberus.harness").join("workspaces"));
         push_unique_path(&mut out, base.join("StarNet").join("workspaces"));
         push_unique_path(&mut out, base.join("Skynet").join("workspaces"));
         push_unique_path(&mut out, base.join("ai.skynet.harness").join("workspaces"));
@@ -1954,8 +1956,13 @@ fn set_sidecar_branded_env<V: AsRef<OsStr>>(cmd: &mut Command, legacy_name: &str
     let value = value.as_ref();
     cmd.env(legacy_name, value);
     if let Some(suffix) = legacy_name.strip_prefix("SKYNET_") {
+        cmd.env(format!("CERBERUS_{suffix}"), value);
         cmd.env(format!("STARNET_{suffix}"), value);
     } else if let Some(suffix) = legacy_name.strip_prefix("STARNET_") {
+        cmd.env(format!("CERBERUS_{suffix}"), value);
+        cmd.env(format!("SKYNET_{suffix}"), value);
+    } else if let Some(suffix) = legacy_name.strip_prefix("CERBERUS_") {
+        cmd.env(format!("STARNET_{suffix}"), value);
         cmd.env(format!("SKYNET_{suffix}"), value);
     }
 }
@@ -3423,7 +3430,7 @@ fn build_main_window(
         // Let HTML5 file drops reach COMMS and the existing attachment uploader.
         // Tauri's native handler otherwise intercepts them on Windows.
         .disable_drag_drop_handler()
-        .title("StarNet")
+        .title("Cerberus")
         .inner_size(1280.0, 832.0)
         .min_inner_size(960.0, 600.0)
         .initialization_script(&init)

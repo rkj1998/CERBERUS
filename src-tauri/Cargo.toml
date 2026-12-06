@@ -1,8 +1,8 @@
 [package]
-name = "skynet-desktop"
+name = "cerberus-desktop"
 version = "0.15.5"
-description = "StarNet native desktop shell for the gamified AI-agent harness"
-authors = ["StarNet"]
+description = "Cerberus native desktop shell for the AI-agent harness"
+authors = ["Cerberus"]
 edition = "2021"
 rust-version = "1.77.2"
 

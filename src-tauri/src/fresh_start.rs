@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::process_identity::{self, OwnerClaim};
 
-const OWNER_FILE: &str = ".starnet-workspace-owner.json";
+const OWNER_FILE: &str = ".cerberus-workspace-owner.json";
 const MIGRATION_MARKER: &str = ".migrated";
 const FRESH_MARKER: &str = ".fresh-start.json";
 const CREDITS_LINK: &str = ".secrets/credits.json";
@@ -189,7 +189,7 @@ fn prepare_with_mode(
     if let Some(claim) = valid_owner_claim(workspaces) {
         if Some(claim.pid) != stopped_child_pid && owner_holds(&claim) {
             return Err(format!(
-                "another StarNet process still owns this station (PID {}); quit it before starting fresh",
+                "another Cerberus process still owns this station (PID {}); quit it before starting fresh",
                 claim.pid
             ));
         }

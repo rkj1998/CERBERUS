@@ -39,12 +39,12 @@ const BROWSER_SECRET_NAMESPACE = /^(?:starnet|skynet)\.(?:channels?|oauth|auth|c
 const BROWSER_SECRET_SEGMENT = /(?:^|[._:-])(?:api[-_]?key|apikey|key|keys|token|tokens|secret|secrets|credential|credentials|password|passwd|pwd|authorization|bearer)(?:$|[._:-])/i;
 const SECRET_FIELD = /^(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|key|api[_-]?key|secret|client[_-]?secret|password|passwd|pwd|authorization|bearer|cookie|session)$/i;
 // .browsers holds downloaded browser builds: hundreds of MB that a reinstall fetches again, never the person's work
-const EPHEMERAL_TOP = new Set(['.browser-profile', '.browsers', '.starnet-workspace-owner.json.generations']);
+const EPHEMERAL_TOP = new Set(['.browser-profile', '.browsers', '.cerberus-workspace-owner.json.generations', '.starnet-workspace-owner.json.generations']);
 // The workspace's own lifecycle files (its station record and legacy reset marker, station-record.js) are ephemeral too:
 // they say what happened to THIS workspace, so a bundle never carries them and a restore never writes one an older bundle
 // still holds. The restored station's first boot records it from its own files.
 const LIFECYCLE = new Set(LIFECYCLE_FILES);
-const EPHEMERAL_FILES = new Set(['cron.lock', 'proc-ledger.json', '.starnet-workspace-owner.json', '.migration-pending'].concat(LIFECYCLE_FILES));
+const EPHEMERAL_FILES = new Set(['cron.lock', 'proc-ledger.json', '.cerberus-workspace-owner.json', '.starnet-workspace-owner.json', '.migration-pending'].concat(LIFECYCLE_FILES));
 const SYSTEM_SECRET_TOP = new Set(['.secrets', 'codex', 'grok', 'kimi', 'gemini-oauth']);
 
 function sha256(data) { return crypto.createHash('sha256').update(data).digest('hex'); }
@@ -86,7 +86,7 @@ function plantedPath(rel) {
   const top = p.split('/')[0];
   // .migration-pending is not here: a released capture did not skip it, so an honest old bundle can hold it. restorePlan drops it.
   // Nor are the lifecycle files, for the same reason (a released capture carried the reset marker): restorePlan drops them.
-  return top === '.browser-profile' || top === '.starnet-workspace-owner.json.generations' || (EPHEMERAL_FILES.has(p) && p !== '.migration-pending' && !LIFECYCLE.has(p)) || /(?:^|\/)\.owner\.lock$/.test(p);
+  return top === '.browser-profile' || top === '.cerberus-workspace-owner.json.generations' || top === '.starnet-workspace-owner.json.generations' || (EPHEMERAL_FILES.has(p) && p !== '.migration-pending' && !LIFECYCLE.has(p)) || /(?:^|\/)\.owner\.lock$/.test(p);
 }
 
 function browserKeyIsSecret(raw) {
