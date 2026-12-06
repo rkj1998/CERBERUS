@@ -1,0 +1,244 @@
+import { useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileCode2,
+  ShieldAlert,
+  Terminal,
+  ExternalLink,
+} from 'lucide-react';
+import { buildFileUrl } from '../lib/tickets';
+import { commandActions, useCommandStore } from '../store/commandStore';
+
+export function InspectorDrawer() {
+  const store = useCommandStore();
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const selectedAgent = store.agents[store.selectedAgentId] || Object.values(store.agents)[0];
+  const transcript = store.transcript.filter(
+    (t) => !store.selectedAgentId || t.agentId === store.selectedAgentId
+  );
+
+  useEffect(() => {
+    if (scrollRef.current && store.inspectorTab === 'transcript') {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [transcript.length, store.inspectorTab]);
+
+  const approvalCount = store.approvals.length;
+
+  return (
+    <div className="pointer-events-none fixed right-4 top-18 bottom-24 z-20 flex items-start gap-2">
+      {!store.inspectorOpen && (
+        <button
+          type="button"
+          onClick={() => commandActions.toggleInspector()}
+          aria-label="Open inspector"
+          className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-slate-700/50 bg-[#0b0f17]/78 px-2.5 py-2 font-mono text-[11px] text-slate-300 shadow-lg backdrop-blur-xl hover:border-cyan-400/50 hover:text-cyan-200"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+          <Terminal className="h-3.5 w-3.5 text-cyan-400" />
+          {approvalCount > 0 && (
+            <span className="rounded-full bg-amber-500/25 px-1.5 text-[10px] text-amber-300">
+              {approvalCount}
+            </span>
+          )}
+        </button>
+      )}
+
+      <AnimatePresence initial={false}>
+        {store.inspectorOpen && (
+          <motion.aside
+            key="inspector-drawer"
+            initial={{ x: 24, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 24, opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="pointer-events-auto flex h-full w-92 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-700/50 bg-[#0b0f17]/82 shadow-2xl backdrop-blur-xl"
+          >
+            {/* Header + Tabs */}
+            <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => commandActions.setInspectorTab('transcript')}
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
+                    store.inspectorTab === 'transcript'
+                      ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
+                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
+                  }`}
+                >
+                  <Terminal className="h-3 w-3" />
+                  Transcript
+                </button>
+                <button
+                  type="button"
+                  onClick={() => commandActions.setInspectorTab('files')}
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
+                    store.inspectorTab === 'files'
+                      ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
+                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
+                  }`}
+                >
+                  <FileCode2 className="h-3 w-3" />
+                  Files
+                </button>
+                <button
+                  type="button"
+                  onClick={() => commandActions.setInspectorTab('approvals')}
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
+                    store.inspectorTab === 'approvals'
+                      ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40'
+                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
+                  }`}
+                >
+                  <ShieldAlert className="h-3 w-3" />
+                  Approvals
+                  {approvalCount > 0 && (
+                    <span className="rounded-full bg-amber-500/30 px-1.5 text-[9px] text-amber-200">
+                      {approvalCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => commandActions.toggleInspector()}
+                aria-label="Collapse inspector"
+                className="rounded p-1 text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Selected agent context bar */}
+            <div className="flex items-center justify-between border-b border-slate-800/70 bg-slate-950/40 px-3.5 py-1.5 font-mono text-[10px] text-slate-400">
+              <span>AGENT: {selectedAgent?.label || 'OVERSEER'}</span>
+              <span>{selectedAgent?.runId ? `RUN ${selectedAgent.runId.slice(0, 10)}` : 'STANDBY'}</span>
+            </div>
+
+            {/* Tab content */}
+            <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto p-3">
+              {store.inspectorTab === 'transcript' && (
+                <>
+                  {transcript.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center font-mono text-xs text-slate-500">
+                      No transcript events yet. Dispatch a directive below or observe live SSE runs.
+                    </div>
+                  ) : (
+                    transcript.map((item) => (
+                      <div
+                        key={item.id}
+                        className={`rounded-xl border px-3 py-2 text-xs ${
+                          item.role === 'user'
+                            ? 'border-cyan-500/30 bg-cyan-950/25 text-cyan-50'
+                            : item.role === 'error'
+                              ? 'border-rose-500/40 bg-rose-950/30 text-rose-200'
+                              : item.role === 'tool'
+                                ? 'border-slate-700/70 bg-slate-900/70 font-mono text-[11px] text-sky-300'
+                                : item.role === 'system'
+                                  ? 'border-slate-800/80 bg-slate-950/50 font-mono text-[10px] text-slate-400'
+                                  : 'border-slate-800/80 bg-slate-900/50 text-slate-100'
+                        }`}
+                      >
+                        <div className="whitespace-pre-wrap break-words">{item.text}</div>
+                        {item.meta && (
+                          <div className="mt-1 truncate font-mono text-[10px] text-slate-500">
+                            {item.meta}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </>
+              )}
+
+              {store.inspectorTab === 'files' && (
+                <>
+                  {!selectedAgent?.files?.length ? (
+                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center font-mono text-xs text-slate-500">
+                      No workspace files emitted by {selectedAgent?.label || 'this agent'} yet.
+                    </div>
+                  ) : (
+                    selectedAgent.files.map((f) => (
+                      <a
+                        key={`${f.agentId}:${f.path}`}
+                        href={buildFileUrl(f.agentId, f.path)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2 font-mono text-[11px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                      >
+                        <span className="truncate">{f.path}</span>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                      </a>
+                    ))
+                  )}
+                </>
+              )}
+
+              {store.inspectorTab === 'approvals' && (
+                <>
+                  {store.approvals.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center font-mono text-xs text-slate-500">
+                      No pending approvals. Consent prompts will appear here automatically.
+                    </div>
+                  ) : (
+                    store.approvals.map((p) => (
+                      <div
+                        key={p.promptId}
+                        className="rounded-xl border border-amber-500/40 bg-amber-950/20 p-3 font-mono text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-amber-200">{p.tool}</span>
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] uppercase text-amber-300">
+                            {p.scope}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-300 break-words">
+                          agent={p.agentId} · {p.argsSummary || p.promptId}
+                        </div>
+                        {p.kind === 'permission' && (
+                          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void commandActions.decideApproval(p.promptId, p.runId, 'once')}
+                              className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-2 py-1.5 text-[11px] text-emerald-300 transition hover:bg-emerald-900/50"
+                            >
+                              Allow Once
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void commandActions.decideApproval(p.promptId, p.runId, 'session')}
+                              className="rounded-lg border border-cyan-500/40 bg-cyan-950/40 px-2 py-1.5 text-[11px] text-cyan-200 transition hover:bg-cyan-900/50"
+                            >
+                              Session
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void commandActions.decideApproval(p.promptId, p.runId, 'always')}
+                              className="rounded-lg border border-sky-500/40 bg-sky-950/40 px-2 py-1.5 text-[11px] text-sky-200 transition hover:bg-sky-900/50"
+                            >
+                              Always
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void commandActions.decideApproval(p.promptId, p.runId, 'deny')}
+                              className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-2 py-1.5 text-[11px] text-rose-300 transition hover:bg-rose-900/50"
+                            >
+                              Deny
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </>
+              )}
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
