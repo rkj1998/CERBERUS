@@ -4,6 +4,18 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Phase 5 — Security Hardening, Tauri Packaging & Open-Core Documentation (2026-12-06)
+- **Security & CSP Hardening (`src-tauri/tauri.conf.json`, `sidecar/index.js`, `.gitignore`):**
+  - Audited and tightened CSP rules across Tauri desktop and sidecar HTTP headers to support loopback sidecar/Ollama (`127.0.0.1:*` / `localhost:*`), WebGL shaders, and `ApiTicket` SSE streams with zero `'unsafe-eval'` or inline script exposure.
+  - Added `../erp-skills` to Tauri `bundle.resources` so packaged desktop builds ship all 8 enterprise ERP skill packs.
+  - Updated `.gitignore` to exclude runtime ERP directories (`erp-inbox/`, `erp-outbox/`, `erp-data/`) and `.env*` secrets.
+- **Tauri Packaging & CLI Readiness (`package.json`, `scripts/stage-frontend-dist.mjs`):**
+  - Wired `npm run build:frontend` automatically into `desktop:stage-frontend`, `desktop:dev`, and `desktop:build`.
+  - Modernized `scripts/stage-frontend-dist.mjs` to stage `frontend/dist/` (1.52 MB embedded WebView bundle) and `frontend/app/` (shared sidecar CommonJS modules) cleanly for Tauri.
+- **Enterprise Open-Core Documentation (`README.md`, `ARCHITECTURE.md`):**
+  - Rewrote `README.md` positioning Cerberus as an MIT-licensed, local-first 3D multi-agent command center and ERP automation platform, including an Enterprise Integration, Deployment & Support Services section.
+  - Authored `ARCHITECTURE.md` documenting the sidecar event bus, `ApiTicket` loopback security, React Three Fiber 3D state projection contract, and how to author custom ERP connectors and skills.
+
 ### Phase 4.5 — Enterprise Skill Library Expansion, Policy Customization & Deep Process UX (2026-12-06)
 - **Expanded ERP Skill Library (`erp-skills/`, `sidecar/erp/index.js`):**
   - Added 5 production-structured ERP skills (8 built-in skills total), each with `SKILL.md` and runnable connector handlers emitting step-by-step deep traces (`steps` + `diffRows`):
