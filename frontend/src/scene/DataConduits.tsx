@@ -82,7 +82,9 @@ export function DataConduits({
   const handlePylonClick = (nodeId: string) => {
     if (nodeId === 'mcp:connectors') {
       commandActions.setErpModalOpen(true);
-    } else if (nodeId === 'tool:fs' || nodeId === 'outbox:handoff') {
+    } else if (nodeId === 'outbox:handoff') {
+      commandActions.setOutboxModalOpen(true);
+    } else if (nodeId === 'tool:fs') {
       commandActions.setInspectorTab('files');
     } else {
       commandActions.setViewMode('graph');

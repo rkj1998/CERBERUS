@@ -2,12 +2,15 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-import type { AgentNode, AgentVisualState } from '../types/cerberus';
+import type { AgentNode, AgentTransit, AgentVisualState } from '../types/cerberus';
+import { AgentUnit } from './AgentUnit';
 
 interface AgentPodProps {
   agent: AgentNode;
   position: [number, number, number];
   selected: boolean;
+  transit?: AgentTransit;
+  transitTargetPos?: [number, number, number];
   onSelect: () => void;
 }
 
@@ -18,7 +21,7 @@ const STATE_COLOR: Record<AgentVisualState, string> = {
   error: '#ef4444',
 };
 
-export function AgentPod({ agent, position, selected, onSelect }: AgentPodProps) {
+export function AgentPod({ agent, position, selected, transit, transitTargetPos, onSelect }: AgentPodProps) {
   const coreRef = useRef<THREE.Mesh>(null);
   const ringRef = useRef<THREE.Mesh>(null);
   const coreMatRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -159,6 +162,40 @@ export function AgentPod({ agent, position, selected, onSelect }: AgentPodProps)
           toneMapped={false}
         />
       </mesh>
+
+      {/* Warm Amber (#F59E0B) Dual-Monitor Operations Workstation Console */}
+      <group position={[-0.78, 0.36, 0.62]} rotation={[0, Math.PI / 4, 0]}>
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[0.92, 0.46, 0.42]} />
+          <meshStandardMaterial color="#151d2b" metalness={0.88} roughness={0.28} />
+        </mesh>
+        {/* Left amber display */}
+        <mesh position={[-0.22, 0.42, -0.05]} rotation={[-0.12, 0.14, 0]}>
+          <boxGeometry args={[0.42, 0.28, 0.03]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.92} roughness={0.2} />
+          <mesh position={[0, 0, 0.018]}>
+            <planeGeometry args={[0.37, 0.22]} />
+            <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.3} toneMapped={false} />
+          </mesh>
+        </mesh>
+        {/* Right amber display */}
+        <mesh position={[0.22, 0.42, -0.05]} rotation={[-0.12, -0.14, 0]}>
+          <boxGeometry args={[0.42, 0.28, 0.03]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.92} roughness={0.2} />
+          <mesh position={[0, 0, 0.018]}>
+            <planeGeometry args={[0.37, 0.22]} />
+            <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.15} toneMapped={false} />
+          </mesh>
+        </mesh>
+      </group>
+
+      {/* Living 3D Agent Unit stationed at console (walks illuminated paths on real tool/workitem events) */}
+      <AgentUnit
+        homePos={position}
+        visualState={agent.visualState}
+        transit={transit}
+        targetPos={transitTargetPos}
+      />
 
       {/* Amber vertical beacon column strictly on pending approval */}
       {agent.visualState === 'approval' && (

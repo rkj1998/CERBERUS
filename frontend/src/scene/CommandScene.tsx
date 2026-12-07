@@ -13,6 +13,8 @@ import {
 import { CentralCore } from './CentralCore';
 import { AgentPod } from './AgentPod';
 import { DataConduits } from './DataConduits';
+import { OperationsComplex } from './OperationsComplex';
+import { PlacementSlots } from './PlacementSlots';
 import { CameraRig } from './CameraRig';
 
 function ObsidianFloor() {
@@ -130,6 +132,15 @@ export function CommandScene() {
             position={[14, 6, -4]}
             rotation={[0, -Math.PI / 2, 0]}
           />
+          {/* Warm amber workstation bounce strip */}
+          <Lightformer
+            form="rect"
+            intensity={1.25}
+            color="#f59e0b"
+            scale={[10, 1.5, 1]}
+            position={[0, 4.5, 14]}
+            rotation={[0, Math.PI, 0]}
+          />
           {/* Back horizon accent bar */}
           <Lightformer
             form="ring"
@@ -154,6 +165,8 @@ export function CommandScene() {
         <pointLight position={[0, 5.5, 0]} intensity={0.7} color="#bae6fd" distance={16} />
 
         <ObsidianFloor />
+        <OperationsComplex agentPositions={agentPositions} peripheralPositions={peripheralPositions} />
+        <PlacementSlots />
 
         <ContactShadows
           position={[0, 0.012, 0]}
@@ -174,15 +187,20 @@ export function CommandScene() {
           onSelectOverview={() => commandActions.setCameraPreset('overview')}
         />
 
-        {agentList.map((agent) => (
-          <AgentPod
-            key={agent.agentId}
-            agent={agent}
-            position={agentPositions[agent.agentId] || [0, 0, 0]}
-            selected={store.selectedAgentId === agent.agentId}
-            onSelect={() => commandActions.selectAgent(agent.agentId, true)}
-          />
-        ))}
+        {agentList.map((agent) => {
+          const transit = store.transits.find((t) => t.agentId === agent.agentId);
+          return (
+            <AgentPod
+              key={agent.agentId}
+              agent={agent}
+              position={agentPositions[agent.agentId] || [0, 0, 0]}
+              selected={store.selectedAgentId === agent.agentId}
+              transit={transit}
+              transitTargetPos={transit ? peripheralPositions[transit.targetNodeId] : undefined}
+              onSelect={() => commandActions.selectAgent(agent.agentId, true)}
+            />
+          );
+        })}
 
         <DataConduits
           agentPositions={agentPositions}
