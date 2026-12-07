@@ -15136,6 +15136,7 @@ const ROUTES = [
   { m: 'POST', exact: '/api/channels/telegram/sync', h: handleChannelSync },
   { m: 'POST', exact: '/api/channels/telegram/owner/pair', h: handleTelegramOwnerPair },
   { m: 'POST', exact: '/api/channels/telegram/owner/revoke', h: handleTelegramOwnerRevoke },
+  { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
   { m: 'POST', exact: '/api/agent/model', h: handleAgentModel },   // the terminal's /model: one agent's model + provider (via the page when open)
   { m: 'POST', exact: '/api/agent/approval', h: handleAgentApproval },   // the terminal's /yolo: one agent's approval mode (via the page when open)
@@ -15517,6 +15518,8 @@ const ROUTES = [
   { m: 'POST', exact: '/api/erp/run', h: handleErpRun },
   { m: 'GET', exact: '/api/erp/policies', h: handleErpPoliciesGet },
   { m: 'POST', exact: '/api/erp/policies', h: handleErpPoliciesSave },
+  { m: 'GET', exact: '/api/outbox', h: handleOutboxList },
+  { m: 'GET', qsplit: '/api/outbox/file', h: handleOutboxFile },
   { m: 'GET', qsplit: '/api/recipes/drift', h: serveRecipeDrift },   // qsplit: ?recipeId= narrows
   { m: 'GET', prefix: '/api/autonomy/ledger', h: serveAutonomyLedger },   // NS-0: recent autonomy decisions
   { m: 'GET', prefix: '/api/transcript', h: serveTranscript },
@@ -22928,6 +22931,26 @@ async function handleSubagentSteer(req, res) {
   let body; try { body = JSON.parse(await readBody(req, 8192)) || {}; } catch (e) { return json(400, { error: 'bad json' }); }
   try { json(200, subagents.steer(String(body.id || ''), undefined, body.generation, String(body.text || ''), 'commander')); }
   catch (e) { json(400, { ok: false, error: (e && e.message) || String(e) }); }
+}
+
+function handleRosterGet(_req, res) {
+  try {
+    const agents = [...agentRoster.values()].map(a => ({
+      agentId: a.agentId,
+      name: a.name || a.agentId,
+      persona: a.persona || '',
+      role: a.role || a.specId || '',
+      model: a.model || '',
+      provider: a.provider || '',
+      approvalMode: a.approvalMode || 'ask',
+      executionProfile: a.executionProfile || 'standard',
+      capabilities: Array.isArray(a.capabilities) ? a.capabilities : (Array.isArray(a.objects) ? a.objects : []),
+      baySlot: typeof a.baySlot === 'number' ? a.baySlot : undefined,
+    }));
+    return respondJson(res, 200, { ok: true, agents });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
 }
 
 async function handleRoster(req, res) {
@@ -33692,6 +33715,58 @@ function getErpRuntime() {
     },
   });
   return _erpRuntime;
+}
+
+function handleOutboxList(_req, res) {
+  try {
+    const outboxDir = path.join(WORKSPACES, 'erp-outbox');
+    const items = [];
+    if (fs.existsSync(outboxDir)) {
+      for (const name of fs.readdirSync(outboxDir)) {
+        const abs = path.join(outboxDir, name);
+        let st; try { st = fs.statSync(abs); } catch (_) { continue; }
+        if (!st.isFile()) continue;
+        items.push({
+          name,
+          ext: path.extname(name).toLowerCase(),
+          bytes: st.size,
+          mtimeMs: st.mtimeMs,
+          source: 'erp-outbox',
+        });
+      }
+    }
+    items.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    return respondJson(res, 200, { ok: true, items });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+function handleOutboxFile(req, res) {
+  try {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const raw = String(u.searchParams.get('name') || '').trim();
+    const safe = path.basename(raw);
+    if (!safe || safe !== raw || safe.includes('..')) return respondJson(res, 400, { ok: false, error: 'invalid file name' });
+    const outboxDir = path.resolve(WORKSPACES, 'erp-outbox');
+    const abs = path.resolve(outboxDir, safe);
+    if (abs.indexOf(outboxDir + path.sep) !== 0 || !fs.existsSync(abs)) {
+      return respondJson(res, 404, { ok: false, error: 'outbox file not found' });
+    }
+    const content = fs.readFileSync(abs, 'utf8').slice(0, 262144);
+    const download = u.searchParams.get('download') === '1';
+    if (download) {
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${safe.replace(/"/g, '')}"`,
+        'Cache-Control': 'no-store',
+      });
+      return res.end(content);
+    }
+    return respondJson(res, 200, { ok: true, name: safe, ext: path.extname(safe).toLowerCase(), content });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
 }
 
 function handleErpSkillsList(_req, res) {
