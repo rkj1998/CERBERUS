@@ -8,6 +8,10 @@ import { CommandBar } from './components/CommandBar';
 import { QuickStartBar } from './components/QuickStartBar';
 import { ProviderModal } from './components/ProviderModal';
 import { ErpWorkflowsModal } from './components/ErpWorkflowsModal';
+import { CrewBuilderModal } from './components/CrewBuilderModal';
+import { ConnectorsChannelsModal } from './components/ConnectorsChannelsModal';
+import { SchedulesModal } from './components/SchedulesModal';
+import { OutboxModal } from './components/OutboxModal';
 import { ExecutionGraphView } from './components/ExecutionGraphView';
 import {
   commandActions,
@@ -63,6 +67,10 @@ export function App() {
       <CommandBar />
       <ProviderModal />
       <ErpWorkflowsModal />
+      <CrewBuilderModal />
+      <ConnectorsChannelsModal />
+      <SchedulesModal />
+      <OutboxModal />
     </div>
   );
 }

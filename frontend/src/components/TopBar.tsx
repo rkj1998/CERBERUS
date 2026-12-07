@@ -3,13 +3,16 @@ import {
   Activity,
   Box,
   Building2,
+  CalendarClock,
   Camera,
   GitBranch,
+  Inbox,
+  Layers,
+  Plug,
   Radio,
   RefreshCw,
   Server,
-  ShieldAlert,
-  ShieldCheck,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -37,7 +40,6 @@ export function TopBar() {
         ? 'text-amber-300 border-amber-500/35 bg-amber-950/30'
         : 'text-rose-400 border-rose-500/35 bg-rose-950/30';
 
-  const policyBypass = store.permissions.masterBypass || store.permissions.envFullAccess;
   const anyProviderReady =
     store.providers.some((p) => p.configured) || store.ollamaModels.length > 0;
 
@@ -133,21 +135,78 @@ export function TopBar() {
         )}
       </div>
 
-      {/* Right: Engines/Providers + Spend + Policy + Audio + Refresh */}
-      <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 px-2.5 py-1.5 shadow-lg backdrop-blur-xl">
+      {/* Right: Operations Modals + Placement + Audio + Refresh */}
+      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 px-2.5 py-1.5 shadow-lg backdrop-blur-xl">
+        <button
+          type="button"
+          onClick={() => commandActions.setCrewModalOpen(true)}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
+        >
+          <Users className="h-3 w-3 text-cyan-400" />
+          <span>Crew</span>
+        </button>
+
         <button
           type="button"
           onClick={() => commandActions.setErpModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
         >
-          <Building2 className="h-3 w-3 text-cyan-400" />
+          <Building2 className="h-3 w-3 text-amber-400" />
           <span>ERP</span>
         </button>
 
         <button
           type="button"
+          onClick={() => commandActions.setConnectorsModalOpen(true)}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
+        >
+          <Plug className="h-3 w-3 text-indigo-400" />
+          <span className="hidden sm:inline">MCP</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => commandActions.setSchedulesModalOpen(true)}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
+        >
+          <CalendarClock className="h-3 w-3 text-sky-400" />
+          <span className="hidden sm:inline">Cron</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => commandActions.setOutboxModalOpen(true)}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-emerald-400/50 hover:text-emerald-100"
+        >
+          <Inbox className="h-3 w-3 text-emerald-400" />
+          <span className="hidden sm:inline">Outbox</span>
+          {store.outboxItems.length > 0 && (
+            <span className="rounded bg-emerald-500/20 px-1 text-[9px] text-emerald-300">
+              {store.outboxItems.length}
+            </span>
+          )}
+        </button>
+
+        {store.viewMode === '3d' && (
+          <button
+            type="button"
+            onClick={() => commandActions.togglePlacementMode()}
+            title="Place new Agent Bay or Capability Module onto 3D floor slots"
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+              store.placementMode
+                ? 'border-amber-400/70 bg-amber-950/50 text-amber-200'
+                : 'border-slate-700/70 bg-slate-900/70 text-slate-300 hover:border-cyan-400/50'
+            }`}
+          >
+            <Layers className="h-3 w-3" />
+            <span className="hidden xl:inline">{store.placementMode ? 'Placing…' : 'Place Bay'}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
           onClick={() => commandActions.setProvidersModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
         >
           <span
             className={`h-1.5 w-1.5 rounded-full ${
@@ -157,25 +216,8 @@ export function TopBar() {
             }`}
           />
           <Server className="h-3 w-3 text-slate-400" />
-          <span>Engines</span>
+          <span className="hidden md:inline">Engines</span>
         </button>
-
-        <span className="hidden font-mono text-[11px] text-slate-300 md:inline">
-          ${store.budget.spentTodayUsd.toFixed(4)}
-        </span>
-
-        <span
-          className={`hidden items-center gap-1 font-mono text-[10px] xl:inline-flex ${
-            policyBypass ? 'text-amber-300' : 'text-slate-300'
-          }`}
-        >
-          {policyBypass ? (
-            <ShieldAlert className="h-3.5 w-3.5" />
-          ) : (
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          )}
-          {policyBypass ? 'BYPASS' : `${store.permissions.grantsCount}`}
-        </span>
 
         <button
           type="button"

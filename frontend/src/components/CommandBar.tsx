@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Mic, MicOff, Send, Square } from 'lucide-react';
+import { Mic, MicOff, Send, Square, Volume2, VolumeX } from 'lucide-react';
 import { transcribeAudioBlob } from '../lib/api';
 import { commandActions, useCommandStore } from '../store/commandStore';
 
@@ -78,6 +78,19 @@ export function CommandBar() {
           placeholder={voiceStatus || 'Issue directive to Cerberus…'}
           className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-sm text-slate-100 placeholder-slate-500 outline-none"
         />
+
+        <button
+          type="button"
+          onClick={() => commandActions.toggleTts()}
+          title={store.ttsEnabled ? 'Disable spoken station voice (TTS)' : 'Enable spoken station voice (TTS)'}
+          className={`rounded-xl border p-2 transition ${
+            store.ttsEnabled
+              ? 'border-amber-500/55 bg-amber-950/40 text-amber-200'
+              : 'border-slate-700/70 bg-slate-900/70 text-slate-400 hover:border-cyan-400/50 hover:text-cyan-200'
+          }`}
+        >
+          {store.ttsEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+        </button>
 
         <button
           type="button"

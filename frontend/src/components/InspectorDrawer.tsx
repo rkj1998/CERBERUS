@@ -4,7 +4,9 @@ import {
   ChevronLeft,
   ChevronRight,
   FileCode2,
+  Inbox,
   ShieldAlert,
+  Sparkles,
   Terminal,
   ExternalLink,
 } from 'lucide-react';
@@ -122,6 +124,39 @@ export function InspectorDrawer() {
             <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto p-3">
               {store.inspectorTab === 'transcript' && (
                 <>
+                  {/* Interactive Task Brief multiple-choice cards */}
+                  {store.taskBriefs.map((tb) => (
+                    <div
+                      key={tb.id}
+                      className="rounded-xl border border-cyan-500/45 bg-cyan-950/25 p-3 font-mono text-xs"
+                    >
+                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
+                        <Sparkles className="h-3 w-3" />
+                        Task Brief Clarification
+                      </div>
+                      <div className="mt-1 text-slate-100">{tb.objective}</div>
+                      {tb.assumptions.length > 0 && (
+                        <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[10px] text-slate-400">
+                          {tb.assumptions.slice(0, 3).map((a, i) => (
+                            <li key={i}>{a}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {tb.options.map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => void commandActions.answerTaskBrief(tb.id, tb.runId, opt)}
+                            className="rounded-lg border border-cyan-400/45 bg-slate-950/80 px-2.5 py-1 text-[10px] text-cyan-100 transition hover:bg-cyan-500/25"
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+
                   {transcript.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center font-mono text-xs text-slate-500">
                       No transcript events yet. Dispatch a directive below or observe live SSE runs.
@@ -156,6 +191,19 @@ export function InspectorDrawer() {
 
               {store.inspectorTab === 'files' && (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => commandActions.setOutboxModalOpen(true)}
+                    className="flex w-full items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-950/25 px-3 py-2 font-mono text-[11px] text-emerald-200 transition hover:bg-emerald-900/35"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Inbox className="h-3.5 w-3.5" />
+                      Open Outbox & Deliverables Front Door
+                    </span>
+                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px]">
+                      {store.outboxItems.length}
+                    </span>
+                  </button>
                   {!selectedAgent?.files?.length ? (
                     <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center font-mono text-xs text-slate-500">
                       No workspace files emitted by {selectedAgent?.label || 'this agent'} yet.
