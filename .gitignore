@@ -3,6 +3,14 @@ node_modules/
 frontend/dist/
 *.tsbuildinfo
 
+# local secrets & runtime ERP data
+.env
+.env.*
+!.env.example
+erp-inbox/
+erp-outbox/
+erp-data/
+
 # OS junk
 Thumbs.db
 Desktop.ini

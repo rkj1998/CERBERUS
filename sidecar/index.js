@@ -35403,7 +35403,7 @@ async function serveStatic(req, res) {
        API reach. Mirrors the desktop CSP's script rules: same-origin files, the nonce'd boot script, no inline handlers,
        no plugins, no <base> hijack. Other static files keep the framing-only policy. */
     const csp = "frame-ancestors 'self'; frame-src 'self' http://127.0.0.1:" + PORT + ' http://localhost:' + PORT +
-      (scriptNonce ? "; script-src 'self' 'nonce-" + scriptNonce + "'; object-src 'none'; base-uri 'none'; worker-src 'self' blob:" : '');
+      (scriptNonce ? "; script-src 'self' 'nonce-" + scriptNonce + "'; connect-src 'self' http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; worker-src 'self' blob:" : '');
     res.writeHead(200, { 'Content-Type': MIME[path.extname(abs).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store',
       'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' });
     res.end(data);
