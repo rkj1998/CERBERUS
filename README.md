@@ -1,204 +1,102 @@
-<div align="center">
+# Cerberus
 
-<img src=".github/media/starnet-logo-glow.png" alt="StarNet" width="560">
+**Local-First 3D Multi-Agent Command Center & Enterprise ERP Automation Platform**
 
-**A living pixel-art station where real AI agents do real work.**
+[![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
 
-[![Download](https://img.shields.io/github/v/release/androoAGI/starnet-releases?label=download&color=f5a623)](https://github.com/androoAGI/starnet-releases/releases/latest)
-[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-4a90d9)](INSTALL.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
-[![Local-first](https://img.shields.io/badge/local--first-your%20machine%2C%20your%20data-8250df)](PRIVACY.md)
+Cerberus is an MIT-licensed, local-first desktop and browser harness for orchestrating real AI agent teams across corporate ERP systems (**Odoo, NetSuite, SAP, QuickBooks, PostgreSQL**) with zero-trust human-in-the-loop approval gates, OS keychain secret isolation, and cryptographic compliance auditing.
 
-[Download](https://github.com/androoAGI/starnet-releases/releases/latest) ·
-[Install guide](INSTALL.md) ·
-[Run from source](#run-from-source) ·
-[Docs](docs/INDEX.md) ·
-[Contributing](CONTRIBUTING.md)
+---
 
-<img src=".github/media/station-iso.png" alt="The StarNet station — rooms, crew, and workstations rendered from live harness state" width="540">
+## Core Capabilities
 
-</div>
+### 1. Cinematic 3D Topological Command Center
+- **Obsidian-and-Titanium 3D Floor:** Built with React 19, TypeScript, Vite, React Three Fiber, Three.js post-processing, and `motion/react`.
+- **Truthful Spatial Telemetry:**
+  - **Central Core:** Displays live spend ledger, policy grant/bypass status, and sidecar health.
+  - **Agent Pods:** Reflect real-time SSE/NDJSON agent state via emissive materials — idle slate, pulsing cyan when streaming, amber beacon on `permission.prompt` / `connector_required`, crimson on `agent.run.error`.
+  - **Event-Driven Data Conduits:** Smoked-glass fiber-optic casings connect pods to Workspace FS, Shell, Web, Browser, MCP Connectors, and Outbox pylons; high-energy light pulses animate **strictly** when real `agent.tool_call`, `crew.tool_step`, or `workitem.*` events fire.
+  - **Interactive Pylons & Camera Presets:** Click any 3D pylon to open its corresponding drawer/modal, or switch camera presets via `1` (Overview), `2` (Focus Agent), and `3` (Top-Down).
 
-StarNet is a local-first desktop harness where you create AI agents, organize them into a
-pixel-art space station, and watch them perform real work with real models and tools. The
-station is not decoration — it is a projection of live runtime state, and the product contract
-is literal: **A room is a capability-scoped team**, **a hallway is** an authorized handoff
-lane, and **a placed object is a real capability grant**.
-The layout you draw *is* the workflow the agents run.
+### 2. Zero-Trust Governance & Secret Isolation
+- **Human-in-the-Loop Approval Gates:** High-stakes tool calls and mutating ERP commits halt and emit a live `permission.prompt` card in the 3D HUD (`Allow Once`, `Session`, `Always`, `Deny`) wired to `POST /api/consent`.
+- **OS Keychain & Loopback Security:** Provider API keys live in the OS keychain (Tauri desktop) or sidecar credential store — never in browser `localStorage`. Every `/api/*` call requires loopback Host/Origin checks and a per-launch `X-Cerberus-Token` (or short-lived HMAC-SHA256 `ApiTicket` for SSE/file URLs).
+- **Configurable Policies & Workspace Branding:** Tune auto-approval variance thresholds (`$` and `%`), daily spend caps, Night Shift autonomous schedules, workspace display titles, and accent theme presets (`Obsidian Cyan`, `Emerald Ops`, `Titanium Amber`) directly in the UI (`GET/POST /api/erp/policies`).
 
-Start with one agent, then place bays or summon specialists to run **more, concurrently** —
-each a **genuinely distinct, bounded agent run** with its own workspace and permissions.
-The harness performs **real model calls, real tools, real cost** rather than animating a
-simulation.
+### 3. Governance-Tiered Enterprise ERP Skill Packs (`erp-skills/`)
+Every ERP workflow declares an explicit governance tier:
+- `read_only` — Non-mutating SQL/API queries and contract/ledger audits.
+- `stage_draft` — Drafts purchase orders, collection notices, or vendor records strictly into `erp-outbox/` for human review.
+- `commit_write_requires_approval` — Mutating ERP ledger writes gated by variance policy thresholds and interactive `permission.prompt` approval cards.
 
-## Features
+**8 Built-In Runnable ERP Skills** (plus a **+ Create Custom Skill** builder in the UI):
+1. `invoice-po-reconcile` (`commit_write_requires_approval`) — Vendor invoice CSV/PDF vs. PO ledger variance reconciliation.
+2. `three-way-match-ap` (`commit_write_requires_approval`) — Invoice + PO + Warehouse Receiving Slip 3-way AP match.
+3. `gl-month-end-reconcile` (`commit_write_requires_approval`) — Bank statement CSV vs. ERP GL cash reconciliation & JE drafts.
+4. `inventory-exception-guard` (`stage_draft`) — Night Shift low-stock & stalled order scan drafting supplier restock POs to `OUTBOX`.
+5. `ar-collections-guard` (`stage_draft`) — Overdue AR aging & credit-limit exposure check staging collection reminders.
+6. `vendor-kyc-onboarding` (`stage_draft`) — Tax ID (EIN/GST/VAT), ACH/IBAN, and COI validation before staging vendor master records.
+7. `contract-clause-auditor` (`read_only`) — Extracts auto-renewal deadlines, Net terms, and liability caps from vendor contracts.
+8. `erp-ledger-audit` (`read_only`) — Non-mutating AP/AR subledger and GL trial balance checks.
 
-| | |
-| --- | --- |
-| **A crew, not a chatbot** | Create agents with distinct classes, personas, and loadouts. Run several at once — each gets its own workspace, transcript, memory, and bounded permissions. |
-| **Bring your own models** | Paste an OpenRouter key, or sign in with supported provider accounts (Anthropic, OpenAI, Google) — keys live in the OS keychain, never in the frontend. |
-| **Message it from anywhere** | Wire agents to Telegram, Discord, Slack, Signal, or Matrix and talk to your station away from the desk. |
-| **Night Shift** | Leave the station running and agents keep working inside an explicit, adjustable leash — every away-action is logged and reviewable. |
-| **Recipes, skills, schedules** | Launch proven multi-step recipes, grant reusable skills, and put work on cron schedules with visible output. |
-| **Asks before it guesses** | Task Briefs turn ambiguity into one concrete question with options — over any connected channel — instead of a silent wrong guess. |
-| **Finished work has a front door** | Deliverables land in the OUTBOX as real files you open, not chat scrollback you archaeology. |
-| **MCP connectors** | Attach Model Context Protocol servers and paste-a-key/OAuth connectors to extend what agents can touch. |
-| **Voice** | Push-to-talk dictation in, one consistent station voice out. |
-| **Real ledgers** | Spend, budgets, and run history persist on disk and are shown as-is. |
+### 4. Deep Process Timeline & Signed SHA-256 Compliance Exports
+- Switch between **3D Floor** and **Graph & Ledger** to inspect multi-step execution timelines in **Business View** (matched vs. flagged diff tables, plain-English summaries, approval history) or **Developer Logs** (raw tool JSON inputs/outputs, timestamps, latency, searchable SSE feed).
+- Export complete compliance reports (`GET /api/audit/export?format=json|csv`) with a deterministic **SHA-256 integrity digest** (`X-Cerberus-Digest`).
 
-## What is real
+---
 
-- Model calls stream through the local Node sidecar.
-- Tools operate through explicit capability and consent checks.
-- Agent memory, transcripts, spend records, tasks, and schedules persist on disk.
-- Multiple agents run concurrently with separate workspaces and bounded permissions.
-- The visual station projects the same runtime state the harness can prove.
+## Quick Start
 
-StarNet does not simulate revenue, completed work, model activity, or spend. Its core product
-law is that **the interface must never assert state the harness cannot prove.**
+### Prerequisites
+- **Node.js** `>= 18` (Node 22 LTS recommended)
+- Optional for desktop packaging: **Rust / Cargo** toolchain (`tauri build`)
+- Optional for 100% local inference: **Ollama** running at `http://127.0.0.1:11434`
 
-## Download
-
-Desktop builds are published on the
-[StarNet releases page](https://github.com/androoAGI/starnet-releases/releases/latest).
-
-| Platform | Asset |
-| --- | --- |
-| **Windows** (10/11, 64-bit) | `StarNet_<version>_x64-setup.exe` |
-| **macOS — Apple Silicon** (M1 or later) | `StarNet_<version>_aarch64.dmg` |
-| **macOS — Intel** | `StarNet_<version>_x64.dmg` |
-
-> **Apple Silicon note:** use the native `aarch64` DMG. Avoid the `x64` DMG on Apple Silicon:
-> it runs under Rosetta 2 rather than using the native architecture.
-
-The public release train supports Windows and macOS. It refuses to stage a release unless the
-Windows installer passes Authenticode and timestamp verification, both Mac builds pass
-Developer ID checks and Apple notarization, and every updater artifact has a valid updater
-signature. Those are pipeline requirements, not proof that a particular downloaded or installed
-copy was tested on your machine; [INSTALL.md](INSTALL.md) explains what to verify and when to stop.
-Linux packages are internal build artifacts only and are not a supported public release target.
-
-> **Early release:** Windows is the most-tested desktop target. macOS has less real-world
-> coverage. Broken? Tell us:
-> **androo.agi@gmail.com**.
-
-## Run from source
-
-Requirements: Node.js 18+ (Node.js 22 matches CI), Git. Rust and the
-[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) only for the desktop shell.
-
-The sidecar uses Node core modules only, so it runs without installing anything:
-
+### Run Locally (Browser Command Center + Node Sidecar)
 ```bash
-git clone https://github.com/androoAGI/starnet.git
-cd starnet
-node sidecar/index.js
+# 1. Install sidecar & frontend dependencies
+npm install
+npm --prefix frontend install
+
+# 2. Build the 3D Command Center bundle
+npm run build:frontend
+
+# 3. Start the Cerberus sidecar + UI on http://127.0.0.1:8787
+npm start
 ```
 
-Open <http://localhost:8787>, then connect a provider —
-**bring your own OpenRouter API key (BYOK)** or use a supported OAuth sign-in. Provider requests leave your machine when you run an agent;
-station state, transcripts, memory, and ledgers stay in the local StarNet workspace unless you
-explicitly use a network tool or connector. See [PRIVACY.md](PRIVACY.md) for the full data map.
+Open `http://127.0.0.1:8787` in your browser. Click **Engines** to configure OpenRouter, Anthropic, OpenAI, Google/Gemini, or scan local **Ollama** models, or click any **Quick-Start** chip to test an ERP workflow immediately.
 
-### Run free with a local model
-
-No key, no account, no bill: install [Ollama](https://ollama.com), pull a model
-(`ollama pull qwen3:8b`), and pick **OLLAMA** as the provider — on the first-run brain screen, or
-later in **SETTINGS → PROVIDERS**. StarNet talks to Ollama on `127.0.0.1:11434` and only reports
-it ready once it can list your local models. Pick a model that supports tools (`ollama show <model>`
-lists them): agents act through tool calls. Honest caveat: local models are smaller than the
-cloud ones, so expect slower and rougher work on long tasks, and a task needs a large context
-window — an 8B model takes about 10 GB of graphics memory while it works.
-
-For desktop development:
-
+### Headless CLI (`cerberus`)
 ```bash
-npm ci
-npm run desktop:dev     # dev shell
-npm run desktop:build   # build installers locally
+node bin/cerberus.js --version
+node bin/cerberus.js -p "Audit open purchase order variances"
 ```
 
-## Terminal mode
-
-The desktop app ships a `starnet` command beside it. Run it with no arguments and it opens a live
-dashboard on the station the app is running: the crew down the left (a spinner on whoever is working),
-the chosen agent's conversation beside it, and every approval as a card you answer with `y` or `n`
-(`v` shows the full request first). It reads the same state the app does, so it never shows work the
-station cannot prove.
-
-StarNet doesn't have to be open. With it closed, `starnet` starts it in the background: the same station
-with your keys (they stay in the app's keychain), and no window opens; the tray icon shows it's running.
-When the last `starnet` session ends it closes again, unless routines are armed or StarNet is set to stay
-in the tray (the same as closing its window). Opening StarNet while it runs shows that same station; on
-macOS, open it from its menu-bar icon (Open StarNet), since a Dock click doesn't bring that window back yet.
-
-| Platform | The command |
-| --- | --- |
-| **Windows** | `%LOCALAPPDATA%\StarNet\bin\starnet.cmd` |
-| **macOS** | `/Applications/StarNet.app/Contents/Resources/bin/starnet` |
-
-So you can just type `starnet` in a new terminal: the Windows installer puts that folder on your user
-`PATH` (the uninstaller takes it off), and on macOS StarNet links the command into `~/.local/bin` the
-first time it starts, adding that folder to `~/.zprofile` if no shell profile has it yet
-(`STARNET_NO_CLI_LINK=1` turns that off). Other commands: `starnet ls` (every agent
-and its open asks), `starnet approve` / `starnet deny`, `starnet watch` (the live event stream, one line
-each), `starnet flow` (workflows) and `starnet -p "<task>"` (one run, answer on stdout).
-`starnet --help` lists them all. From a checkout, use `node bin/starnet.js`.
-
-## Coming from OpenClaw or Hermes?
-
-StarNet can import an existing agent: point it at your on-disk OpenClaw or Hermes home and it
-mints a StarNet agent from the persona, instructions, memory, and model it finds. API keys
-never transfer — you re-enter those in CONNECT › ABILITIES › CONNECTED › API KEYS.
-
-## Architecture
-
-| Path | Responsibility |
-| --- | --- |
-| `frontend/` | Vanilla JavaScript station world and desktop UI. |
-| `sidecar/` | Local Node agent runtime: providers, tools, persistence, budgets, consent. |
-| `shared/` | Additive cross-boundary event and schema contracts. |
-| `src-tauri/` | Rust/Tauri desktop shell and bundled runtime. |
-| `test/` | Unit, contract, integration, and release gates. |
-| `qa/` | Live QA receipts, journeys, findings ledger, and release-readiness authority. |
-
-The frontend consumes real sidecar events over localhost HTTP/NDJSON and SSE. Secrets belong
-to the local authority:
-**Secrets are held by the sidecar / OS keychain, never in the frontend**.
-
-Start with [docs/INDEX.md](docs/INDEX.md) for the living documentation. Older planning
-documents remain in the repository as design history and are labeled accordingly.
-
-## Testing
-
+### Desktop Packaging (Tauri v2)
 ```bash
-npm run test:fast          # required merge gate
-npm run test:http          # live sidecar HTTP/E2E suite
-npm test                   # validation + world + fast + HTTP suites
-npm run security:secrets   # full-history secret scan; requires Gitleaks in PATH
+# Development desktop shell (auto-builds frontend/dist first)
+npm run desktop:dev
+
+# Production desktop installer (Windows NSIS / macOS DMG)
+npm run desktop:build
 ```
 
-The release aggregate is `npm run qa:ready`. It is candidate-bound: any new commit invalidates
-the prior READY receipt until the affected live gates are rerun.
+---
 
-## Contributing and security
+## Enterprise Integration, Deployment & Support Services
 
-Contributions are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the
-[Code of Conduct](CODE_OF_CONDUCT.md).
+Cerberus is open-core under the MIT License so engineering and finance teams can inspect, audit, and self-host the entire runtime on-premise or in air-gapped VPCs.
 
-Do not report vulnerabilities in a public issue. Follow [SECURITY.md](SECURITY.md) for private
-reporting instructions.
+For organizations deploying Cerberus into production ERP environments, we offer commercial services including:
+- **Custom ERP Connector Engineering:** Production-hardened, read/write MCP connectors for SAP S/4HANA, NetSuite SuiteTalk, Odoo XML-RPC/JSON-RPC, QuickBooks Online/Enterprise, and custom PostgreSQL/Snowflake warehouses.
+- **On-Premise & Air-Gapped Deployment:** Signed enterprise desktop installers, SSO/IdP integration, private Ollama/vLLM model routing, and SOC 2 / SOX audit pipeline integration.
+- **Dedicated Support & Governance Tuning:** Custom skill pack authoring, approval workflow design, SLA-backed support, and security architecture reviews.
 
-## License
+See [ARCHITECTURE.md](ARCHITECTURE.md) for deep technical documentation on extending Cerberus with custom ERP connectors and skills.
 
-StarNet is open source under the [MIT License](LICENSE). Third-party components remain
-under their original licenses — see [NOTICE.md](NOTICE.md).
+---
 
-**The MIT License covers the code only.** The **StarNet** name, the logo, the station artwork
-and sprites, and the rest of the project's brand identity are owned by Andrew Sims and are
-**not** licensed with it — no trademark or other brand rights are granted, expressly or by
-implication.
+## License & Attribution
 
-MIT means you may fork, modify, and redistribute the code, including commercially. What you
-may not do is ship it as StarNet: forks and derivatives must use their own name, logo, and
-artwork, and must not present themselves as this project or as endorsed by it.
+Cerberus is released under the **MIT License** (see [LICENSE](LICENSE)). All required upstream third-party notices and credits are preserved in [NOTICE.md](NOTICE.md).
