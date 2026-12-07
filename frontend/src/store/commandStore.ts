@@ -3,15 +3,36 @@ import {
   ackConsent,
   apiFetch,
   cancelRun,
+  connectChannel,
+  createCronJob,
+  deleteRosterAgent,
+  disconnectChannel,
+  fetchAutonomyPosture,
+  fetchChannelsStatus,
+  fetchConnectors,
+  fetchCronJobs,
   fetchErpPolicies,
   fetchErpSkills,
   fetchHealth,
+  fetchNightShiftStatus,
+  fetchOutbox,
   fetchProviderModels,
   fetchProviders,
+  fetchRoster,
   fetchRunHistory,
   postConsent,
+  pushRoster,
+  removeConnector,
+  removeCronJob,
+  runCronJobNow,
+  saveAutonomyPosture,
   saveErpPolicies,
+  speakStationText,
+  steerAgentRun,
   streamAgentRun,
+  triggerNightShiftBeat,
+  updateCronJob,
+  upsertConnector,
 } from '../lib/api';
 import {
   isAudioEnabled,
@@ -23,22 +44,31 @@ import {
 import { buildSseUrl, getApiToken } from '../lib/tickets';
 import type {
   AgentNode,
+  AgentTransit,
   AgentVisualState,
+  AutonomyPosture,
   BudgetSnapshot,
   BusinessDiffRow,
   CameraPreset,
+  ChannelStatusRecord,
   ConduitPulse,
+  ConnectorRecord,
+  CronJobRecord,
   ErpGovernanceTier,
   ErpPolicies,
   ErpSkillInfo,
   ExecutionStepRecord,
   ModelInfo,
+  NightShiftStatus,
+  OutboxItem,
   PendingApproval,
   PermissionsSnapshot,
+  PlacedCapabilityModule,
   ProviderInfo,
   RunRecord,
   SseEventLogEntry,
   SseStatus,
+  TaskBriefCard,
   ThemePreset,
   ToolCallRecord,
   TranscriptEntry,
@@ -94,8 +124,24 @@ export interface CommandState {
   inspectorTab: 'transcript' | 'files' | 'approvals';
   providersModalOpen: boolean;
   erpModalOpen: boolean;
+  crewModalOpen: boolean;
+  connectorsModalOpen: boolean;
+  schedulesModalOpen: boolean;
+  outboxModalOpen: boolean;
+  placementMode: boolean;
+  ttsEnabled: boolean;
   erpSkills: ErpSkillInfo[];
   policies: ErpPolicies;
+  connectors: ConnectorRecord[];
+  channels: ChannelStatusRecord[];
+  cronJobs: CronJobRecord[];
+  cronArmed: boolean;
+  nightShift: NightShiftStatus;
+  autonomyPosture: AutonomyPosture;
+  outboxItems: OutboxItem[];
+  taskBriefs: TaskBriefCard[];
+  placedModules: PlacedCapabilityModule[];
+  transits: AgentTransit[];
   sseLog: SseEventLogEntry[];
   audioEnabled: boolean;
   keychainMode: boolean;
@@ -144,6 +190,12 @@ let state: CommandState = {
   inspectorTab: 'transcript',
   providersModalOpen: false,
   erpModalOpen: false,
+  crewModalOpen: false,
+  connectorsModalOpen: false,
+  schedulesModalOpen: false,
+  outboxModalOpen: false,
+  placementMode: false,
+  ttsEnabled: false,
   erpSkills: [],
   policies: {
     autoApproveVarianceUsd: 50,
@@ -153,6 +205,16 @@ let state: CommandState = {
     workspaceTitle: 'CERBERUS',
     themePreset: 'obsidian-cyan',
   },
+  connectors: [],
+  channels: [],
+  cronJobs: [],
+  cronArmed: false,
+  nightShift: { active: false, halted: false, beatsToday: 0 },
+  autonomyPosture: { initiative: 'suggest', reach: 'workspace', leashPerDay: 5 },
+  outboxItems: [],
+  taskBriefs: [],
+  placedModules: [],
+  transits: [],
   sseLog: [],
   audioEnabled: isAudioEnabled(),
   keychainMode: false,
@@ -222,17 +284,27 @@ function upsertAgent(agentId: string, patch: Partial<AgentNode>): void {
 }
 
 function pushPulse(fromAgentId: string, toTargetId: string, kind: ConduitPulse['kind'], color: string): void {
+  const now = performance.now();
   const pulse: ConduitPulse = {
     id: nextId('pulse'),
     fromAgentId: fromAgentId || 'agent',
     toTargetId,
     color,
     kind,
-    createdAt: performance.now(),
+    createdAt: now,
     durationMs: 1400,
   };
-  const nextPulses = [...state.pulses.slice(-39), pulse];
-  setState({ pulses: nextPulses });
+  const transit: AgentTransit = {
+    id: nextId('tr'),
+    agentId: fromAgentId || 'agent',
+    targetNodeId: toTargetId,
+    createdAt: now,
+    durationMs: 2600,
+  };
+  setState({
+    pulses: [...state.pulses.slice(-39), pulse],
+    transits: [...state.transits.filter((t) => t.agentId !== transit.agentId), transit],
+  });
 }
 
 function appendTranscript(entry: Omit<TranscriptEntry, 'id' | 'ts'>): void {
@@ -341,7 +413,37 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       });
       if (isErr) playErrorChime();
       else playRunEndChime();
+      if (state.ttsEnabled && !isErr) {
+        const lastAssistant = [...state.transcript].reverse().find((t) => t.role === 'assistant' && t.agentId === agentId);
+        if (lastAssistant?.text) void speakStationText(lastAssistant.text);
+      }
       void pollRuns();
+      void pollOutbox();
+      break;
+    }
+    case 'taskbrief.settled': {
+      const objective = String(p.objective || '');
+      if (objective) {
+        const assumptions = Array.isArray(p.assumptions) ? p.assumptions.map(String) : [];
+        const options = Array.isArray(p.options)
+          ? p.options.map(String)
+          : ['Proceed as planned', 'Tighten scope (read-only first)', 'Pause for manual review'];
+        const card: TaskBriefCard = {
+          id: nextId('tb'),
+          agentId,
+          runId,
+          objective,
+          deliverable: p.deliverable ? String(p.deliverable) : undefined,
+          assumptions,
+          options,
+          createdAt: Date.now(),
+        };
+        setState({
+          taskBriefs: [card, ...state.taskBriefs.slice(0, 9)],
+          inspectorOpen: true,
+          inspectorTab: 'transcript',
+        });
+      }
       break;
     }
     case 'agent.run.error': {
@@ -707,21 +809,144 @@ async function pollErpSkills(): Promise<void> {
   }
 }
 
+async function pollRoster(): Promise<void> {
+  try {
+    const raw = await fetchRoster();
+    if (!raw.length) return;
+    const nextAgents = { ...state.agents };
+    for (const r of raw) {
+      const id = String(r.agentId || 'agent');
+      const prev = nextAgents[id] || { ...DEFAULT_OVERSEER, agentId: id, label: String(r.name || id).toUpperCase() };
+      nextAgents[id] = {
+        ...prev,
+        label: String(r.name || prev.label || id).toUpperCase(),
+        persona: r.persona ? String(r.persona) : prev.persona,
+        role: r.role ? String(r.role) : prev.role,
+        model: r.model ? String(r.model) : prev.model,
+        provider: r.provider ? String(r.provider) : prev.provider,
+        approvalMode: (r.approvalMode as AgentNode['approvalMode']) || prev.approvalMode,
+        executionProfile: (r.executionProfile as AgentNode['executionProfile']) || prev.executionProfile,
+        capabilities: Array.isArray(r.capabilities) ? r.capabilities.map(String) : prev.capabilities,
+        baySlot: typeof r.baySlot === 'number' ? r.baySlot : prev.baySlot,
+      };
+    }
+    setState({ agents: nextAgents });
+  } catch {
+    // non-fatal
+  }
+}
+
+async function pollConnectorsAndChannels(): Promise<void> {
+  try {
+    const [rawConn, rawCh] = await Promise.all([fetchConnectors(), fetchChannelsStatus()]);
+    const connectors: ConnectorRecord[] = rawConn.map((c) => ({
+      id: String(c.id || ''),
+      label: c.label ? String(c.label) : undefined,
+      transport: String(c.transport || 'http') === 'stdio' ? 'stdio' : 'http',
+      url: c.url ? String(c.url) : undefined,
+      command: c.command ? String(c.command) : undefined,
+      enabled: c.enabled !== false,
+      connected: Boolean(c.connected),
+      status: c.status ? String(c.status) : (c.connected ? 'connected' : 'standby'),
+      toolsCount: typeof c.toolsCount === 'number' ? c.toolsCount : (Array.isArray(c.tools) ? c.tools.length : 0),
+      error: c.error ? String(c.error) : undefined,
+    }));
+    const channelIds = ['telegram', 'discord', 'slack', 'signal', 'matrix'];
+    const channels: ChannelStatusRecord[] = channelIds.map((id) => {
+      const rec = (rawCh[id] || (rawCh.channels as Record<string, Record<string, unknown>> | undefined)?.[id] || {}) as Record<string, unknown>;
+      const connected = Boolean(rec.connected || rec.state === 'up' || rec.configured);
+      return {
+        id,
+        label: id.charAt(0).toUpperCase() + id.slice(1),
+        connected,
+        state: String(rec.state || (connected ? 'up' : 'disconnected')),
+        detail: rec.detail ? String(rec.detail) : (rec.username ? `@${String(rec.username)}` : undefined),
+      };
+    });
+    setState({ connectors, channels });
+  } catch {
+    // non-fatal
+  }
+}
+
+async function pollSchedules(): Promise<void> {
+  try {
+    const [cron, ns, pos] = await Promise.all([
+      fetchCronJobs(),
+      fetchNightShiftStatus(),
+      fetchAutonomyPosture(),
+    ]);
+    const cronJobs: CronJobRecord[] = cron.jobs.map((j) => ({
+      id: String(j.id || ''),
+      name: String(j.name || j.id || 'Routine'),
+      schedule: String(j.schedule || ''),
+      prompt: String(j.prompt || ''),
+      agentId: String(j.agentId || 'agent'),
+      enabled: j.enabled !== false,
+      lastOutcome: j.lastOutcome ? String(j.lastOutcome) : undefined,
+      lastRunAt: typeof j.lastRunAt === 'number' ? j.lastRunAt : undefined,
+      nextRunAt: typeof j.nextRunAt === 'number' ? j.nextRunAt : undefined,
+    }));
+    const postureObj = (pos.posture || pos) as Record<string, unknown>;
+    setState({
+      cronJobs,
+      cronArmed: cron.armed,
+      nightShift: {
+        active: Boolean(ns.active || ns.running),
+        halted: Boolean(ns.halted),
+        beatsToday: Number(ns.beatsToday || ns.beats || 0),
+        lastBeatAt: typeof ns.lastBeatAt === 'number' ? ns.lastBeatAt : undefined,
+      },
+      autonomyPosture: {
+        initiative: String(postureObj.initiative || 'suggest'),
+        reach: String(postureObj.reach || 'workspace'),
+        leashPerDay: Number(postureObj.leashPerDay ?? 5),
+      },
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+async function pollOutbox(): Promise<void> {
+  try {
+    const raw = await fetchOutbox();
+    const outboxItems: OutboxItem[] = raw.map((i) => ({
+      name: String(i.name || ''),
+      ext: String(i.ext || ''),
+      bytes: Number(i.bytes || 0),
+      mtimeMs: Number(i.mtimeMs || 0),
+      source: String(i.source || 'erp-outbox'),
+    }));
+    setState({ outboxItems });
+  } catch {
+    // non-fatal
+  }
+}
+
 export function startCommandStore(): void {
   if (started) return;
   started = true;
   void pollSnapshots();
   void pollProviders(true);
   void pollErpSkills();
+  void pollRoster();
+  void pollConnectorsAndChannels();
+  void pollSchedules();
+  void pollOutbox();
   reconnectSse();
-  pollTimer = window.setInterval(() => void pollSnapshots(), 12000);
+  pollTimer = window.setInterval(() => {
+    void pollSnapshots();
+    void pollOutbox();
+  }, 12000);
   pulsePruneTimer = window.setInterval(() => {
     const now = performance.now();
-    const alive = state.pulses.filter((p) => now - p.createdAt < p.durationMs + 250);
-    if (alive.length !== state.pulses.length) {
-      setState({ pulses: alive });
+    const alivePulses = state.pulses.filter((p) => now - p.createdAt < p.durationMs + 250);
+    const aliveTransits = state.transits.filter((t) => now - t.createdAt < t.durationMs + 200);
+    if (alivePulses.length !== state.pulses.length || aliveTransits.length !== state.transits.length) {
+      setState({ pulses: alivePulses, transits: aliveTransits });
     }
-  }, 500);
+  }, 450);
 }
 
 export function stopCommandStore(): void {
@@ -748,6 +973,151 @@ export const commandActions = {
   setErpModalOpen(open: boolean) {
     setState({ erpModalOpen: open });
     if (open) void pollErpSkills();
+  },
+  setCrewModalOpen(open: boolean) {
+    setState({ crewModalOpen: open });
+    if (open) void pollRoster();
+  },
+  setConnectorsModalOpen(open: boolean) {
+    setState({ connectorsModalOpen: open });
+    if (open) void pollConnectorsAndChannels();
+  },
+  setSchedulesModalOpen(open: boolean) {
+    setState({ schedulesModalOpen: open });
+    if (open) void pollSchedules();
+  },
+  setOutboxModalOpen(open: boolean) {
+    setState({ outboxModalOpen: open });
+    if (open) void pollOutbox();
+  },
+  togglePlacementMode() {
+    setState({ placementMode: !state.placementMode });
+  },
+  toggleTts() {
+    setState({ ttsEnabled: !state.ttsEnabled });
+  },
+  async summonAgent(spec: {
+    name: string;
+    role: string;
+    persona: string;
+    model?: string;
+    provider?: string;
+    approvalMode?: 'ask' | 'auto' | 'full';
+    executionProfile?: 'standard' | 'safe-cell' | 'full-access';
+    capabilities: string[];
+    baySlot?: number;
+  }) {
+    const slug = spec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || ('agent-' + Date.now().toString(36));
+    const agentId = state.agents[slug] ? `${slug}-${Math.floor(Math.random() * 90 + 10)}` : slug;
+    const newAgent: AgentNode = {
+      ...DEFAULT_OVERSEER,
+      agentId,
+      label: spec.name.toUpperCase(),
+      role: spec.role,
+      persona: spec.persona,
+      model: spec.model || '',
+      provider: spec.provider || '',
+      approvalMode: spec.approvalMode || 'ask',
+      executionProfile: spec.executionProfile || 'standard',
+      capabilities: spec.capabilities,
+      baySlot: spec.baySlot,
+      updatedAt: Date.now(),
+    };
+    const nextAgents = { ...state.agents, [agentId]: newAgent };
+    setState({ agents: nextAgents, selectedAgentId: agentId });
+    const rosterPayload = Object.values(nextAgents).map((a) => ({
+      agentId: a.agentId,
+      name: a.label,
+      role: a.role || '',
+      persona: a.persona || '',
+      model: a.model || '',
+      provider: a.provider || '',
+      approvalMode: a.approvalMode || 'ask',
+      executionProfile: a.executionProfile || 'standard',
+      capabilities: a.capabilities || [],
+      baySlot: a.baySlot,
+    }));
+    const res = await pushRoster(rosterPayload);
+    return { ok: res.ok, agentId, error: res.error };
+  },
+  async removeAgent(agentId: string) {
+    if (agentId === 'agent') return { ok: false, error: 'Cannot remove primary OVERSEER' };
+    await deleteRosterAgent(agentId);
+    const nextAgents = { ...state.agents };
+    delete nextAgents[agentId];
+    setState({
+      agents: nextAgents,
+      selectedAgentId: state.selectedAgentId === agentId ? 'agent' : state.selectedAgentId,
+    });
+    return { ok: true };
+  },
+  placeCapabilityModule(slotId: number, kind: PlacedCapabilityModule['kind'], label: string) {
+    const filtered = state.placedModules.filter((m) => m.slotId !== slotId);
+    setState({ placedModules: [...filtered, { slotId, kind, label }], placementMode: false });
+  },
+  async saveConnector(cfg: Record<string, unknown>) {
+    const r = await upsertConnector(cfg);
+    if (r.ok) await pollConnectorsAndChannels();
+    return r;
+  },
+  async deleteConnector(id: string) {
+    const r = await removeConnector(id);
+    if (r.ok) await pollConnectorsAndChannels();
+    return r;
+  },
+  async connectMessagingChannel(channel: string, body: Record<string, unknown>) {
+    const r = await connectChannel(channel, body);
+    if (r.ok) await pollConnectorsAndChannels();
+    return r;
+  },
+  async disconnectMessagingChannel(channel: string) {
+    const r = await disconnectChannel(channel);
+    if (r.ok) await pollConnectorsAndChannels();
+    return r;
+  },
+  async addCronJob(spec: Record<string, unknown>) {
+    const r = await createCronJob(spec);
+    if (r.ok) await pollSchedules();
+    return r;
+  },
+  async toggleCronJob(id: string, enabled: boolean) {
+    const r = await updateCronJob({ id, enabled });
+    if (r.ok) await pollSchedules();
+    return r;
+  },
+  async deleteCronJob(id: string) {
+    const r = await removeCronJob(id);
+    if (r.ok) await pollSchedules();
+    return r;
+  },
+  async triggerCronJob(id: string) {
+    const r = await runCronJobNow(id);
+    void pollSchedules();
+    return r;
+  },
+  async triggerNightShift() {
+    const r = await triggerNightShiftBeat();
+    void pollSchedules();
+    return r;
+  },
+  async updateAutonomy(posture: AutonomyPosture) {
+    const r = await saveAutonomyPosture(posture as unknown as Record<string, unknown>);
+    if (r.ok) await pollSchedules();
+    return r;
+  },
+  async answerTaskBrief(cardId: string, runId: string, optionText: string) {
+    setState({ taskBriefs: state.taskBriefs.filter((c) => c.id !== cardId) });
+    if (runId) {
+      const ok = await steerAgentRun(runId, optionText);
+      if (ok) {
+        appendTranscript({ agentId: state.selectedAgentId, runId, role: 'user', text: `[Task Brief] ${optionText}` });
+        return;
+      }
+    }
+    await commandActions.sendPrompt(optionText);
+  },
+  refreshOutbox() {
+    void pollOutbox();
   },
   refreshErp() {
     void pollErpSkills();

@@ -120,6 +120,13 @@ export interface WorkspaceFileRef {
 export interface AgentNode {
   agentId: string;
   label: string;
+  persona?: string;
+  role?: string;
+  provider?: string;
+  approvalMode?: 'ask' | 'auto' | 'full';
+  executionProfile?: 'standard' | 'safe-cell' | 'full-access';
+  capabilities?: string[];
+  baySlot?: number;
   runId: string;
   status: string;
   visualState: AgentVisualState;
@@ -134,6 +141,85 @@ export interface AgentNode {
   lastError: string;
   files: WorkspaceFileRef[];
   updatedAt: number;
+}
+
+export interface TaskBriefCard {
+  id: string;
+  agentId: string;
+  runId: string;
+  objective: string;
+  deliverable?: string;
+  assumptions: string[];
+  options: string[];
+  createdAt: number;
+}
+
+export interface ConnectorRecord {
+  id: string;
+  label?: string;
+  transport: 'http' | 'stdio';
+  url?: string;
+  command?: string;
+  enabled?: boolean;
+  connected?: boolean;
+  status?: string;
+  toolsCount?: number;
+  error?: string;
+}
+
+export interface ChannelStatusRecord {
+  id: string;
+  label: string;
+  connected: boolean;
+  state: string;
+  detail?: string;
+}
+
+export interface CronJobRecord {
+  id: string;
+  name: string;
+  schedule: string;
+  prompt: string;
+  agentId: string;
+  enabled: boolean;
+  lastOutcome?: string;
+  lastRunAt?: number;
+  nextRunAt?: number;
+}
+
+export interface AutonomyPosture {
+  initiative: string;
+  reach: string;
+  leashPerDay: number;
+}
+
+export interface NightShiftStatus {
+  active: boolean;
+  halted: boolean;
+  beatsToday: number;
+  lastBeatAt?: number;
+}
+
+export interface OutboxItem {
+  name: string;
+  ext: string;
+  bytes: number;
+  mtimeMs: number;
+  source: string;
+}
+
+export interface PlacedCapabilityModule {
+  slotId: number;
+  kind: 'server_rack' | 'erp_gateway' | 'holo_table' | 'outbox_terminal';
+  label: string;
+}
+
+export interface AgentTransit {
+  id: string;
+  agentId: string;
+  targetNodeId: string;
+  createdAt: number;
+  durationMs: number;
 }
 
 export interface ToolCallRecord {

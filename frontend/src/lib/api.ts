@@ -291,3 +291,232 @@ export async function downloadComplianceExport(
   URL.revokeObjectURL(url);
   return { ok: true, digest, filename };
 }
+
+// ---- Phase 6: Crew / Roster ----
+export async function fetchRoster(): Promise<Array<Record<string, unknown>>> {
+  const res = await apiFetch('/api/roster');
+  if (!res.ok) return [];
+  const data = (await res.json().catch(() => ({}))) as { agents?: Array<Record<string, unknown>> };
+  return Array.isArray(data.agents) ? data.agents : [];
+}
+
+export async function pushRoster(agents: Array<Record<string, unknown>>): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/roster', {
+    method: 'POST',
+    body: JSON.stringify({ agents, updatedAt: Date.now() }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function deleteRosterAgent(agentId: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/agent/delete', {
+    method: 'POST',
+    body: JSON.stringify({ agentId }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+// ---- Phase 6: MCP Connectors & Messaging Channels ----
+export async function fetchConnectors(): Promise<Array<Record<string, unknown>>> {
+  const res = await apiFetch('/api/connectors');
+  if (!res.ok) return [];
+  const data = (await res.json().catch(() => ({}))) as { connectors?: Array<Record<string, unknown>> };
+  return Array.isArray(data.connectors) ? data.connectors : [];
+}
+
+export async function upsertConnector(cfg: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/connectors', {
+    method: 'POST',
+    body: JSON.stringify(cfg),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function removeConnector(id: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/connectors/remove', {
+    method: 'POST',
+    body: JSON.stringify({ id }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function fetchChannelsStatus(): Promise<Record<string, unknown>> {
+  const res = await apiFetch('/api/channels/status');
+  if (!res.ok) return {};
+  return (await res.json().catch(() => ({}))) as Record<string, unknown>;
+}
+
+export async function connectChannel(channel: string, body: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`/api/channels/${encodeURIComponent(channel)}/connect`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function disconnectChannel(channel: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`/api/channels/${encodeURIComponent(channel)}/disconnect`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+// ---- Phase 6: Cron Schedules & Night Shift ----
+export async function fetchCronJobs(): Promise<{ jobs: Array<Record<string, unknown>>; armed: boolean }> {
+  const res = await apiFetch('/api/cron');
+  if (!res.ok) return { jobs: [], armed: false };
+  const data = (await res.json().catch(() => ({}))) as {
+    jobs?: Array<Record<string, unknown>>;
+    armed?: boolean;
+    scheduler?: { armed?: boolean };
+  };
+  return {
+    jobs: Array.isArray(data.jobs) ? data.jobs : [],
+    armed: Boolean(data.armed ?? data.scheduler?.armed),
+  };
+}
+
+export async function createCronJob(spec: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/cron', {
+    method: 'POST',
+    body: JSON.stringify(Object.assign({ arm: true }, spec)),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function updateCronJob(patch: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/cron/update', {
+    method: 'POST',
+    body: JSON.stringify(patch),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function removeCronJob(id: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/cron/remove', {
+    method: 'POST',
+    body: JSON.stringify({ id }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function runCronJobNow(id: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/cron/run', {
+    method: 'POST',
+    body: JSON.stringify({ id }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function fetchNightShiftStatus(): Promise<Record<string, unknown>> {
+  const res = await apiFetch('/api/nightshift/status');
+  if (!res.ok) return {};
+  return (await res.json().catch(() => ({}))) as Record<string, unknown>;
+}
+
+export async function triggerNightShiftBeat(): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/nightshift/beat', { method: 'POST', body: '{}' });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function fetchAutonomyPosture(): Promise<Record<string, unknown>> {
+  const res = await apiFetch('/api/autonomy/posture');
+  if (!res.ok) return {};
+  return (await res.json().catch(() => ({}))) as Record<string, unknown>;
+}
+
+export async function saveAutonomyPosture(posture: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/autonomy/posture', {
+    method: 'POST',
+    body: JSON.stringify({ posture }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+// ---- Phase 6: Task Brief Steer / Clarify Answer ----
+export async function steerAgentRun(runId: string, text: string): Promise<boolean> {
+  const res = await apiFetch('/api/run/steer', {
+    method: 'POST',
+    body: JSON.stringify({ runId, text }),
+  });
+  return res.ok;
+}
+
+// ---- Phase 6: Outbox & Deliverables ----
+export async function fetchOutbox(): Promise<Array<Record<string, unknown>>> {
+  const res = await apiFetch('/api/outbox');
+  if (!res.ok) return [];
+  const data = (await res.json().catch(() => ({}))) as { items?: Array<Record<string, unknown>> };
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+export async function fetchOutboxPreview(name: string): Promise<{ ok: boolean; content: string; ext: string; error?: string }> {
+  const res = await apiFetch(`/api/outbox/file?name=${encodeURIComponent(name)}`);
+  if (!res.ok) return { ok: false, content: '', ext: '', error: `HTTP ${res.status}` };
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; content?: string; ext?: string; error?: string };
+  return { ok: Boolean(data.ok), content: String(data.content || ''), ext: String(data.ext || ''), error: data.error };
+}
+
+export async function downloadOutboxFile(name: string): Promise<void> {
+  const res = await apiFetch(`/api/outbox/file?name=${encodeURIComponent(name)}&download=1`);
+  if (!res.ok) return;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// ---- Phase 6: Station Voice Output (TTS) ----
+export async function speakStationText(text: string): Promise<void> {
+  const clean = String(text || '').trim().slice(0, 600);
+  if (!clean) return;
+  try {
+    const res = await apiFetch('/api/tts', {
+      method: 'POST',
+      body: JSON.stringify({ text: clean }),
+    });
+    if (res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      if (ct.startsWith('audio/')) {
+        const blob = await res.blob();
+        if (blob.size > 0) {
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          audio.onended = () => URL.revokeObjectURL(url);
+          await audio.play().catch(() => URL.revokeObjectURL(url));
+          return;
+        }
+      }
+    }
+  } catch {
+    // fall through to browser speechSynthesis
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(clean);
+      utt.rate = 1.02;
+      window.speechSynthesis.speak(utt);
+    } catch {
+      // ignore
+    }
+  }
+}
