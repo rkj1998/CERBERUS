@@ -22935,17 +22935,17 @@ async function handleSubagentSteer(req, res) {
 
 function handleRosterGet(_req, res) {
   try {
-    const agents = [...agentRoster.values()].map(a => ({
-      agentId: a.agentId,
-      name: a.name || a.agentId,
-      persona: a.persona || '',
-      role: a.role || a.specId || '',
-      model: a.model || '',
-      provider: a.provider || '',
-      approvalMode: a.approvalMode || 'ask',
-      executionProfile: a.executionProfile || 'standard',
-      capabilities: Array.isArray(a.capabilities) ? a.capabilities : (Array.isArray(a.objects) ? a.objects : []),
-      baySlot: typeof a.baySlot === 'number' ? a.baySlot : undefined,
+    const agents = [...agentRoster.entries()].map(([agentId, a]) => ({
+      agentId,
+      name: (a && a.name) || agentId,
+      persona: (a && a.persona) || '',
+      role: (a && (a.role || a.specId)) || '',
+      model: (a && a.model) || '',
+      provider: (a && a.provider) || '',
+      approvalMode: (a && a.approvalMode) || 'ask',
+      executionProfile: (a && a.executionProfile) || 'standard',
+      capabilities: Array.isArray(a && a.capabilities) ? a.capabilities : (Array.isArray(a && a.objects) ? a.objects : []),
+      baySlot: typeof (a && a.baySlot) === 'number' ? a.baySlot : undefined,
     }));
     return respondJson(res, 200, { ok: true, agents });
   } catch (e) {

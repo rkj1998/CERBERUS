@@ -4,6 +4,20 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Phase 6 — Full Feature Parity & High-Detail 3D Isometric Operations Complex (2026-12-06)
+- **Full Backend-to-UI Feature Parity (`frontend/src/components/`, `sidecar/index.js`):**
+  - Added `GET /api/roster`, `GET /api/outbox`, and `GET /api/outbox/file` in `sidecar/index.js`.
+  - **Crew & Specialist Agent Builder (`CrewBuilderModal.tsx`):** Summon/decommission specialist agents with custom callsigns, role presets, persona guardrails, model overrides, workspace isolation (`safe-cell`/`standard`/`full-access`), approval mode, and capability loadouts synced via `GET/POST /api/roster`.
+  - **MCP Connectors & Messaging Channels (`ConnectorsChannelsModal.tsx`):** Attach/remove HTTP & stdio MCP servers (`GET/POST /api/connectors`) and manage Telegram, Discord, Slack, Signal, and Matrix bridges (`GET /api/channels/status`, `POST /api/channels/*/connect|disconnect`).
+  - **Cron Schedules & Night Shift Control (`SchedulesModal.tsx`):** Create, toggle, run-now, and delete recurring cron jobs (`/api/cron*`) plus Night Shift away-mode beats and autonomy posture/daily spend leashes (`/api/nightshift/*`, `/api/autonomy/posture`).
+  - **Task Brief Interactive Cards & Outbox Front Door (`InspectorDrawer.tsx`, `OutboxModal.tsx`):** Structured multiple-choice Task Brief clarification cards (`taskbrief.settled` → `/api/run/steer`) and a split-pane Outbox viewer previewing staged PO drafts, AR notices, and deliverables with one-click download.
+  - **Station Voice Output (TTS) (`CommandBar.tsx`):** Added spoken voice playback toggle (`POST /api/tts` with Web Speech API fallback) alongside push-to-talk dictation.
+- **High-Detail 3D Isometric Operations Complex (`frontend/src/scene/`):**
+  - **Architectural Operations Diorama (`OperationsComplex.tsx`):** Multi-level chamfered obsidian base slab, open-front cutaway north/west perimeter bulkheads with cool cyan (`#38BDF8`) and warm amber (`#F59E0B`) architectural cove strips, server rack data vault with live blinking LED telemetry, translucent glass partition walls, holographic tactical map table, and illuminated floor walkways.
+  - **Living 3D Agent Units & Amber Workstations (`AgentUnit.tsx`, `AgentPod.tsx`):** Upgraded bays with warm amber dual-monitor workstation consoles and distinct 3D architectural agent units that stay stationed at rest and physically traverse illuminated floor pathways during real `agent.tool_call`, `crew.tool_step`, and `workitem.*` events.
+  - **Interactive Spatial Bay Placement (`PlacementSlots.tsx`, `TopBar.tsx`):** Toggle **Place Bay** to highlight floor expansion slots and deploy new Specialist Bays or 3D Capability Modules (`ERP Gateway`, `Compute Rack`, `Outbox Terminal`) directly onto the operations floor.
+- **Git Workflow Discipline (`.agent/rules/cerberus.md`):** Updated workspace rules to automatically push verified atomic commits to `origin`.
+
 ### Phase 5 — Security Hardening, Tauri Packaging & Open-Core Documentation (2026-12-06)
 - **Security & CSP Hardening (`src-tauri/tauri.conf.json`, `sidecar/index.js`, `.gitignore`):**
   - Audited and tightened CSP rules across Tauri desktop and sidecar HTTP headers to support loopback sidecar/Ollama (`127.0.0.1:*` / `localhost:*`), WebGL shaders, and `ApiTicket` SSE streams with zero `'unsafe-eval'` or inline script exposure.
