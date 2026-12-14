@@ -62,7 +62,12 @@ const { makeConcurrencyGate } = require('./concurrency.js');
 const { makeWorkspaceLease } = require('./workspace-lease.js');
 const { makeWorkspaceOwner, makeBootedAt, describeIdentity: describeOwnerIdentity } = require('./workspace-owner.js');
 const { makeProcessIdentity } = require('./process-identity.js');
-const { classifyWorkspace, workspaceCandidates } = require('./workspace-safety.js');
+const { classifyWorkspace } = require('./workspace-safety.js');
+const {
+  defaultCerberusWorkspace,
+  cerberusWorkspaceCandidates,
+  inspectLegacyStarNetWorkspaces,
+} = require('./workspace-candidates.js');
 const { inspectWorkspaceLineage, requestFresh } = require('./workspace-lineage.js');
 const stationRecord = require('./station-record.js');   // THE station lifecycle fact: one record per workspace, one module
 const workspaceRecovery = require('./workspace-recovery.js');
@@ -698,20 +703,21 @@ const peerOwnerCheck = require('./peerowner.js').makePeerOwnerCheck({
 // Files, so writing beside the .js source EACCES-fails on first boot and silently kills ALL persistence
 // (ledger/memory/secrets/cron) and degrades every permission grant to a deny. App-data is always writable.
 function defaultWorkspaces() {
-  if (process.platform === 'darwin') {
-    return path.join(os.homedir() || '.', 'Library', 'Application Support', 'ai.cerberus.harness', 'workspaces');
-  }
-  const base = process.env.LOCALAPPDATA || process.env.APPDATA            // Windows: %LOCALAPPDATA% (machine-local app data)
-    || process.env.XDG_DATA_HOME                                          // Linux XDG
-    || path.join(os.homedir() || '.', '.local', 'share');                 // POSIX fallback
-  return path.join(base, 'Cerberus', 'workspaces');
+  return defaultCerberusWorkspace({
+    path: path,
+    env: process.env,
+    platform: process.platform,
+    homedir: () => os.homedir(),
+  });
 }
-const WORKSPACES = ENV('WORKSPACES') ? path.resolve(ENV('WORKSPACES')) : defaultWorkspaces();
+const WORKSPACES = defaultWorkspaces();
 const outputArtifacts = makeOutputArtifacts({ fsp, fs, pathMod: path, root: WORKSPACES, crypto });
 
-const RECOVERY_CANDIDATE_ROOTS = workspaceCandidates({
+// Keep automatic recovery strictly Cerberus-scoped so fresh Cerberus boots never silently ingest
+// upstream StarNet/Skynet workspaces; StarNet import is opt-in via POST /api/workspace/import-starnet.
+const RECOVERY_CANDIDATE_ROOTS = cerberusWorkspaceCandidates({
   path: path, env: process.env, platform: process.platform, homedir: () => os.homedir()
-}).concat([path.resolve(__dirname, 'workspaces'), path.resolve(__dirname, '..', 'workspaces')]);
+});
 // The build this process is: a pending START FRESH runs only on the build that took it. The shell exports STARNET_APP_VERSION.
 const BUILD_VERSION = (() => { try { return String(ENV('APP_VERSION') || '').trim() || String(require('../package.json').version); } catch (e) { failNote('lineage.build-version', e); return ''; } })();
 
@@ -15221,6 +15227,8 @@ const ROUTES = [
   { m: 'POST', exact: '/api/channels/telegram/sync', h: handleChannelSync },
   { m: 'POST', exact: '/api/channels/telegram/owner/pair', h: handleTelegramOwnerPair },
   { m: 'POST', exact: '/api/channels/telegram/owner/revoke', h: handleTelegramOwnerRevoke },
+  { m: 'GET', exact: '/api/workspace/status', h: handleWorkspaceStatus },
+  { m: 'POST', exact: '/api/workspace/import-starnet', h: handleWorkspaceImportStarNet },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
   { m: 'PATCH', rx: /^\/api\/roster\/([A-Za-z0-9_-]{1,40})$/, h: (req, res, m) => handleRosterPatch(req, res, m[1]) },
@@ -23086,6 +23094,90 @@ function formatRosterAgentPublic(agentId, a) {
     capabilities: normalizeCapabilitiesList(a && (Array.isArray(a.capabilities) ? a.capabilities : (Array.isArray(a.objects) ? a.objects : undefined)), primary),
     baySlot: typeof (a && a.baySlot) === 'number' ? a.baySlot : undefined,
   };
+}
+
+function handleWorkspaceStatus(_req, res) {
+  try {
+    const legacy = inspectLegacyStarNetWorkspaces({
+      fs,
+      path,
+      env: process.env,
+      platform: process.platform,
+      homedir: () => os.homedir(),
+      activeRoot: WORKSPACES,
+    });
+    return respondJson(res, 200, {
+      ok: true,
+      workspace: WORKSPACES,
+      agentsCount: agentRoster.size,
+      legacyStarNetFound: legacy.length > 0,
+      legacyCandidates: legacy,
+    });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+async function handleWorkspaceImportStarNet(req, res) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body = {};
+  try { const raw = await readBody(req, 32 * 1024, res); if (raw && raw.trim()) body = JSON.parse(raw) || {}; }
+  catch (_) { if (res.headersSent) return; return json(400, { ok: false, error: 'bad json' }); }
+
+  const legacy = inspectLegacyStarNetWorkspaces({
+    fs,
+    path,
+    env: process.env,
+    platform: process.platform,
+    homedir: () => os.homedir(),
+    activeRoot: WORKSPACES,
+  });
+  if (!legacy.length) return json(404, { ok: false, error: 'No upstream StarNet workspace found on this machine.' });
+
+  const requested = String(body.sourcePath || '').trim();
+  const chosen = requested
+    ? legacy.find((c) => path.resolve(c.path).toLowerCase() === path.resolve(requested).toLowerCase())
+    : legacy[0];
+  if (!chosen) return json(400, { ok: false, error: 'Requested path is not a recognized StarNet workspace.' });
+
+  const SKIP_IMPORT = new Set([
+    '.cerberus-workspace-owner.json',
+    '.starnet-workspace-owner.json',
+    '.browser-profile',
+    'cron.lock',
+    'proc-ledger.json',
+    '.secrets',
+  ]);
+
+  let copiedFiles = 0;
+  function copySafe(srcDir, dstDir) {
+    fs.mkdirSync(dstDir, { recursive: true });
+    for (const ent of fs.readdirSync(srcDir, { withFileTypes: true })) {
+      if (SKIP_IMPORT.has(ent.name)) continue;
+      const srcPath = path.join(srcDir, ent.name);
+      const dstPath = path.join(dstDir, ent.name);
+      if (ent.isDirectory()) {
+        copySafe(srcPath, dstPath);
+      } else if (ent.isFile()) {
+        fs.copyFileSync(srcPath, dstPath);
+        copiedFiles++;
+      }
+    }
+  }
+
+  try {
+    copySafe(chosen.path, WORKSPACES);
+    loadAgentRoster();
+    return json(200, {
+      ok: true,
+      importedFrom: chosen.path,
+      workspace: WORKSPACES,
+      copiedFiles,
+      agentsCount: agentRoster.size,
+    });
+  } catch (e) {
+    return json(500, { ok: false, error: 'Import failed: ' + String((e && e.message) || e) });
+  }
 }
 
 function handleRosterGet(_req, res) {
