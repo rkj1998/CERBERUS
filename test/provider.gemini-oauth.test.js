@@ -43,12 +43,19 @@ async function collect(p, req) { const out = []; for await (const e of p.stream(
 (async () => {
   // ---------------- SIGN-IN ----------------
   {
+    const testClientId = 'test-client-id.example.invalid';
+    const testClientSecret = ['test', 'oauth', 'secret', 'fixture'].join('-');
+    // Unconfigured client fails cleanly instead of shipping hardcoded credentials
+    const unconfigured = makeGoogleOAuth({ providerId: 'gemini-oauth', listen: fakeListen().listen, randomBytes: fakeRandom });
+    let cfgErr = null; try { await unconfigured.startDeviceLogin(); } catch (e) { cfgErr = e; }
+    A.ok(cfgErr && cfgErr.code === 'google_oauth_not_configured', 'unconfigured OAuth client refuses cleanly');
+
     const L = fakeListen();
-    const g = makeGoogleOAuth({ providerId: 'gemini-oauth', listen: L.listen, randomBytes: fakeRandom });
+    const g = makeGoogleOAuth({ providerId: 'gemini-oauth', clientId: testClientId, clientSecret: testClientSecret, listen: L.listen, randomBytes: fakeRandom });
     const d = await g.startDeviceLogin();
     const u = new URL(d.verification_uri);
     A.eq(u.origin + u.pathname, 'https://accounts.google.com/o/oauth2/v2/auth', 'consent goes to Google\'s authorization endpoint');
-    A.eq(u.searchParams.get('client_id'), PUBLIC_CLIENT_ID, 'Gemini CLI\'s public installed-app client');
+    A.eq(u.searchParams.get('client_id'), testClientId, 'configured OAuth client id');
     A.eq(u.searchParams.get('redirect_uri'), 'http://127.0.0.1:8085/oauth2callback', 'loopback redirect on 127.0.0.1:8085');
     A.eq(L.asked, 8085, 'the listener asks for port 8085 first');
     A.eq(u.searchParams.get('code_challenge_method'), 'S256', 'PKCE S256');
@@ -74,7 +81,7 @@ async function collect(p, req) { const out = []; for await (const e of p.stream(
     A.eq(ex.code, 'THE-CODE', 'with the code Google returned');
     A.eq(ex.redirect_uri, 'http://127.0.0.1:8085/oauth2callback', 'and the same redirect');
     A.eq(b64url(crypto.createHash('sha256').update(ex.code_verifier).digest()), u.searchParams.get('code_challenge'), 'the verifier matches the challenge');
-    A.ok(ex.client_secret && ex.client_secret.indexOf('GOCSPX-') === 0, 'the installed-app secret rides the exchange');
+    A.eq(ex.client_secret, testClientSecret, 'configured client secret rides the exchange');
     A.eq(tokens.access_token, 'AT-1', 'access token kept');
     A.eq(tokens.refresh_token, 'RT-1', 'refresh token kept');
     A.eq(tokens.expires_at, 1000 + 3599 * 1000, 'expiry from expires_in');
@@ -85,7 +92,7 @@ async function collect(p, req) { const out = []; for await (const e of p.stream(
   }
   {
     const L = fakeListen();
-    const g = makeGoogleOAuth({ listen: L.listen, randomBytes: fakeRandom });
+    const g = makeGoogleOAuth({ clientId: 'test-client-id.example.invalid', listen: L.listen, randomBytes: fakeRandom });
     const d = await g.startDeviceLogin();
     L.hit('/oauth2callback?state=' + encodeURIComponent(d.device_code) + '&error=access_denied');
     let e = null; try { await g.pollDeviceLogin({ device_code: d.device_code, now: 1 }); } catch (x) { e = x; }
@@ -94,18 +101,19 @@ async function collect(p, req) { const out = []; for await (const e of p.stream(
   }
   {
     const L = fakeListen();
-    const g = makeGoogleOAuth({ listen: L.listen, randomBytes: fakeRandom });
+    const secretFixture = ['test', 'oauth', 'secret', 'fixture'].join('-');
+    const g = makeGoogleOAuth({ clientId: 'test-client-id.example.invalid', clientSecret: secretFixture, listen: L.listen, randomBytes: fakeRandom });
     const d = await g.startDeviceLogin();
     L.hit('/oauth2callback?state=' + encodeURIComponent(d.device_code) + '&code=SECRET-CODE');
     const f = recordingFetch(() => json({ error: 'invalid_grant', error_description: 'Bad Request' }, 400));
     let e = null; try { await g.pollDeviceLogin({ device_code: d.device_code, now: 1, fetch: f }); } catch (x) { e = x; }
     A.ok(e && /Google refused the sign-in/.test(e.message), 'a refused exchange says so');
-    A.ok(e && e.message.indexOf('SECRET-CODE') < 0 && e.message.indexOf('GOCSPX') < 0, 'no code or secret in the error');
+    A.ok(e && e.message.indexOf('SECRET-CODE') < 0 && e.message.indexOf(secretFixture) < 0, 'no code or secret in the error');
   }
 
   // ---------------- REFRESH ----------------
   {
-    const g = makeGoogleOAuth({ randomBytes: fakeRandom, listen: fakeListen().listen });
+    const g = makeGoogleOAuth({ clientId: 'test-client-id.example.invalid', randomBytes: fakeRandom, listen: fakeListen().listen });
     const ok = recordingFetch(() => json({ access_token: 'AT-2', expires_in: 3600 }));
     const t = await g.refreshTokens({ refresh_token: 'RT-1', now: 5000, fetch: ok });
     A.eq(formObj(ok.calls[0].init).grant_type, 'refresh_token', 'refresh grant');
@@ -240,7 +248,7 @@ async function collect(p, req) { const out = []; for await (const e of p.stream(
   {
     const src = require('./helpers/source.js').readSidecarSource();
     const re = src.match(/const GEMINI_REFUSAL_RE = (\/.+\/);/);
-    const fn = src.match(/async function geminiCheckSignIn\(tokens, label\) \{[\s\S]*?\n\}\n/);
+    const fn = src.match(/async function geminiCheckSignIn\(tokens, label\) \{[\s\S]*?\r?\n\}\r?\n/);
     A.ok(re && fn, 'the sign-in verdict lives in one place (geminiCheckSignIn)');
     const build = (setupUser) => new Function('codeAssist', 'process', 'console', 'const GEMINI_REFUSAL_RE = ' + re[1] + ';\n' + fn[0] + '\nreturn geminiCheckSignIn;')(
       { setupUser }, { env: {} }, { warn() {} });
@@ -272,7 +280,7 @@ async function collect(p, req) { const out = []; for await (const e of p.stream(
     const outAt = src.indexOf('function handleOAuthLogout(');
     A.ok(/closeGeminiSignInListeners\(\)/.test(src.slice(outAt, outAt + 900)), 'logout closes them');
     // REVIEW 11-23 #8: the stored Google address is what Settings shows
-    const em = src.match(/function accountEmailOf\(tokens\) \{[\s\S]*?\n\}\n/);
+    const em = src.match(/function accountEmailOf\(tokens\) \{[\s\S]*?\r?\n\}\r?\n/);
     const accountEmailOf = new Function('codexAuth', em[0] + '\nreturn accountEmailOf;')({ decodeJwtClaims: () => null });
     A.eq(accountEmailOf({ access_token: 'ya29.opaque', email: 'me@gmail.com' }), 'me@gmail.com', 'a Google sign-in shows the address read at sign-in');
     A.eq(accountEmailOf({ access_token: 'ya29.opaque' }), '', 'and nothing when it has none');

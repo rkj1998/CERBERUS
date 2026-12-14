@@ -32,10 +32,8 @@
 // tagged fail-open: a swallowed error stays visible (per-tag count + throttled warn)
 const { note: failNote } = require('../failopen.js');
 
-const PUBLIC_CLIENT_ID = '681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com';
-// Gemini CLI's installed-app client secret — published in google-gemini/gemini-cli packages/core/src/code_assist/oauth2.ts,
-// "not treated as a secret" for an installed application (Google's own comment there) — hence the inline scanner allow.
-const PUBLIC_CLIENT_SECRET = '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'; // gitleaks:allow
+// OAuth client credentials must be supplied via config or environment — never hardcoded in source.
+const PUBLIC_CLIENT_ID = '';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const USERINFO_URL = 'https://www.googleapis.com/oauth2/v1/userinfo?alt=json';
@@ -79,7 +77,7 @@ function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 function page(title, line) {
-  return '<!doctype html><html><head><meta charset="utf-8"><title>StarNet — ' + escapeHtml(title) + '</title>' +
+  return '<!doctype html><html><head><meta charset="utf-8"><title>Cerberus — ' + escapeHtml(title) + '</title>' +
     '<style>body{font:16px/1.5 system-ui,sans-serif;margin:12vh auto;max-width:32rem;text-align:center;background:#0b0f14;color:#cfd8e3}' +
     'h1{font-size:20px;color:#e8eef5}</style></head><body><h1>' + escapeHtml(title) + '</h1><p>' + escapeHtml(line) + '</p></body></html>';
 }
@@ -110,8 +108,8 @@ function nodeListen(preferredPort, onRequest) {
 function makeGoogleOAuth(config) {
   config = config || {};
   const providerId = String(config.providerId || 'gemini-oauth');
-  const clientId = String(config.clientId || PUBLIC_CLIENT_ID);
-  const clientSecret = String(config.clientSecret != null ? config.clientSecret : PUBLIC_CLIENT_SECRET);
+  const clientId = String(config.clientId != null ? config.clientId : (process.env.CERBERUS_GOOGLE_OAUTH_CLIENT_ID || PUBLIC_CLIENT_ID)).trim();
+  const clientSecret = String(config.clientSecret != null ? config.clientSecret : (process.env.CERBERUS_GOOGLE_OAUTH_CLIENT_SECRET || '')).trim();
   const listen = typeof config.listen === 'function' ? config.listen : nodeListen;
   const randomBytes = typeof config.randomBytes === 'function' ? config.randomBytes : null;
   const preferredPort = Number(config.port) >= 0 ? Number(config.port) : DEFAULT_PORT;
@@ -132,6 +130,7 @@ function makeGoogleOAuth(config) {
   }
 
   async function startDeviceLogin() {
+    if (!clientId) throw authError(providerId, 'Google OAuth client ID is not configured. Set CERBERUS_GOOGLE_OAUTH_CLIENT_ID.', 'google_oauth_not_configured');
     if (!randomBytes) throw authError(providerId, 'Google sign-in needs a random source.', 'google_oauth_no_rng');
     const verifier = base64url(randomBytes(48)).slice(0, 128);
     const challenge = base64url(require('crypto').createHash('sha256').update(verifier).digest());
@@ -143,15 +142,15 @@ function makeGoogleOAuth(config) {
     let listener;
     try {
       listener = await listen(preferredPort, (url) => {
-        if (url.pathname !== CALLBACK_PATH) return { status: 404, html: page('Not found', 'This address only finishes a StarNet sign-in.') };
+        if (url.pathname !== CALLBACK_PATH) return { status: 404, html: page('Not found', 'This address only finishes a Cerberus sign-in.') };
         const l = logins.get(url.searchParams.get('state') || '');
-        if (!l) return { status: 400, html: page('Sign-in expired', 'Start the Google sign-in again from StarNet.') };
+        if (!l) return { status: 400, html: page('Sign-in expired', 'Start the Google sign-in again from Cerberus.') };
         const err = url.searchParams.get('error');
         const code = url.searchParams.get('code');
         if (err) { l.error = err; return { status: 400, html: page('Sign-in cancelled', 'Google said: ' + err + '. You can close this tab.') }; }
         if (!code) { l.error = 'no_code'; return { status: 400, html: page('Sign-in failed', 'Google sent no authorization code.') }; }
         l.code = code;
-        return { status: 200, html: page('Back to StarNet', 'Google answered. Close this tab: StarNet finishes the sign-in and shows the result.') };
+        return { status: 200, html: page('Back to Cerberus', 'Google answered. Close this tab: Cerberus finishes the sign-in and shows the result.') };
       });
     } catch (e) {
       logins.delete(state);
