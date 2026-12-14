@@ -303,6 +303,53 @@ export async function downloadComplianceExport(
 }
 
 // ---- Phase 6: Crew / Roster ----
+export async function fetchWorkspaceStatus(): Promise<{
+  workspace: string;
+  agentsCount: number;
+  legacyStarNetFound: boolean;
+  legacyCandidates: Array<{ path: string; hasRoster: boolean; hasSave: boolean; entryCount: number }>;
+} | null> {
+  const res = await apiFetch('/api/workspace/status');
+  if (!res.ok) return null;
+  const data = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    workspace?: string;
+    agentsCount?: number;
+    legacyStarNetFound?: boolean;
+    legacyCandidates?: Array<{ path: string; hasRoster: boolean; hasSave: boolean; entryCount: number }>;
+  } | null;
+  if (!data || !data.workspace) return null;
+  return {
+    workspace: data.workspace,
+    agentsCount: Number(data.agentsCount || 0),
+    legacyStarNetFound: Boolean(data.legacyStarNetFound),
+    legacyCandidates: Array.isArray(data.legacyCandidates) ? data.legacyCandidates : [],
+  };
+}
+
+export async function importStarNetWorkspace(
+  sourcePath?: string
+): Promise<{ ok: boolean; importedFrom?: string; copiedFiles?: number; agentsCount?: number; error?: string }> {
+  const res = await apiFetch('/api/workspace/import-starnet', {
+    method: 'POST',
+    body: JSON.stringify(sourcePath ? { sourcePath } : {}),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    importedFrom?: string;
+    copiedFiles?: number;
+    agentsCount?: number;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    importedFrom: data.importedFrom,
+    copiedFiles: data.copiedFiles,
+    agentsCount: data.agentsCount,
+    error: data.error,
+  };
+}
+
 export async function fetchRoster(): Promise<Array<Record<string, unknown>>> {
   const res = await apiFetch('/api/roster');
   if (!res.ok) return [];

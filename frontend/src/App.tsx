@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { CommandScene } from './scene/CommandScene';
 import { TopBar } from './components/TopBar';
+import { ApprovalBanner } from './components/ApprovalBanner';
 import { CrewRail } from './components/CrewRail';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { CommandBar } from './components/CommandBar';
@@ -51,6 +52,7 @@ export function App() {
     <div className="relative h-screen w-screen overflow-hidden bg-[#06090f]">
       <CommandScene />
       <TopBar />
+      <ApprovalBanner />
 
       {store.viewMode === '3d' && (
         <>

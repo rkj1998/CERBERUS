@@ -1,26 +1,42 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
+  ExternalLink,
   FileCode2,
   Inbox,
   ShieldAlert,
   Sparkles,
   Terminal,
-  ExternalLink,
 } from 'lucide-react';
 import { buildFileUrl } from '../lib/tickets';
 import { commandActions, useCommandStore } from '../store/commandStore';
+import {
+  AgentHandoffCard,
+  AssistantDecisionCard,
+  ToolCallCard,
+} from './TranscriptCards';
 
 export function InspectorDrawer() {
   const store = useCommandStore();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importMsg, setImportMsg] = useState<string | null>(null);
 
   const selectedAgent = store.agents[store.selectedAgentId] || Object.values(store.agents)[0];
   const transcript = store.transcript.filter(
     (t) => !store.selectedAgentId || t.agentId === store.selectedAgentId
   );
+
+  let lastAssistantId = '';
+  for (let i = transcript.length - 1; i >= 0; i--) {
+    if (transcript[i].role === 'assistant') {
+      lastAssistantId = transcript[i].id;
+      break;
+    }
+  }
 
   useEffect(() => {
     if (scrollRef.current && store.inspectorTab === 'transcript') {
@@ -29,6 +45,21 @@ export function InspectorDrawer() {
   }, [transcript.length, store.inspectorTab]);
 
   const approvalCount = store.approvals.length;
+
+  const handleImportStarNet = async () => {
+    setImportBusy(true);
+    setImportMsg(null);
+    try {
+      const r = await commandActions.importStarNetWorkspace();
+      if (r.ok) {
+        setImportMsg(`Imported ${r.copiedFiles || 0} files (${r.agentsCount || 0} agents) from StarNet.`);
+      } else {
+        setImportMsg(r.error || 'Import failed');
+      }
+    } finally {
+      setImportBusy(false);
+    }
+  };
 
   return (
     <div className="pointer-events-none fixed right-4 top-18 bottom-24 z-20 flex items-start gap-2">
@@ -57,7 +88,7 @@ export function InspectorDrawer() {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 24, opacity: 0 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="pointer-events-auto flex h-full w-92 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-700/50 bg-[#0b0f17]/82 shadow-2xl backdrop-blur-xl"
+            className="pointer-events-auto flex h-full w-[25rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-700/50 bg-[#0b0f17]/84 shadow-2xl backdrop-blur-xl"
           >
             {/* Header + Tabs */}
             <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2">
@@ -121,7 +152,7 @@ export function InspectorDrawer() {
             </div>
 
             {/* Tab content */}
-            <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto p-3">
+            <div ref={scrollRef} className="flex-1 space-y-2.5 overflow-y-auto p-3">
               {store.inspectorTab === 'transcript' && (
                 <>
                   {/* Interactive Task Brief multiple-choice cards */}
@@ -162,29 +193,47 @@ export function InspectorDrawer() {
                       No transcript events yet. Dispatch a directive below or observe live SSE runs.
                     </div>
                   ) : (
-                    transcript.map((item) => (
-                      <div
-                        key={item.id}
-                        className={`rounded-xl border px-3 py-2 text-xs ${
-                          item.role === 'user'
-                            ? 'border-cyan-500/30 bg-cyan-950/25 text-cyan-50'
-                            : item.role === 'error'
-                              ? 'border-rose-500/40 bg-rose-950/30 text-rose-200'
-                              : item.role === 'tool'
-                                ? 'border-slate-700/70 bg-slate-900/70 font-mono text-[11px] text-sky-300'
-                                : item.role === 'system'
-                                  ? 'border-slate-800/80 bg-slate-950/50 font-mono text-[10px] text-slate-400'
-                                  : 'border-slate-800/80 bg-slate-900/50 text-slate-100'
-                        }`}
-                      >
-                        <div className="whitespace-pre-wrap break-words">{item.text}</div>
-                        {item.meta && (
-                          <div className="mt-1 truncate font-mono text-[10px] text-slate-500">
-                            {item.meta}
-                          </div>
-                        )}
-                      </div>
-                    ))
+                    transcript.map((item) => {
+                      if (item.role === 'tool') {
+                        return item.handoff ? (
+                          <AgentHandoffCard key={item.id} item={item} />
+                        ) : (
+                          <ToolCallCard key={item.id} item={item} />
+                        );
+                      }
+                      if (item.role === 'assistant') {
+                        return (
+                          <AssistantDecisionCard
+                            key={item.id}
+                            item={item}
+                            isLatestAssistant={item.id === lastAssistantId}
+                            hasPendingApproval={store.approvals.length > 0}
+                            busy={store.activeRunAbort}
+                            onApproveContinue={() => void commandActions.approveDecisionCard()}
+                            onRequestChanges={() => void commandActions.requestChangesDecisionCard()}
+                          />
+                        );
+                      }
+                      return (
+                        <div
+                          key={item.id}
+                          className={`rounded-xl border px-3 py-2 text-xs ${
+                            item.role === 'user'
+                              ? 'border-cyan-500/35 bg-cyan-950/25 text-cyan-50'
+                              : item.role === 'error'
+                                ? 'border-rose-500/40 bg-rose-950/30 text-rose-200'
+                                : 'border-slate-800/80 bg-slate-950/50 font-mono text-[10px] text-slate-400'
+                          }`}
+                        >
+                          <div className="whitespace-pre-wrap break-words">{item.text}</div>
+                          {item.meta && (
+                            <div className="mt-1 truncate font-mono text-[10px] text-slate-500">
+                              {item.meta}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
                   )}
                 </>
               )}
@@ -204,6 +253,35 @@ export function InspectorDrawer() {
                       {store.outboxItems.length}
                     </span>
                   </button>
+
+                  {store.workspaceStatus?.workspace && (
+                    <div className="rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5 font-mono text-[10px]">
+                      <div className="text-[9px] uppercase tracking-wider text-slate-500">
+                        Isolated Cerberus Workspace
+                      </div>
+                      <div className="mt-0.5 truncate text-slate-300" title={store.workspaceStatus.workspace}>
+                        {store.workspaceStatus.workspace}
+                      </div>
+                      {store.workspaceStatus.legacyStarNetFound && (
+                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2">
+                          <span className="text-[9px] text-amber-300/90">Upstream StarNet workspace detected</span>
+                          <button
+                            type="button"
+                            disabled={importBusy}
+                            onClick={() => void handleImportStarNet()}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2 py-1 text-[9px] text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-45"
+                          >
+                            <Download className="h-3 w-3" />
+                            {importBusy ? 'Importing…' : 'Import StarNet Workspace'}
+                          </button>
+                        </div>
+                      )}
+                      {importMsg && (
+                        <div className="mt-1.5 text-[10px] text-emerald-300">{importMsg}</div>
+                      )}
+                    </div>
+                  )}
+
                   {!selectedAgent?.files?.length ? (
                     <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center font-mono text-xs text-slate-500">
                       No workspace files emitted by {selectedAgent?.label || 'this agent'} yet.
@@ -243,7 +321,7 @@ export function InspectorDrawer() {
                             {p.scope}
                           </span>
                         </div>
-                        <div className="mt-1 text-[11px] text-slate-300 break-words">
+                        <div className="mt-1 break-words text-[11px] text-slate-300">
                           agent={p.agentId} · {p.argsSummary || p.promptId}
                         </div>
                         {p.kind === 'permission' && (

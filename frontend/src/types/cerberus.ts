@@ -258,6 +258,28 @@ export interface PendingApproval {
   createdAt: number;
 }
 
+export interface HandoffMeta {
+  fromAgentId: string;
+  fromLabel: string;
+  toAgentId: string;
+  toLabel: string;
+  model?: string;
+  taskSummary: string;
+  output?: string;
+}
+
+export interface WorkspaceStatus {
+  workspace: string;
+  agentsCount: number;
+  legacyStarNetFound: boolean;
+  legacyCandidates: Array<{
+    path: string;
+    hasRoster: boolean;
+    hasSave: boolean;
+    entryCount: number;
+  }>;
+}
+
 export interface TranscriptEntry {
   id: string;
   ts: number;
@@ -266,6 +288,13 @@ export interface TranscriptEntry {
   role: 'user' | 'assistant' | 'tool' | 'system' | 'error';
   text: string;
   meta?: string;
+  callId?: string;
+  toolName?: string;
+  argsSummary?: string;
+  resultPreview?: string;
+  status?: 'running' | 'done' | 'error';
+  durationMs?: number;
+  handoff?: HandoffMeta;
 }
 
 export interface BudgetSnapshot {

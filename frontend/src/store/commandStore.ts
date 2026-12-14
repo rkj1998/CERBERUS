@@ -20,6 +20,8 @@ import {
   fetchProviders,
   fetchRoster,
   fetchRunHistory,
+  fetchWorkspaceStatus,
+  importStarNetWorkspace,
   patchRosterAgent,
   postConsent,
   pushRoster,
@@ -75,6 +77,7 @@ import type {
   TranscriptEntry,
   ViewMode,
   WorkspaceFileRef,
+  WorkspaceStatus,
 } from '../types/cerberus';
 
 export interface PeripheralNode {
@@ -156,6 +159,7 @@ export interface CommandState {
   transcript: TranscriptEntry[];
   budget: BudgetSnapshot;
   permissions: PermissionsSnapshot;
+  workspaceStatus: WorkspaceStatus | null;
   activeRunAbort: boolean;
 }
 
@@ -258,6 +262,7 @@ let state: CommandState = {
   transcript: [],
   budget: { spentTodayUsd: 0, dayCapUsd: null, globalSpentUsd: 0, globalCapUsd: null },
   permissions: { grantsCount: 0, masterBypass: false, envFullAccess: false },
+  workspaceStatus: null,
   activeRunAbort: false,
 };
 
@@ -493,6 +498,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
     case 'agent.tool_call': {
       const toolName = String(p.name || 'tool');
       const callId = String(p.callId || nextId('call'));
+      const argsSummary = String(p.argsSummary || '');
       const targetNodeId = resolveToolTarget(toolName);
       const rec: ToolCallRecord = {
         callId,
@@ -500,30 +506,94 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
         runId,
         name: toolName,
         targetNodeId,
-        argsSummary: String(p.argsSummary || ''),
+        argsSummary,
         status: 'running',
         startedAt: Date.now(),
       };
+      const isDispatch = /^team[._](dispatch|spawn)$/i.test(toolName);
+      let handoff: TranscriptEntry['handoff'];
+      if (isDispatch) {
+        let parsedObj: Record<string, unknown> | null = null;
+        try {
+          if (argsSummary.trim().startsWith('{')) parsedObj = JSON.parse(argsSummary) as Record<string, unknown>;
+        } catch {
+          // non-JSON summary string
+        }
+        const rawTarget = String(
+          parsedObj?.agentId ||
+            parsedObj?.agent ||
+            parsedObj?.worker ||
+            parsedObj?.to ||
+            parsedObj?.target ||
+            (argsSummary.match(/(?:agentId|agent|worker|to|target)\s*[:=]\s*["']?([A-Za-z0-9_-]+)/i)?.[1] ?? '') ||
+            'specialist'
+        ).trim();
+        const matchedAgent =
+          state.agents[rawTarget] ||
+          Object.values(state.agents).find(
+            (a) => a.agentId.toLowerCase() === rawTarget.toLowerCase() || a.label.toLowerCase() === rawTarget.toLowerCase()
+          );
+        const fromAgent = state.agents[agentId];
+        const taskSummary = String(
+          parsedObj?.task ||
+            parsedObj?.prompt ||
+            parsedObj?.objective ||
+            parsedObj?.instruction ||
+            parsedObj?.message ||
+            argsSummary ||
+            'Delegated specialist verification task'
+        ).trim();
+        handoff = {
+          fromAgentId: agentId,
+          fromLabel: fromAgent?.label || agentId.toUpperCase(),
+          toAgentId: matchedAgent?.agentId || rawTarget,
+          toLabel: matchedAgent?.label || rawTarget.toUpperCase(),
+          model: matchedAgent?.model || (parsedObj?.model ? String(parsedObj.model) : undefined),
+          taskSummary,
+        };
+      }
+
       setState({ tools: [rec, ...state.tools.filter((t) => t.callId !== callId)].slice(0, 60) });
-      pushPulse(agentId, targetNodeId, 'tool', '#22d3ee');
+      pushPulse(agentId, targetNodeId, isDispatch ? 'crew' : 'tool', isDispatch ? '#f59e0b' : '#22d3ee');
       appendTranscript({
         agentId,
         runId,
         role: 'tool',
         text: `→ ${toolName}`,
-        meta: rec.argsSummary || callId,
+        meta: argsSummary || callId,
+        callId,
+        toolName,
+        argsSummary,
+        status: 'running',
+        handoff,
       });
       break;
     }
     case 'agent.tool_result': {
       const callId = String(p.callId || '');
       const ok = Boolean(p.ok);
+      const isError = Boolean(p.isError);
+      const ms = Number(p.ms || 0);
+      const resultPreview = String(p.summary || p.output || p.preview || p.result || p.error || '').slice(0, 1200);
       const nextTools = state.tools.map((t) =>
         t.callId === callId
-          ? { ...t, status: 'done' as const, ok, isError: Boolean(p.isError), ms: Number(p.ms || 0) }
+          ? { ...t, status: 'done' as const, ok, isError, ms }
           : t
       );
-      setState({ tools: nextTools });
+      const nextTranscript = state.transcript.map((tr) =>
+        tr.callId && tr.callId === callId
+          ? {
+              ...tr,
+              status: (ok && !isError ? 'done' : 'error') as 'done' | 'error',
+              durationMs: ms || Math.max(1, Date.now() - tr.ts),
+              resultPreview: resultPreview || tr.resultPreview,
+              handoff: tr.handoff
+                ? { ...tr.handoff, output: resultPreview || tr.handoff.output }
+                : undefined,
+            }
+          : tr
+      );
+      setState({ tools: nextTools, transcript: nextTranscript });
       break;
     }
     case 'crew.tool_step': {
@@ -955,10 +1025,20 @@ async function pollOutbox(): Promise<void> {
   }
 }
 
+async function pollWorkspaceStatus(): Promise<void> {
+  try {
+    const ws = await fetchWorkspaceStatus();
+    if (ws) setState({ workspaceStatus: ws });
+  } catch {
+    // non-fatal
+  }
+}
+
 export function startCommandStore(): void {
   if (started) return;
   started = true;
   void pollSnapshots();
+  void pollWorkspaceStatus();
   void pollProviders(true);
   void pollErpSkills();
   void pollRoster();
@@ -1238,6 +1318,31 @@ export const commandActions = {
   },
   reconnect() {
     reconnectSse();
+  },
+  async importStarNetWorkspace(sourcePath?: string) {
+    const res = await importStarNetWorkspace(sourcePath);
+    if (res.ok) {
+      await Promise.all([pollRoster(), pollWorkspaceStatus(), pollSnapshots(), pollOutbox()]);
+    }
+    return res;
+  },
+  async approveDecisionCard() {
+    const pending = state.approvals.find((a) => a.kind === 'permission');
+    if (pending) {
+      await commandActions.decideApproval(pending.promptId, pending.runId, 'once');
+      return;
+    }
+    await commandActions.sendPrompt('Approved. Please proceed and execute the approved actions now.');
+  },
+  async requestChangesDecisionCard(note?: string) {
+    const pending = state.approvals.find((a) => a.kind === 'permission');
+    if (pending) {
+      await commandActions.decideApproval(pending.promptId, pending.runId, 'deny');
+    }
+    const msg = note?.trim()
+      ? `Request changes before proceeding: ${note.trim()}`
+      : 'Hold — request changes before committing. Please review the flagged items and propose adjustments.';
+    await commandActions.sendPrompt(msg);
   },
   async decideApproval(promptId: string, runId: string, decision: 'once' | 'session' | 'always' | 'deny') {
     const ok = await postConsent(promptId, runId, decision);
