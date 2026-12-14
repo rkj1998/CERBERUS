@@ -4,6 +4,21 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Phase 7 — Flagship UI/UX Polish, Interactive Decision Cards & Cinematic 3D Lighting (2026-12-14)
+- **Interactive Decision & Approval Cards (`frontend/src/components/TranscriptCards.tsx`, `ApprovalBanner.tsx`, `InspectorDrawer.tsx`):**
+  - Added floating glassmorphic `ApprovalBanner.tsx` for instant one-click **Approve & Continue**, **Session**, and **Deny** actions wired directly to `POST /api/consent`, with parsed file/command/dispatch previews instead of raw JSON.
+  - Upgraded assistant messages in `InspectorDrawer.tsx` into rich `AssistantDecisionCard` views with formatted Markdown tables, headings, lists, automatically extracted KPI summary pills (Approved vs. Held Back totals, matched/flagged counts), and one-click **Approve & Continue** + **Request Changes** footer buttons.
+  - Upgraded tool invocations (`fs.read`, `fs.write`, `shell.exec`, `web_search`, etc.) into collapsible `ToolCallCard` chips displaying clean file-path/target badges, live status spinners, and duration badges.
+- **Live Sub-Agent Handoff Cards (`TranscriptCards.tsx`, `store/commandStore.ts`):**
+  - Added dedicated `AgentHandoffCard` (`LEAD → WORKER`, e.g. `OVERSEER / GEMINI → AUDITOR`) rendering for `team.dispatch` / `team.spawn` showing target specialist, assigned model, dispatched context summary, live status badge (`Dispatching` / `Verified` / `Failed`), duration badge, and collapsible verification output.
+- **Cinematic 3D Lighting, Selective Bloom & Surface Craft (`frontend/src/scene/`):**
+  - Added procedural canvas textures (`frontend/src/scene/textures.ts`) for tiled obsidian floor albedo/roughness and brushed-titanium roughness/bump maps across `CommandScene.tsx`, `OperationsComplex.tsx`, and `AgentPod.tsx`.
+  - Tuned `@react-three/postprocessing` (`EffectComposer`, selective `Bloom` at `luminanceThreshold={1.08}` with `mipmapBlur`, and `Vignette`) + dual-tone cyan (`#38BDF8`) and amber (`#F59E0B`) architectural rim lighting so emissive conduits, rings, and monitors glow cleanly without washing out the UI.
+  - Added counter-rotating holographic telemetry rings above active agents in `AgentPod.tsx` and smoother critically-damped camera transitions in `CameraRig.tsx`.
+- **Clean Cerberus Workspace Isolation (`sidecar/workspace-candidates.js`, `sidecar/workspace-safety.js`, `sidecar/index.js`):**
+  - Prioritized `~/.cerberus/workspace` (and `CERBERUS_WORKSPACES` / `CERBERUS_HOME`) ahead of any upstream StarNet folder and scoped automatic startup recovery strictly to Cerberus roots so fresh boots never auto-import StarNet files or agents.
+  - Added `GET /api/workspace/status` and 1-click `POST /api/workspace/import-starnet` wired into the Inspector Drawer Files tab when an upstream StarNet workspace is detected on disk.
+
 ### Security — Resolve GitHub Secret Scanning Alerts (2026-12-14)
 - **Removed Hardcoded Google OAuth Client Credentials (`sidecar/providers/google-oauth.js`, `test/provider.gemini-oauth.test.js`):**
   - Removed the upstream Gemini CLI Google OAuth Client ID and `GOCSPX-*` Client Secret literals (GitHub alerts #1 and #2); `makeGoogleOAuth()` now reads `CERBERUS_GOOGLE_OAUTH_CLIENT_ID` / `CERBERUS_GOOGLE_OAUTH_CLIENT_SECRET` (or explicit `config`) and refuses cleanly with `google_oauth_not_configured` when unset.

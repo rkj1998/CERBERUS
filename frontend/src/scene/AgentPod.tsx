@@ -4,6 +4,7 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { AgentNode, AgentTransit, AgentVisualState } from '../types/cerberus';
 import { AgentUnit } from './AgentUnit';
+import { getProceduralSurfaces } from './textures';
 
 interface AgentPodProps {
   agent: AgentNode;
@@ -21,13 +22,19 @@ const STATE_COLOR: Record<AgentVisualState, string> = {
   error: '#ef4444',
 };
 
+const _scaleTarget = new THREE.Vector3();
+
 export function AgentPod({ agent, position, selected, transit, transitTargetPos, onSelect }: AgentPodProps) {
   const coreRef = useRef<THREE.Mesh>(null);
   const ringRef = useRef<THREE.Mesh>(null);
+  const holoOuterRef = useRef<THREE.Mesh>(null);
+  const holoInnerRef = useRef<THREE.Mesh>(null);
   const coreMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const beaconMatRef = useRef<THREE.MeshStandardMaterial>(null);
 
+  const surfaces = useMemo(() => getProceduralSurfaces(), []);
   const hex = STATE_COLOR[agent.visualState] || STATE_COLOR.idle;
+  const isActive = agent.visualState === 'streaming' || agent.visualState === 'approval';
 
   const stanchions = useMemo(() => [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3], []);
 
@@ -40,6 +47,20 @@ export function AgentPod({ agent, position, selected, transit, transitTargetPos,
     if (ringRef.current) {
       ringRef.current.rotation.z -= delta * (agent.visualState === 'streaming' ? 0.95 : 0.2);
       ringRef.current.rotation.x = Math.PI / 2.2 + Math.sin(t * 1.2) * 0.12;
+    }
+    if (holoOuterRef.current) {
+      holoOuterRef.current.rotation.z += delta * (isActive ? 1.1 : 0.18);
+      holoOuterRef.current.position.y = 1.88 + Math.sin(t * 2.4 + position[2]) * 0.04;
+      const targetScale = isActive ? 1 : 0.001;
+      _scaleTarget.set(targetScale, targetScale, targetScale);
+      holoOuterRef.current.scale.lerp(_scaleTarget, Math.min(1, delta * 6));
+    }
+    if (holoInnerRef.current) {
+      holoInnerRef.current.rotation.z -= delta * (isActive ? 1.65 : 0.25);
+      holoInnerRef.current.position.y = 1.98 + Math.cos(t * 2.8 + position[0]) * 0.035;
+      const targetScale = isActive ? 1 : 0.001;
+      _scaleTarget.set(targetScale, targetScale, targetScale);
+      holoInnerRef.current.scale.lerp(_scaleTarget, Math.min(1, delta * 6));
     }
     if (coreMatRef.current) {
       if (agent.visualState === 'streaming') {
@@ -69,13 +90,25 @@ export function AgentPod({ agent, position, selected, transit, transitTargetPos,
       {/* Tier 1: Beveled hexagonal obsidian plinth */}
       <mesh position={[0, 0.12, 0]} receiveShadow castShadow>
         <cylinderGeometry args={[1.0, 1.18, 0.24, 6]} />
-        <meshStandardMaterial color="#0e141f" metalness={0.88} roughness={0.28} />
+        <meshStandardMaterial
+          color="#101827"
+          metalness={0.88}
+          roughness={0.62}
+          roughnessMap={surfaces.brushedRoughnessMap}
+          bumpMap={surfaces.brushedBumpMap}
+          bumpScale={0.01}
+        />
       </mesh>
 
       {/* Tier 2: Brushed titanium collar */}
       <mesh position={[0, 0.3, 0]} receiveShadow castShadow>
         <cylinderGeometry args={[0.78, 0.88, 0.14, 6]} />
-        <meshStandardMaterial color="#2c384b" metalness={0.94} roughness={0.18} />
+        <meshStandardMaterial
+          color="#33435a"
+          metalness={0.94}
+          roughness={0.42}
+          roughnessMap={surfaces.brushedRoughnessMap}
+        />
       </mesh>
 
       {/* Recessed glowing state light well */}
@@ -122,6 +155,32 @@ export function AgentPod({ agent, position, selected, transit, transitTargetPos,
       <mesh position={[0, 1.69, 0]} rotation={[Math.PI / 2, 0, 0]}>
         <torusGeometry args={[0.65, 0.036, 12, 24]} />
         <meshStandardMaterial color="#475569" metalness={0.94} roughness={0.18} />
+      </mesh>
+
+      {/* Animated holographic telemetry rings hovering above active agents */}
+      <mesh ref={holoOuterRef} position={[0, 1.88, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.001, 0.001, 0.001]}>
+        <ringGeometry args={[0.72, 0.78, 48, 1, 0, Math.PI * 1.55]} />
+        <meshStandardMaterial
+          color={hex}
+          emissive={hex}
+          emissiveIntensity={1.7}
+          transparent
+          opacity={0.82}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+        />
+      </mesh>
+      <mesh ref={holoInnerRef} position={[0, 1.98, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.001, 0.001, 0.001]}>
+        <ringGeometry args={[0.48, 0.53, 36, 1, 0, Math.PI * 1.25]} />
+        <meshStandardMaterial
+          color={agent.visualState === 'approval' ? '#f59e0b' : '#38bdf8'}
+          emissive={agent.visualState === 'approval' ? '#f59e0b' : '#38bdf8'}
+          emissiveIntensity={1.85}
+          transparent
+          opacity={0.9}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+        />
       </mesh>
 
       {/* Selected indicator floor halo */}

@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { getProceduralSurfaces } from './textures';
 
 function ServerRack({ position, rotation = [0, 0, 0] }: { position: [number, number, number]; rotation?: [number, number, number] }) {
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -170,6 +171,7 @@ export function OperationsComplex({
   agentPositions: Record<string, [number, number, number]>;
   peripheralPositions: Record<string, [number, number, number]>;
 }) {
+  const surfaces = useMemo(() => getProceduralSurfaces(), []);
   // Compute illuminated floor walkway strips connecting Core -> Agents and Core -> Peripherals
   const walkways = useMemo(() => {
     const out: Array<{ key: string; mid: [number, number, number]; length: number; angle: number; color: string }> = [];
@@ -196,45 +198,84 @@ export function OperationsComplex({
       {/* Heavy Isometric Architectural Base Slab (XCOM cutaway command deck) */}
       <mesh position={[0, -0.35, 0]} receiveShadow>
         <boxGeometry args={[26.4, 0.68, 26.4]} />
-        <meshStandardMaterial color="#070b12" metalness={0.86} roughness={0.34} />
+        <meshStandardMaterial
+          color="#0a101b"
+          metalness={0.86}
+          roughness={0.78}
+          roughnessMap={surfaces.brushedRoughnessMap}
+          bumpMap={surfaces.brushedBumpMap}
+          bumpScale={0.012}
+        />
       </mesh>
       {/* Brushed titanium slab bevel edge */}
       <mesh position={[0, -0.02, 0]}>
         <boxGeometry args={[26.6, 0.06, 26.6]} />
-        <meshStandardMaterial color="#273449" metalness={0.94} roughness={0.2} />
+        <meshStandardMaterial
+          color="#2c3c54"
+          metalness={0.94}
+          roughness={0.55}
+          roughnessMap={surfaces.brushedRoughnessMap}
+        />
       </mesh>
 
       {/* Cutaway North & West Perimeter Architectural Bulkheads */}
       <group position={[0, 0, -13.0]}>
         <mesh position={[0, 1.35, 0]} castShadow receiveShadow>
           <boxGeometry args={[26.2, 2.7, 0.45]} />
-          <meshStandardMaterial color="#0d131f" metalness={0.86} roughness={0.32} />
+          <meshStandardMaterial
+            color="#101827"
+            metalness={0.88}
+            roughness={0.72}
+            roughnessMap={surfaces.brushedRoughnessMap}
+            bumpMap={surfaces.brushedBumpMap}
+            bumpScale={0.015}
+          />
         </mesh>
         {/* Cool cyan structural cove light strip */}
         <mesh position={[0, 2.52, 0.24]}>
           <planeGeometry args={[25.2, 0.07]} />
-          <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.5} toneMapped={false} />
+          <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.65} toneMapped={false} />
         </mesh>
         {/* Warm amber lower baseboard accent */}
         <mesh position={[0, 0.22, 0.24]}>
           <planeGeometry args={[25.2, 0.05]} />
-          <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.1} toneMapped={false} />
+          <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.35} toneMapped={false} />
         </mesh>
+        {/* Titanium bulkhead pilasters for architectural depth */}
+        {[-9.6, -4.8, 0, 4.8, 9.6].map((x) => (
+          <mesh key={x} position={[x, 1.35, 0.24]} castShadow>
+            <boxGeometry args={[0.24, 2.66, 0.14]} />
+            <meshStandardMaterial color="#273549" metalness={0.93} roughness={0.35} roughnessMap={surfaces.brushedRoughnessMap} />
+          </mesh>
+        ))}
       </group>
 
       <group position={[-13.0, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
         <mesh position={[0, 1.35, 0]} castShadow receiveShadow>
           <boxGeometry args={[26.2, 2.7, 0.45]} />
-          <meshStandardMaterial color="#0d131f" metalness={0.86} roughness={0.32} />
+          <meshStandardMaterial
+            color="#101827"
+            metalness={0.88}
+            roughness={0.72}
+            roughnessMap={surfaces.brushedRoughnessMap}
+            bumpMap={surfaces.brushedBumpMap}
+            bumpScale={0.015}
+          />
         </mesh>
         <mesh position={[0, 2.52, 0.24]}>
           <planeGeometry args={[25.2, 0.07]} />
-          <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.5} toneMapped={false} />
+          <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.65} toneMapped={false} />
         </mesh>
         <mesh position={[0, 0.22, 0.24]}>
           <planeGeometry args={[25.2, 0.05]} />
-          <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.1} toneMapped={false} />
+          <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.35} toneMapped={false} />
         </mesh>
+        {[-9.6, -4.8, 0, 4.8, 9.6].map((x) => (
+          <mesh key={x} position={[x, 1.35, 0.24]} castShadow>
+            <boxGeometry args={[0.24, 2.66, 0.14]} />
+            <meshStandardMaterial color="#273549" metalness={0.93} roughness={0.35} roughnessMap={surfaces.brushedRoughnessMap} />
+          </mesh>
+        ))}
       </group>
 
       {/* North-West Data Vault: Server Racks with Blinking Telemetry LEDs */}

@@ -16,8 +16,10 @@ import { DataConduits } from './DataConduits';
 import { OperationsComplex } from './OperationsComplex';
 import { PlacementSlots } from './PlacementSlots';
 import { CameraRig } from './CameraRig';
+import { getProceduralSurfaces } from './textures';
 
 function ObsidianFloor() {
+  const surfaces = useMemo(() => getProceduralSurfaces(), []);
   const radialSpokes = useMemo(() => {
     const angles: number[] = [];
     for (let i = 0; i < 12; i++) angles.push((i / 12) * Math.PI * 2);
@@ -26,10 +28,16 @@ function ObsidianFloor() {
 
   return (
     <group>
-      {/* Brushed obsidian deck */}
+      {/* Brushed obsidian deck with procedural architectural tile & roughness map */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.005, 0]} receiveShadow>
         <circleGeometry args={[30, 96]} />
-        <meshStandardMaterial color="#090d14" metalness={0.82} roughness={0.34} />
+        <meshStandardMaterial
+          map={surfaces.floorColorMap}
+          roughnessMap={surfaces.floorRoughnessMap}
+          color="#cbd5e1"
+          metalness={0.84}
+          roughness={0.92}
+        />
       </mesh>
 
       {/* Subtle etched titanium concentric circuit rings */}
@@ -98,7 +106,7 @@ export function CommandScene() {
         shadows
         dpr={[1, 2]}
         camera={{ position: [-14, 17, 22], fov: 42, near: 0.1, far: 140 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
+        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.06 }}
       >
         <color attach="background" args={['#06090f']} />
         <fog attach="fog" args={['#06090f', 20, 48]} />
@@ -151,18 +159,19 @@ export function CommandScene() {
           />
         </Environment>
 
-        {/* Studio key + rim lighting */}
-        <ambientLight intensity={0.28} color="#94a3b8" />
+        {/* Studio key + dual-tone cyan/amber architectural rim lighting */}
+        <ambientLight intensity={0.26} color="#94a3b8" />
         <directionalLight
           position={[9, 18, 11]}
-          intensity={1.6}
+          intensity={1.55}
           color="#f1f5f9"
           castShadow
           shadow-mapSize={[1024, 1024]}
           shadow-bias={-0.0004}
         />
-        <directionalLight position={[-12, 8, -10]} intensity={0.75} color="#38bdf8" />
-        <pointLight position={[0, 5.5, 0]} intensity={0.7} color="#bae6fd" distance={16} />
+        <directionalLight position={[-13, 9, -11]} intensity={0.95} color="#38bdf8" />
+        <directionalLight position={[12, 6, 10]} intensity={0.68} color="#f59e0b" />
+        <pointLight position={[0, 5.5, 0]} intensity={0.72} color="#bae6fd" distance={16} />
 
         <ObsidianFloor />
         <OperationsComplex agentPositions={agentPositions} peripheralPositions={peripheralPositions} />
@@ -212,8 +221,8 @@ export function CommandScene() {
         <CameraRig preset={store.cameraPreset} selectedAgentPos={selectedPos} />
 
         <EffectComposer multisampling={0}>
-          <Bloom mipmapBlur luminanceThreshold={0.95} intensity={0.58} radius={0.55} />
-          <Vignette eskil={false} offset={0.2} darkness={0.58} />
+          <Bloom mipmapBlur luminanceThreshold={1.08} luminanceSmoothing={0.22} intensity={0.48} radius={0.52} />
+          <Vignette eskil={false} offset={0.24} darkness={0.52} />
         </EffectComposer>
       </Canvas>
     </div>

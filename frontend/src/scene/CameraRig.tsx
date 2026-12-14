@@ -55,15 +55,19 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
 
   useFrame((_, delta) => {
     if (!transitioning.current || !controlsRef.current) return;
-    const rate = initialFlyIn.current ? 2.1 : 4.5;
-    const alpha = 1 - Math.exp(-delta * rate);
+    const dt = Math.min(delta, 0.05);
+    const rate = initialFlyIn.current ? 2.2 : 5.4;
+    const alpha = 1 - Math.exp(-dt * rate);
     camera.position.lerp(desiredPos.current, alpha);
     controlsRef.current.target.lerp(desiredTarget.current, alpha);
     controlsRef.current.update();
     if (
-      camera.position.distanceTo(desiredPos.current) < 0.06 &&
-      controlsRef.current.target.distanceTo(desiredTarget.current) < 0.06
+      camera.position.distanceTo(desiredPos.current) < 0.04 &&
+      controlsRef.current.target.distanceTo(desiredTarget.current) < 0.04
     ) {
+      camera.position.copy(desiredPos.current);
+      controlsRef.current.target.copy(desiredTarget.current);
+      controlsRef.current.update();
       transitioning.current = false;
       initialFlyIn.current = false;
     }
@@ -74,7 +78,9 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
       ref={controlsRef}
       makeDefault
       enableDamping
-      dampingFactor={0.06}
+      dampingFactor={0.055}
+      rotateSpeed={0.82}
+      zoomSpeed={0.9}
       minDistance={3.5}
       maxDistance={34}
       maxPolarAngle={Math.PI / 2 - 0.05}
