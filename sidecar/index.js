@@ -2689,6 +2689,68 @@ function mergeRosterRows(current, incoming, base) {
   for (const [id, a] of mine) if (!current.has(id) && !base.known.has(id)) out.push(a);   // new here (a known row gone from the roster: removed elsewhere)
   return out;
 }
+const DEFAULT_PRIMARY_CAPABILITIES = Object.freeze(['cabinet', 'mcp', 'outbox', 'delegation', 'dish', 'workbench']);
+const VALID_CAPABILITY_IDS = new Set(['cabinet', 'mcp', 'dish', 'workbench', 'browser', 'outbox', 'delegation', 'notebook', 'memory', 'studio']);
+
+function normalizeCerberusProfile(value, ctx) {
+  const raw = String(value || '').trim().toLowerCase();
+  const mapped = raw === 'standard' ? 'trusted-project'
+    : raw === 'full-access' ? 'this-computer'
+    : raw;
+  return executionProfiles.normalizeId(mapped, ctx);
+}
+
+function normalizeCapabilitiesList(raw, isPrimary) {
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map(c => String(c || '').trim().toLowerCase()).filter(c => VALID_CAPABILITY_IDS.has(c)))];
+  }
+  return isPrimary ? DEFAULT_PRIMARY_CAPABILITIES.slice() : ['cabinet', 'mcp', 'outbox', 'delegation'];
+}
+
+function isPrimaryLeadAgent(agentId, rec) {
+  const id = String(agentId || '').trim().toLowerCase();
+  const name = String((rec && rec.name) || '').trim().toLowerCase();
+  return id === 'agent' || id === 'overseer' || id === 'gemini' || name === 'overseer' || name === 'gemini';
+}
+
+function objectsForAgentCapabilities(agentId, explicitObjects) {
+  const rec = agentRoster.get(agentId);
+  const primary = isPrimaryLeadAgent(agentId, rec);
+  const caps = (rec && Array.isArray(rec.capabilities))
+    ? rec.capabilities
+    : (primary ? DEFAULT_PRIMARY_CAPABILITIES : ['cabinet', 'outbox', 'delegation']);
+  const byKey = new Map();
+  const addObj = (ob) => {
+    if (!ob || !ob.objectType) return;
+    const key = ob.objectType === 'connector'
+      ? ('connector:' + String(ob.connectorId || ''))
+      : ob.objectType === 'plugin'
+      ? ('plugin:' + String(ob.pluginId || ''))
+      : String(ob.objectType);
+    if (!byKey.has(key)) byKey.set(key, ob);
+  };
+  for (const ob of (Array.isArray(explicitObjects) ? explicitObjects : [])) addObj(ob);
+  const capSet = new Set(caps.map(c => String(c || '').trim().toLowerCase()));
+  const hasFsOrOutbox = capSet.has('cabinet') || capSet.has('outbox');
+  if (primary || hasFsOrOutbox) {
+    addObj({ instanceId: 'cap_cabinet', objectType: 'cabinet' });
+    addObj({ instanceId: 'cap_notebook', objectType: 'notebook' });
+    addObj({ instanceId: 'cap_orchestrator', objectType: 'orchestrator' });
+  }
+  if (capSet.has('delegation')) addObj({ instanceId: 'cap_orchestrator', objectType: 'orchestrator' });
+  if (capSet.has('workbench') || (primary && !(rec && Array.isArray(rec.capabilities)))) {
+    addObj({ instanceId: 'cap_workbench', objectType: 'workbench' });
+  }
+  if (capSet.has('dish') || capSet.has('browser')) addObj({ instanceId: 'cap_dish', objectType: 'dish' });
+  if (capSet.has('notebook') || capSet.has('memory')) addObj({ instanceId: 'cap_notebook', objectType: 'notebook' });
+  if (capSet.has('studio')) addObj({ instanceId: 'cap_studio', objectType: 'studio' });
+  if (capSet.has('mcp')) {
+    addObj({ instanceId: 'cap_notebook', objectType: 'notebook' });
+    for (const cid of connectors.ids()) addObj({ instanceId: 'conn_' + cid, objectType: 'connector', connectorId: cid });
+  }
+  return [...byKey.values()];
+}
+
 function replaceAgentRoster(list) {
   agentRoster.clear();
   agentRosterRaw.clear();
@@ -2697,17 +2759,25 @@ function replaceAgentRoster(list) {
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) continue;
     if (a && typeof a === 'object') agentRosterRaw.set(id, a);   // stash the raw record so unknown fields survive re-save
     const approvalMode = ((a && a.approvalMode) === 'full') ? 'full' : 'ask';
+    const role = String((a && a.role) || '').slice(0, 120);
+    const persona = String((a && a.persona) || '').slice(0, 4000);
+    const explicitSystem = String((a && a.system) || '');
+    const derivedSystem = explicitSystem || (persona ? ((role ? `Role: ${role}\n` : '') + persona) : '');
+    const primary = isPrimaryLeadAgent(id, a);
     agentRoster.set(id, {
-      system: String((a && a.system) || ''),
+      system: derivedSystem,
+      persona,
       name: String((a && a.name) || id).slice(0, 40),
       model: (a && a.model) ? String(a.model) : null,
       provider: normalizeProviderId((a && a.provider) || ''),
-      role: String((a && a.role) || '').slice(0, 120),
+      role,
       approvalMode: approvalMode,   // per-agent consent posture: 'full' bypasses the gate (see runOnce)
-      executionProfile: executionProfiles.normalizeId(a && a.executionProfile, {
+      executionProfile: normalizeCerberusProfile(a && a.executionProfile, {
         approvalMode,
         backendId: process.env.STARNET_EXEC_BACKEND || process.env.SKYNET_EXEC_BACKEND || 'local'
       }),
+      capabilities: normalizeCapabilitiesList(a && (Array.isArray(a.capabilities) ? a.capabilities : (Array.isArray(a.objects) ? a.objects : undefined)), primary),
+      ...(typeof (a && a.baySlot) === 'number' ? { baySlot: a.baySlot } : {}),
       // Class Loadouts S1 (additive): the agent's class SKILL PACKAGE + applied reasoning effort. Old rosters
       // without these load unchanged (skills -> [], reasoningEffort -> null). skills are slugs, deduped + capped.
       skills: Array.isArray(a && a.skills) ? [...new Set(a.skills.map(s => String(s || '').trim()).filter(Boolean))].slice(0, 40) : [],
@@ -2753,7 +2823,7 @@ function loadAgentRoster() {
 // P1.1: the fields saveAgentRoster() rebuilds from the live Map — the KNOWN shape. Preserved unknown fields (any
 // key a newer frontend added that this sidecar doesn't model) are spread UNDER these on save, so they survive a
 // re-save by older code rather than being dropped. agentId is always rebuilt (identity), never preserved raw.
-const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'name', 'model', 'provider', 'role', 'approvalMode', 'executionProfile', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
+const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'baySlot', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
 // saveAgentRoster(updatedAt?) — persist the live roster. The optional updatedAt is the CLIENT's freshness stamp
 // (from POST /api/roster body.updatedAt); handleRoster passes it after its anti-clobber gate accepts a push, so the
 // stored envelope records the exact stamp we accepted (a later push older than it is refused). Server-internal
@@ -2763,7 +2833,22 @@ function saveAgentRoster(updatedAt) {
   try {
     fs.mkdirSync(WORKSPACES, { recursive: true });
     const agents = [...agentRoster].map(([agentId, a]) => {
-      const known = { agentId, system: a.system || '', name: a.name || agentId, model: a.model || null, provider: a.provider || null, role: a.role || '', approvalMode: (a.approvalMode === 'full') ? 'full' : 'ask', executionProfile: executionProfiles.normalizeId(a.executionProfile, { approvalMode: a.approvalMode, backendId: executionEnvironment && executionEnvironment.backendId }), skills: Array.isArray(a.skills) ? a.skills : [], reasoningEffort: a.reasoningEffort || null, track: a.track || '' };   // S3: track = the earned track-record line (see replaceAgentRoster)
+      const known = {
+        agentId,
+        system: a.system || '',
+        persona: a.persona || '',
+        name: a.name || agentId,
+        model: a.model || null,
+        provider: a.provider || null,
+        role: a.role || '',
+        approvalMode: (a.approvalMode === 'full') ? 'full' : 'ask',
+        executionProfile: normalizeCerberusProfile(a.executionProfile, { approvalMode: a.approvalMode, backendId: executionEnvironment && executionEnvironment.backendId }),
+        capabilities: normalizeCapabilitiesList(a.capabilities, isPrimaryLeadAgent(agentId, a)),
+        ...(typeof a.baySlot === 'number' ? { baySlot: a.baySlot } : {}),
+        skills: Array.isArray(a.skills) ? a.skills : [],
+        reasoningEffort: a.reasoningEffort || null,
+        track: a.track || ''
+      };   // S3: track = the earned track-record line (see replaceAgentRoster)
       if (a.effortSource === 'class' || a.effortSource === 'pin') known.effortSource = a.effortSource;   // W3.3: only when set (replaceAgentRoster)
       if (a.effortPicked === true && a.reasoningEffort) known.effortPicked = true;   // W3.8: only when set (replaceAgentRoster)   // Class Loadouts S1: per-agent package + execution envelope persist beside approval posture.
       // P1.1: forward-compat field preservation — carry any UNKNOWN keys from the last-seen raw record under the
@@ -15138,6 +15223,7 @@ const ROUTES = [
   { m: 'POST', exact: '/api/channels/telegram/owner/revoke', h: handleTelegramOwnerRevoke },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
+  { m: 'PATCH', rx: /^\/api\/roster\/([A-Za-z0-9_-]{1,40})$/, h: (req, res, m) => handleRosterPatch(req, res, m[1]) },
   { m: 'POST', exact: '/api/agent/model', h: handleAgentModel },   // the terminal's /model: one agent's model + provider (via the page when open)
   { m: 'POST', exact: '/api/agent/approval', h: handleAgentApproval },   // the terminal's /yolo: one agent's approval mode (via the page when open)
   { m: 'POST', exact: '/api/agent/personality', h: handleAgentPersonality },   // the terminal's /personality (via the page when open)
@@ -18996,7 +19082,9 @@ function handleToolsetsList(req, res) {
   // an unbound terminal here exactly as in a run
   const queryEntries = fromQuery ? placedQueryEntries(u.searchParams.get('placed')) : null;
   const queryObjects = fromQuery ? placedObjectsFrom(queryEntries) : null;
-  const placedTypes = placedTypesFrom(fromQuery ? queryObjects : savedObjects);
+  // the same placement a COMMS run receives: the page's floor as /api/run maps body.placed, else the saved floor + roster capability grants
+  const extraObjects = objectsForAgentCapabilities(agentId, fromQuery ? queryObjects : savedObjects);
+  const placedTypes = placedTypesFrom(extraObjects);
   const view = require('./capability/effective-toolsets.js').effectiveToolsets({
     registry: CAP_REGISTRY, agentId, agent: agentRoster.get(agentId),
     placed: placedTypes,
@@ -19004,8 +19092,6 @@ function handleToolsetsList(req, res) {
     fullAccess: FULL_ACCESS, masterBypass: masterBypassOn(),
     backendId: executionEnvironment.backendIdFor(agentId)
   });
-  // the same placement a COMMS run receives: the page's floor as /api/run maps body.placed, else the saved floor
-  const extraObjects = fromQuery ? queryObjects : savedObjects;
   // why a query's plugin terminal is unbound, said apart (the saved floor keeps bound terminals only): named by its type
   // alone, or named plugin:<pluginId> with an id the run's rule refused
   const unbound = !fromQuery ? [] : [].concat(
@@ -22985,24 +23071,134 @@ async function handleSubagentSteer(req, res) {
   catch (e) { json(400, { ok: false, error: (e && e.message) || String(e) }); }
 }
 
+function formatRosterAgentPublic(agentId, a) {
+  const primary = isPrimaryLeadAgent(agentId, a);
+  return {
+    agentId,
+    name: (a && a.name) || agentId,
+    persona: (a && a.persona) || '',
+    system: (a && a.system) || '',
+    role: (a && (a.role || a.specId)) || '',
+    model: (a && a.model) || '',
+    provider: (a && a.provider) || '',
+    approvalMode: (a && a.approvalMode) || 'ask',
+    executionProfile: (a && a.executionProfile) || 'trusted-project',
+    capabilities: normalizeCapabilitiesList(a && (Array.isArray(a.capabilities) ? a.capabilities : (Array.isArray(a.objects) ? a.objects : undefined)), primary),
+    baySlot: typeof (a && a.baySlot) === 'number' ? a.baySlot : undefined,
+  };
+}
+
 function handleRosterGet(_req, res) {
   try {
-    const agents = [...agentRoster.entries()].map(([agentId, a]) => ({
-      agentId,
-      name: (a && a.name) || agentId,
-      persona: (a && a.persona) || '',
-      role: (a && (a.role || a.specId)) || '',
-      model: (a && a.model) || '',
-      provider: (a && a.provider) || '',
-      approvalMode: (a && a.approvalMode) || 'ask',
-      executionProfile: (a && a.executionProfile) || 'standard',
-      capabilities: Array.isArray(a && a.capabilities) ? a.capabilities : (Array.isArray(a && a.objects) ? a.objects : []),
-      baySlot: typeof (a && a.baySlot) === 'number' ? a.baySlot : undefined,
-    }));
+    const agents = [...agentRoster.entries()].map(([agentId, a]) => formatRosterAgentPublic(agentId, a));
     return respondJson(res, 200, { ok: true, agents });
   } catch (e) {
     return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
   }
+}
+
+async function handleRosterPatch(req, res, agentId) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  if (refuseBadAgentId(res, agentId)) return;
+  let body;
+  try { body = JSON.parse(await readBody(req, 256 * 1024, res)) || {}; }
+  catch (_) { if (res.headersSent) return; return json(400, { ok: false, error: 'bad json' }); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return json(400, { ok: false, error: 'patch must be an object' });
+  if (workspaceDegraded) return json(200, { ok: false, error: 'workspace written by newer Cerberus', degraded: true });
+  if (authoritySeal.held) return json(409, { ok: false, error: authoritySeal.held, held: true });
+
+  const existing = agentRoster.get(agentId);
+  const primary = isPrimaryLeadAgent(agentId, existing || body);
+  if (!existing && agentId !== 'agent') {
+    return json(404, { ok: false, error: 'unknown agent: ' + agentId });
+  }
+
+  const prev = existing || {
+    system: '',
+    persona: '',
+    name: agentId === 'agent' ? 'OVERSEER' : agentId,
+    model: null,
+    provider: '',
+    role: agentId === 'agent' ? 'Primary Orchestrator' : '',
+    approvalMode: 'ask',
+    executionProfile: 'trusted-project',
+    capabilities: DEFAULT_PRIMARY_CAPABILITIES.slice(),
+    skills: [],
+    reasoningEffort: null,
+    track: ''
+  };
+
+  const uiTrusted = !CLIENT_TOKEN || apiauth.apiTokenOk(req, API_TOKEN);
+  let nextApproval = prev.approvalMode;
+  if (typeof body.approvalMode === 'string') {
+    const reqMode = body.approvalMode === 'full' ? 'full' : 'ask';
+    nextApproval = (reqMode === 'full' && !uiTrusted) ? prev.approvalMode : reqMode;
+  }
+
+  let nextProfile = prev.executionProfile;
+  if (typeof body.executionProfile === 'string') {
+    const reqProfile = normalizeCerberusProfile(body.executionProfile, {
+      approvalMode: nextApproval,
+      backendId: executionEnvironment && executionEnvironment.backendId
+    });
+    nextProfile = (!uiTrusted && NARROW_EXECUTION_PROFILES.indexOf(reqProfile) < 0 && reqProfile !== prev.executionProfile)
+      ? prev.executionProfile
+      : reqProfile;
+  }
+
+  const nextName = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 40) : prev.name;
+  const nextRole = typeof body.role === 'string' ? body.role.trim().slice(0, 120) : prev.role;
+  const nextPersona = typeof body.persona === 'string' ? body.persona.trim().slice(0, 4000) : (prev.persona || '');
+  const nextModel = body.model !== undefined ? (String(body.model || '').trim() || null) : prev.model;
+  const nextProvider = body.provider !== undefined ? normalizeProviderId(body.provider || '') : prev.provider;
+  const nextCaps = Array.isArray(body.capabilities)
+    ? normalizeCapabilitiesList(body.capabilities, primary)
+    : normalizeCapabilitiesList(prev.capabilities, primary);
+  const nextSystem = typeof body.system === 'string'
+    ? body.system
+    : (nextPersona ? ((nextRole ? `Role: ${nextRole}\n` : '') + nextPersona) : prev.system);
+  const nextBaySlot = typeof body.baySlot === 'number' ? body.baySlot : prev.baySlot;
+
+  const updated = Object.assign({}, prev, {
+    name: nextName,
+    role: nextRole,
+    persona: nextPersona,
+    system: nextSystem,
+    model: nextModel,
+    provider: nextProvider,
+    approvalMode: nextApproval,
+    executionProfile: nextProfile,
+    capabilities: nextCaps,
+    ...(typeof nextBaySlot === 'number' ? { baySlot: nextBaySlot } : {})
+  });
+
+  const previousRaw = agentRosterRaw.get(agentId);
+  agentRoster.set(agentId, updated);
+  agentRosterRaw.set(agentId, Object.assign({}, previousRaw || {}, formatRosterAgentPublic(agentId, updated)));
+
+  if (!saveAgentRoster()) {
+    if (existing) agentRoster.set(agentId, existing); else agentRoster.delete(agentId);
+    if (previousRaw) agentRosterRaw.set(agentId, previousRaw); else agentRosterRaw.delete(agentId);
+    return json(500, { ok: false, error: 'could not persist roster' });
+  }
+
+  let tools = [];
+  let deferred = [];
+  try {
+    const preview = await toolsetsPreview(agentId, objectsForAgentCapabilities(agentId), 'roster');
+    tools = preview.advertised || [];
+    deferred = preview.deferred || [];
+  } catch (e) {
+    failNote('roster.patch.preview', e);
+  }
+
+  return json(200, {
+    ok: true,
+    agent: formatRosterAgentPublic(agentId, updated),
+    tools,
+    deferred,
+    updatedAt: agentRosterUpdatedAt
+  });
 }
 
 async function handleRoster(req, res) {
@@ -23091,7 +23287,7 @@ async function handleRoster(req, res) {
      that asks for both raises. */
   const rowOf = id => incomingRows.find(x => String((x && x.agentId) || '') === id) || {};
   const nameOf = id => '"' + deskProofMod.cutPoints(String(rowOf(id).name || id), 40) + '"';
-  const profileOf = row => executionProfiles.normalizeId(row && row.executionProfile);
+  const profileOf = row => normalizeCerberusProfile(row && row.executionProfile);
   /* THE PAGE'S COPY OF A RESTORED REACH (restoreFullAccessReach). The page saved TRUSTED PROJECT for an agent whose reach
      the station has since restored, and narrowing is never refused, so its first push would put the fence straight back.
      For such an agent the station keeps THIS COMPUTER and says so (profilesRestored), and the page takes it. An agent is
@@ -24560,7 +24756,17 @@ async function handleRun(req, res) {
   const terminalClient = !!(body && typeof body === 'object' && body.client === 'terminal');
   if (terminalClient) body.system = String(body.system || '') + TERMINAL_NOTE;
   else if (body && typeof body === 'object' && body.client === 'editor') body.system = String(body.system || '') + EDITOR_NOTE;
-  let { model, system, messages = [], agentId = 'agent', isTask = false, provider, fallbackModels, fallbackProviders } = body || {};
+  let { model, system, messages = [], agentId = 'agent', isTask, provider, fallbackModels, fallbackProviders } = body || {};
+  const internal = !!(body && body.internal);
+  // Default interactive Cerberus runs to isTask=true unless explicitly set to false or marked internal,
+  // so lead and specialist agents always have their runtime tools (FS, Outbox, Shell, Delegation) attached.
+  isTask = (typeof isTask === 'boolean') ? isTask : !internal;
+  // Hydrate agent persona/system prompt from roster when caller did not send an explicit system string.
+  const rosterForPrompt = agentRoster.get(agentId);
+  if (!system && rosterForPrompt && (rosterForPrompt.system || rosterForPrompt.persona)) {
+    const rolePrefix = rosterForPrompt.role ? ('Role: ' + rosterForPrompt.role + '\n') : '';
+    system = rosterForPrompt.system || (rolePrefix + rosterForPrompt.persona).trim();
+  }
   // a provider this station does not know is refused (run-wire.js, the explicit level), never re-homed on OpenRouter with
   // the station's key: normalizeProvider below falls back to openrouter for any id it does not know
   if (provider != null && String(provider).trim() && !normalizeProviderId(provider)) {
@@ -24571,7 +24777,6 @@ async function handleRun(req, res) {
   // prompt and parses the raw reply. runOnce keeps that system prompt VERBATIM (no manual/capability/skill/memory
   // dressing — which buries a "reply with ONLY a 3-6 word title" instruction and makes models answer chattily),
   // and the away clock is never stamped for it: agent self-talk is not user presence (NS away-detection contract).
-  const internal = !!(body && body.internal);
   if (!internal && agentId === 'agent') overseer.resumeReviews();
   // …and the ONE exception to that bareness (rec perfection W2): a recommendation generator asks the model what
   // this Commander should do next, so it may request the same bounded evidence pack an ordinary task run gets.
@@ -24633,6 +24838,9 @@ async function handleRun(req, res) {
       extraObjects.push({ instanceId: 'wb_placed', objectType: 'workbench' });
     }
   }
+  // Always merge the agent's active roster capability loadout (and default primary lead grants for OVERSEER / GEMINI
+  // plus FS/outbox/delegation grants for specialists with Workspace FS or Outbox Staging) so runtime tools are active.
+  extraObjects = objectsForAgentCapabilities(agentId, extraObjects);
   // Class Loadouts (shared-gear model): the STATION-WIDE gear the agent draws on under the overseer. Used ONLY for
   // SKILL availability (a class's recipes need the station to have the gear, not the agent's desk-room) — the TOOL
   // projection stays gated by extraObjects/`placed` (room-scoped). Absent (older client / headless) -> undefined,
