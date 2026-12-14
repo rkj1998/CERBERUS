@@ -58,15 +58,19 @@ export async function streamAgentRun(
     prompt: string;
     model?: string;
     provider?: string;
+    placed?: string[];
+    isTask?: boolean;
     signal?: AbortSignal;
   },
   onEvent: (ev: NdjsonEvent) => void
 ): Promise<void> {
   const body = {
     agentId: params.agentId || 'agent',
+    isTask: params.isTask !== false,
     messages: [{ role: 'user', content: params.prompt }],
     ...(params.model ? { model: params.model } : {}),
     ...(params.provider ? { provider: params.provider } : {}),
+    ...(Array.isArray(params.placed) && params.placed.length ? { placed: params.placed } : {}),
   };
 
   const res = await apiFetch('/api/run', {
@@ -313,6 +317,28 @@ export async function pushRoster(agents: Array<Record<string, unknown>>): Promis
   });
   const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
   return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
+export async function patchRosterAgent(
+  agentId: string,
+  patch: Record<string, unknown>
+): Promise<{ ok: boolean; agent?: Record<string, unknown>; tools?: string[]; error?: string }> {
+  const res = await apiFetch(`/api/roster/${encodeURIComponent(agentId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    agent?: Record<string, unknown>;
+    tools?: string[];
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    agent: data.agent,
+    tools: Array.isArray(data.tools) ? data.tools : undefined,
+    error: data.error,
+  };
 }
 
 export async function deleteRosterAgent(agentId: string): Promise<{ ok: boolean; error?: string }> {

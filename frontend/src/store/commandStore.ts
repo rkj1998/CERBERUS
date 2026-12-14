@@ -20,6 +20,7 @@ import {
   fetchProviders,
   fetchRoster,
   fetchRunHistory,
+  patchRosterAgent,
   postConsent,
   pushRoster,
   removeConnector,
@@ -161,6 +162,10 @@ export interface CommandState {
 const DEFAULT_OVERSEER: AgentNode = {
   agentId: 'agent',
   label: 'OVERSEER',
+  role: 'Primary Orchestrator',
+  approvalMode: 'ask',
+  executionProfile: 'trusted-project',
+  capabilities: ['cabinet', 'mcp', 'outbox', 'delegation', 'dish', 'workbench'],
   runId: '',
   status: 'idle',
   visualState: 'idle',
@@ -176,6 +181,31 @@ const DEFAULT_OVERSEER: AgentNode = {
   files: [],
   updatedAt: Date.now(),
 };
+
+function placedFromCapabilities(capabilities?: string[], isPrimary?: boolean): string[] {
+  const caps = Array.isArray(capabilities) && capabilities.length
+    ? capabilities
+    : (isPrimary ? ['cabinet', 'mcp', 'outbox', 'delegation', 'dish', 'workbench'] : ['cabinet', 'outbox', 'delegation']);
+  const out = new Set<string>();
+  for (const raw of caps) {
+    const c = String(raw || '').toLowerCase();
+    if (c === 'cabinet' || c === 'outbox') {
+      out.add('cabinet');
+      out.add('notebook');
+    } else if (c === 'workbench') {
+      out.add('workbench');
+    } else if (c === 'dish' || c === 'browser') {
+      out.add('dish');
+    } else if (c === 'notebook' || c === 'memory' || c === 'mcp') {
+      out.add('notebook');
+    }
+  }
+  if (isPrimary) {
+    out.add('cabinet');
+    out.add('notebook');
+  }
+  return [...out];
+}
 
 let state: CommandState = {
   healthOk: false,
@@ -1004,7 +1034,7 @@ export const commandActions = {
     model?: string;
     provider?: string;
     approvalMode?: 'ask' | 'auto' | 'full';
-    executionProfile?: 'standard' | 'safe-cell' | 'full-access';
+    executionProfile?: AgentNode['executionProfile'];
     capabilities: string[];
     baySlot?: number;
   }) {
@@ -1019,7 +1049,7 @@ export const commandActions = {
       model: spec.model || '',
       provider: spec.provider || '',
       approvalMode: spec.approvalMode || 'ask',
-      executionProfile: spec.executionProfile || 'standard',
+      executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
       baySlot: spec.baySlot,
       updatedAt: Date.now(),
@@ -1034,12 +1064,59 @@ export const commandActions = {
       model: a.model || '',
       provider: a.provider || '',
       approvalMode: a.approvalMode || 'ask',
-      executionProfile: a.executionProfile || 'standard',
+      executionProfile: a.executionProfile || 'trusted-project',
       capabilities: a.capabilities || [],
       baySlot: a.baySlot,
     }));
     const res = await pushRoster(rosterPayload);
+    if (res.ok) await pollRoster();
     return { ok: res.ok, agentId, error: res.error };
+  },
+  async updateAgent(
+    agentId: string,
+    spec: {
+      name: string;
+      role: string;
+      persona: string;
+      model?: string;
+      provider?: string;
+      approvalMode?: 'ask' | 'auto' | 'full';
+      executionProfile?: AgentNode['executionProfile'];
+      capabilities: string[];
+    }
+  ) {
+    const res = await patchRosterAgent(agentId, {
+      name: spec.name,
+      role: spec.role,
+      persona: spec.persona,
+      model: spec.model || '',
+      ...(spec.provider !== undefined ? { provider: spec.provider } : {}),
+      approvalMode: spec.approvalMode || 'ask',
+      executionProfile: spec.executionProfile || 'trusted-project',
+      capabilities: spec.capabilities,
+    });
+    if (res.ok) {
+      const prev = state.agents[agentId] || { ...DEFAULT_OVERSEER, agentId };
+      const srv = res.agent || {};
+      const updatedAgent: AgentNode = {
+        ...prev,
+        agentId,
+        label: String(srv.name || spec.name || prev.label).toUpperCase(),
+        role: String(srv.role ?? spec.role ?? prev.role ?? ''),
+        persona: String(srv.persona ?? spec.persona ?? prev.persona ?? ''),
+        model: String(srv.model ?? spec.model ?? ''),
+        provider: String(srv.provider ?? spec.provider ?? prev.provider ?? ''),
+        approvalMode: (srv.approvalMode as AgentNode['approvalMode']) || spec.approvalMode || 'ask',
+        executionProfile: (srv.executionProfile as AgentNode['executionProfile']) || spec.executionProfile || 'trusted-project',
+        capabilities: Array.isArray(srv.capabilities) ? srv.capabilities.map(String) : spec.capabilities,
+        updatedAt: Date.now(),
+      };
+      setState({
+        agents: { ...state.agents, [agentId]: updatedAgent },
+        selectedAgentId: agentId,
+      });
+    }
+    return { ok: res.ok, agentId, tools: res.tools || [], error: res.error };
   },
   async removeAgent(agentId: string) {
     if (agentId === 'agent') return { ok: false, error: 'Cannot remove primary OVERSEER' };
@@ -1202,12 +1279,17 @@ export const commandActions = {
         configuredProv?.model ||
         (resolvedProvider === 'openrouter' ? 'google/gemini-4-hydrogen' : undefined);
 
+      const isPrimary = agentId === 'agent' || /^(overseer|gemini)$/i.test(agentId) || /^(overseer|gemini)$/i.test(selected?.label || '');
+      const placed = placedFromCapabilities(selected?.capabilities, isPrimary);
+
       await streamAgentRun(
         {
           agentId,
           prompt: trimmed,
           model: resolvedModel,
           provider: resolvedProvider,
+          placed,
+          isTask: true,
           signal: runAbortController.signal,
         },
         (ev) => ingestEvent(ev.name, ev.payload)

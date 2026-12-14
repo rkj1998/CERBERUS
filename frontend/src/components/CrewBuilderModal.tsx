@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bot, Plus, Shield, Trash2, Users, X } from 'lucide-react';
+import { Bot, Check, Pencil, Plus, Shield, Trash2, Users, X } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
+import type { AgentNode } from '../types/cerberus';
 
 const ROLE_PRESETS = [
   { role: 'AP Reconciliation Specialist', persona: 'Strict three-way AP auditor. Flags every unit price or quantity variance and never posts unapproved entries.' },
@@ -17,17 +18,37 @@ const CAPABILITY_LOADOUTS = [
   { id: 'workbench', label: 'Shell & Code Exec' },
   { id: 'browser', label: 'Headless Browser' },
   { id: 'outbox', label: 'Outbox Staging' },
+  { id: 'delegation', label: 'Task Delegation' },
 ];
+
+type ProfileValue = 'safe-cell' | 'trusted-project' | 'this-computer' | 'station-gear';
+
+function normalizeUiProfile(raw?: string): ProfileValue {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'safe-cell') return 'safe-cell';
+  if (v === 'this-computer' || v === 'full-access') return 'this-computer';
+  if (v === 'station-gear') return 'station-gear';
+  return 'trusted-project';
+}
+
+function defaultCapsForAgent(a?: AgentNode): string[] {
+  if (a && Array.isArray(a.capabilities) && a.capabilities.length > 0) return a.capabilities;
+  if (a && (a.agentId === 'agent' || /^(overseer|gemini)$/i.test(a.agentId) || /^(overseer|gemini)$/i.test(a.label))) {
+    return ['cabinet', 'mcp', 'outbox', 'delegation', 'dish', 'workbench'];
+  }
+  return ['cabinet', 'mcp', 'outbox', 'delegation'];
+}
 
 export function CrewBuilderModal() {
   const store = useCommandStore();
+  const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [role, setRole] = useState(ROLE_PRESETS[0].role);
   const [persona, setPersona] = useState(ROLE_PRESETS[0].persona);
   const [model, setModel] = useState('');
   const [approvalMode, setApprovalMode] = useState<'ask' | 'auto' | 'full'>('ask');
-  const [executionProfile, setExecutionProfile] = useState<'standard' | 'safe-cell' | 'full-access'>('safe-cell');
-  const [capabilities, setCapabilities] = useState<string[]>(['cabinet', 'mcp', 'outbox']);
+  const [executionProfile, setExecutionProfile] = useState<ProfileValue>('trusted-project');
+  const [capabilities, setCapabilities] = useState<string[]>(['cabinet', 'mcp', 'outbox', 'delegation']);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -37,29 +58,85 @@ export function CrewBuilderModal() {
     setCapabilities((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
   };
 
-  const handleSummon = async (e: React.FormEvent) => {
+  const resetToCreateMode = () => {
+    setEditingAgentId(null);
+    setName('');
+    setRole(ROLE_PRESETS[0].role);
+    setPersona(ROLE_PRESETS[0].persona);
+    setModel('');
+    setApprovalMode('ask');
+    setExecutionProfile('trusted-project');
+    setCapabilities(['cabinet', 'mcp', 'outbox', 'delegation']);
+    setFeedback(null);
+  };
+
+  const selectAgentForEdit = (agent: AgentNode) => {
+    setEditingAgentId(agent.agentId);
+    setName(agent.label || agent.agentId);
+    setRole(agent.role || (agent.agentId === 'agent' ? 'Primary Orchestrator' : ''));
+    setPersona(agent.persona || '');
+    setModel(agent.model || '');
+    setApprovalMode(agent.approvalMode || 'ask');
+    setExecutionProfile(normalizeUiProfile(agent.executionProfile));
+    setCapabilities(defaultCapsForAgent(agent));
+    setFeedback(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
     setBusy(true);
     setFeedback(null);
     try {
-      const r = await commandActions.summonAgent({
-        name: name.trim(),
-        role: role.trim(),
-        persona: persona.trim(),
-        model: model.trim() || undefined,
-        approvalMode,
-        executionProfile,
-        capabilities,
-      });
-      if (r.ok) {
-        setName('');
-        setFeedback({ ok: true, text: `Summoned specialist "${r.agentId}" and deployed a new 3D Operations Bay.` });
+      if (editingAgentId) {
+        const r = await commandActions.updateAgent(editingAgentId, {
+          name: name.trim(),
+          role: role.trim(),
+          persona: persona.trim(),
+          model: model.trim(),
+          approvalMode,
+          executionProfile,
+          capabilities,
+        });
+        if (r.ok) {
+          const toolCount = r.tools?.length || 0;
+          setFeedback({
+            ok: true,
+            text:
+              toolCount > 0
+                ? `Saved changes to "${name.trim().toUpperCase()}" · ${toolCount} active runtime tools attached.`
+                : `Saved changes to "${name.trim().toUpperCase()}" and updated runtime permissions.`,
+          });
+        } else {
+          setFeedback({ ok: false, text: r.error || 'Could not update agent configuration' });
+        }
       } else {
-        setFeedback({ ok: false, text: r.error || 'Could not sync roster with sidecar' });
+        const r = await commandActions.summonAgent({
+          name: name.trim(),
+          role: role.trim(),
+          persona: persona.trim(),
+          model: model.trim() || undefined,
+          approvalMode,
+          executionProfile,
+          capabilities,
+        });
+        if (r.ok) {
+          setName('');
+          setFeedback({ ok: true, text: `Summoned specialist "${r.agentId}" and deployed a new 3D Operations Bay.` });
+        } else {
+          setFeedback({ ok: false, text: r.error || 'Could not sync roster with sidecar' });
+        }
       }
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleRemove = async (e: React.MouseEvent, agentId: string) => {
+    e.stopPropagation();
+    await commandActions.removeAgent(agentId);
+    if (editingAgentId === agentId) {
+      resetToCreateMode();
     }
   };
 
@@ -91,7 +168,9 @@ export function CrewBuilderModal() {
                     CREW & SPECIALIST AGENT BUILDER
                   </h2>
                   <p className="font-mono text-[10px] text-slate-400">
-                    Deploy isolated specialist agents onto the 3D operations floor (POST /api/roster)
+                    {editingAgentId
+                      ? `Editing stationed unit "${editingAgentId}" (PATCH /api/roster/${editingAgentId})`
+                      : 'Deploy or click any stationed crew card to edit model, guardrails & active tools'}
                   </p>
                 </div>
               </div>
@@ -105,19 +184,37 @@ export function CrewBuilderModal() {
             </div>
 
             <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-5 md:grid-cols-5">
-              {/* Summon form */}
-              <form onSubmit={(e) => void handleSummon(e)} className="space-y-3 md:col-span-3">
-                <div className="flex flex-wrap gap-1">
-                  {ROLE_PRESETS.map((p) => (
-                    <button
-                      key={p.role}
-                      type="button"
-                      onClick={() => { setRole(p.role); setPersona(p.persona); }}
-                      className="rounded-md border border-slate-800 bg-slate-900/80 px-2 py-0.5 font-mono text-[9px] text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200"
-                    >
-                      {p.role.split(' ')[0]} Preset
-                    </button>
-                  ))}
+              {/* Summon / Edit form */}
+              <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3 md:col-span-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {editingAgentId ? (
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-cyan-400/50 bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] text-cyan-200">
+                        <Pencil className="h-2.5 w-2.5" />
+                        Editing: {name || editingAgentId}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={resetToCreateMode}
+                        className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200"
+                      >
+                        + New Agent
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1">
+                      {ROLE_PRESETS.map((p) => (
+                        <button
+                          key={p.role}
+                          type="button"
+                          onClick={() => { setRole(p.role); setPersona(p.persona); }}
+                          className="rounded-md border border-slate-800 bg-slate-900/80 px-2 py-0.5 font-mono text-[9px] text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200"
+                        >
+                          {p.role.split(' ')[0]} Preset
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -138,7 +235,7 @@ export function CrewBuilderModal() {
                       type="text"
                       value={model}
                       onChange={(e) => setModel(e.target.value)}
-                      placeholder="e.g. claude-3.7-sonnet"
+                      placeholder="e.g. google/gemini-4-hydrogen"
                       className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400/70"
                     />
                   </label>
@@ -181,18 +278,19 @@ export function CrewBuilderModal() {
                     <span>Workspace Isolation</span>
                     <select
                       value={executionProfile}
-                      onChange={(e) => setExecutionProfile(e.target.value as 'standard' | 'safe-cell' | 'full-access')}
+                      onChange={(e) => setExecutionProfile(e.target.value as ProfileValue)}
                       className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
                     >
                       <option value="safe-cell">Safe Cell (Sandboxed)</option>
-                      <option value="standard">Standard Workspace Jail</option>
-                      <option value="full-access">Host Project Access</option>
+                      <option value="trusted-project">Standard Workspace Jail</option>
+                      <option value="this-computer">Host Project Access</option>
+                      <option value="station-gear">Capability Loadout Only</option>
                     </select>
                   </label>
                 </div>
 
                 <div className="space-y-1 font-mono text-[10px] text-slate-300">
-                  <span>Capability Loadout</span>
+                  <span>Capability Loadout (Runtime Tools)</span>
                   <div className="flex flex-wrap gap-1.5">
                     {CAPABILITY_LOADOUTS.map((c) => {
                       const active = capabilities.includes(c.id);
@@ -214,14 +312,31 @@ export function CrewBuilderModal() {
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={busy || !name.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/45 bg-cyan-500/20 px-4 py-2 font-mono text-xs font-medium text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-45"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {busy ? 'Deploying Bay…' : 'Summon Specialist Agent'}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={busy || !name.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/45 bg-cyan-500/20 px-4 py-2 font-mono text-xs font-medium text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-45"
+                  >
+                    {editingAgentId ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                    {busy
+                      ? editingAgentId
+                        ? 'Saving Changes…'
+                        : 'Deploying Bay…'
+                      : editingAgentId
+                        ? 'Save Agent Changes'
+                        : 'Summon Specialist Agent'}
+                  </button>
+                  {editingAgentId && (
+                    <button
+                      type="button"
+                      onClick={resetToCreateMode}
+                      className="rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-2 font-mono text-xs text-slate-300 transition hover:bg-slate-800"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
 
                 {feedback && (
                   <div
@@ -238,42 +353,74 @@ export function CrewBuilderModal() {
 
               {/* Current Roster */}
               <div className="space-y-2 border-t border-slate-800 pt-3 md:col-span-2 md:border-l md:border-t-0 md:pl-4 md:pt-0">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-                  Stationed Crew ({agents.length})
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  <span>Stationed Crew ({agents.length})</span>
+                  <span className="text-[9px] text-slate-500">Click to edit</span>
                 </div>
                 <div className="space-y-2">
-                  {agents.map((a) => (
-                    <div
-                      key={a.agentId}
-                      className="rounded-xl border border-slate-800 bg-slate-950/60 p-2.5 font-mono text-[11px]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-slate-100">
-                          <Bot className="h-3.5 w-3.5 text-cyan-400" />
-                          {a.label}
-                        </span>
-                        {a.agentId !== 'agent' && (
-                          <button
-                            type="button"
-                            onClick={() => void commandActions.removeAgent(a.agentId)}
-                            title="Decommission specialist"
-                            className="rounded p-1 text-slate-500 hover:bg-rose-950/40 hover:text-rose-300"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
+                  {agents.map((a) => {
+                    const isSelected = editingAgentId === a.agentId;
+                    const capCount = defaultCapsForAgent(a).length;
+                    return (
+                      <div
+                        key={a.agentId}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => selectAgentForEdit(a)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            selectAgentForEdit(a);
+                          }
+                        }}
+                        className={`cursor-pointer rounded-xl border p-2.5 font-mono text-[11px] transition ${
+                          isSelected
+                            ? 'border-cyan-400/70 bg-cyan-950/35 ring-1 ring-cyan-400/30'
+                            : 'border-slate-800 bg-slate-950/60 hover:border-slate-600 hover:bg-slate-900/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-100">
+                            <Bot className="h-3.5 w-3.5 text-cyan-400" />
+                            {a.label}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {isSelected && (
+                              <span className="rounded bg-cyan-500/25 px-1.5 py-0.5 text-[8px] font-semibold text-cyan-200">
+                                EDITING
+                              </span>
+                            )}
+                            {a.agentId !== 'agent' && (
+                              <button
+                                type="button"
+                                onClick={(e) => void handleRemove(e, a.agentId)}
+                                title="Decommission specialist"
+                                className="rounded p-1 text-slate-500 hover:bg-rose-950/40 hover:text-rose-300"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="mt-1 truncate text-[10px] text-slate-400">
+                          {a.role || 'Primary Orchestrator'}
+                        </div>
+                        {a.model && (
+                          <div className="mt-0.5 truncate text-[9px] text-cyan-300/80">
+                            {a.model}
+                          </div>
                         )}
+                        <div className="mt-1 flex items-center gap-1.5 text-[9px] text-slate-500">
+                          <Shield className="h-3 w-3 text-amber-400" />
+                          <span>{a.approvalMode || 'ask'}</span>
+                          <span>·</span>
+                          <span>{a.executionProfile || 'trusted-project'}</span>
+                          <span>·</span>
+                          <span className="text-slate-400">{capCount} caps</span>
+                        </div>
                       </div>
-                      <div className="mt-1 truncate text-[10px] text-slate-400">
-                        {a.role || 'Primary Orchestrator'}
-                      </div>
-                      <div className="mt-1 flex items-center gap-1.5 text-[9px] text-slate-500">
-                        <Shield className="h-3 w-3 text-amber-400" />
-                        <span>{a.approvalMode || 'ask'}</span>
-                        <span>·</span>
-                        <span>{a.executionProfile || 'standard'}</span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>

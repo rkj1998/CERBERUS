@@ -125,7 +125,7 @@ export interface AgentNode {
   role?: string;
   provider?: string;
   approvalMode?: 'ask' | 'auto' | 'full';
-  executionProfile?: 'standard' | 'safe-cell' | 'full-access';
+  executionProfile?: 'standard' | 'safe-cell' | 'full-access' | 'trusted-project' | 'this-computer' | 'station-gear';
   capabilities?: string[];
   baySlot?: number;
   runId: string;

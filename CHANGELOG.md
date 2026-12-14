@@ -4,6 +4,14 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Live Testing Fixes — Click-to-Edit Crew & Active Runtime Tool Grants (2026-12-14)
+- **Click-to-Edit Stationed Crew (`CrewBuilderModal.tsx`, `lib/api.ts`, `store/commandStore.ts`, `sidecar/index.js`):**
+  - Made every agent card in `STATIONED CREW` clickable so selecting any agent (`OVERSEER`, `GEMINI`, `AUDITOR`, etc.) populates the left form (`Agent Callsign`, `Model Override`, `Role / Specialty`, `Persona & Guardrails`, `Approval Mode`, `Workspace Isolation`, and `Capability Loadout` including `Task Delegation`) and switches the submit button to **Save Agent Changes**.
+  - Added `PATCH /api/roster/:agentId` in `sidecar/index.js` (and `patchRosterAgent` / `commandActions.updateAgent` in the frontend) to update an existing agent's config, persist its `capabilities`, `persona`, `model`, `approvalMode`, and `executionProfile`, and return live attached runtime tools.
+- **Active Runtime Tool Grants for Primary & Specialist Agents (`sidecar/index.js`, `lib/api.ts`, `store/commandStore.ts`):**
+  - Preserved `capabilities`, `persona`, and `baySlot` in `replaceAgentRoster()` / `saveAgentRoster()` and mapped friendly isolation profiles (`standard` → `trusted-project`, `full-access` → `this-computer`).
+  - Added `objectsForAgentCapabilities()` merged into both `POST /api/run` and `GET /api/toolsets`, defaulted non-internal `/api/run` turns to `isTask: true` (and sent `isTask: true` + `placed` from `streamAgentRun`), and hydrated agent `persona`/`role` into the run's system prompt so primary leads (`OVERSEER` / `GEMINI`) and specialists with `Workspace FS` or `Outbox Staging` always have active file-reading (`fs.read`, `fs.list`), file-writing (`fs.write`), shell (`shell.exec`), and inter-agent delegation (`team.dispatch`) tools attached.
+
 ### OpenRouter Default Model & `/api/providers/save` Fix (2026-12-14)
 - **OpenRouter Default Model Selector (`ProviderModal.tsx`, `lib/api.ts`, `store/commandStore.ts`):**
   - Added a Default OpenRouter Model dropdown + custom model input defaulting to `google/gemini-4-hydrogen` (with presets for Claude Sonnet 4, GPT-4.1, and DeepSeek R1), allowing operators to save key + default model together or update the model without re-entering a saved key.
