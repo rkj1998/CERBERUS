@@ -66,6 +66,7 @@ export interface ProviderInfo {
   id: string;
   label: string;
   configured: boolean;
+  model?: string;
   unattendedReady?: boolean;
   credentialStatus?: string;
   credentialSource?: string;

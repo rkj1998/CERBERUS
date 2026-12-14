@@ -151,14 +151,20 @@ export async function validateProviderKey(
 export async function saveProviderEngineKey(
   provider: string,
   key: string,
-  baseUrl?: string
-): Promise<{ ok: boolean; error?: string }> {
-  const res = await apiFetch('/api/providers/engine-key', {
+  baseUrl?: string,
+  model?: string
+): Promise<{ ok: boolean; model?: string; error?: string }> {
+  const res = await apiFetch('/api/providers/save', {
     method: 'POST',
-    body: JSON.stringify({ provider, key, ...(baseUrl ? { baseUrl } : {}) }),
+    body: JSON.stringify({
+      provider,
+      ...(key ? { key } : {}),
+      ...(baseUrl ? { baseUrl } : {}),
+      ...(model ? { model } : {}),
+    }),
   });
-  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; model?: string; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), model: data.model, error: data.error };
 }
 
 export async function probeProvider(

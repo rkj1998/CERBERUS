@@ -4,6 +4,13 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### OpenRouter Default Model & `/api/providers/save` Fix (2026-12-14)
+- **OpenRouter Default Model Selector (`ProviderModal.tsx`, `lib/api.ts`, `store/commandStore.ts`):**
+  - Added a Default OpenRouter Model dropdown + custom model input defaulting to `google/gemini-4-hydrogen` (with presets for Claude Sonnet 4, GPT-4.1, and DeepSeek R1), allowing operators to save key + default model together or update the model without re-entering a saved key.
+  - Updated `commandStore.sendPrompt()` to fall back to the active configured provider's saved model when dispatching `POST /api/run`.
+- **Sidecar Provider Model Persistence (`sidecar/index.js`):**
+  - Added `POST /api/providers/save` (persisting credentials and per-provider default model in `provider-models.json`, defaulting OpenRouter to `google/gemini-4-hydrogen`), exposed `model` on `GET /api/providers`, and updated `handleRun` to resolve the saved provider/roster default model before rejecting with `no model selected`.
+
 ### Phase 6 — Full Feature Parity & High-Detail 3D Isometric Operations Complex (2026-12-06)
 - **Full Backend-to-UI Feature Parity (`frontend/src/components/`, `sidecar/index.js`):**
   - Added `GET /api/roster`, `GET /api/outbox`, and `GET /api/outbox/file` in `sidecar/index.js`.

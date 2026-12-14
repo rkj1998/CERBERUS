@@ -15286,6 +15286,7 @@ const ROUTES = [
   { m: 'POST', exact: '/api/providers/probe', h: handleProviderProbe },
   { m: 'POST', exact: '/api/providers/validate', h: handleProviderValidate },
   { m: 'POST', exact: '/api/providers/engine-key', h: handleEngineKeySet },   // #89: the page's key, kept for unattended runs
+  { m: 'POST', exact: '/api/providers/save', h: handleProviderSave },         // save provider key + default model config
   { m: 'POST', exact: '/api/providers/connect', h: handleProviderConnect },   // the terminal's /connect: a key saved through the page
   { m: 'POST', exact: '/api/providers/connect/take', h: handleProviderConnectTake },   // ...which collects it here, once
   // /api/models/openrouter is served by this same prefix (id='openrouter'). handleProviderModels answers 200
@@ -18811,6 +18812,55 @@ async function handleSetKey(req, res) {
    read back from disk, and the answer is PRESENCE ONLY — never a key, pool or URL. A failed save says what it means:
    a save leaves routines without the change (chat in the page still works — it sends its key with every run); a failed
    REMOVE leaves the station's copy in use — the page has already forgotten its own. */
+const PROVIDER_MODELS_FILE = path.join(WORKSPACES, 'provider-models.json');
+function readProviderModelsMap() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(PROVIDER_MODELS_FILE, 'utf8'));
+    return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  } catch (_) { return {}; }
+}
+function getProviderDefaultModel(providerId) {
+  const id = normalizeProviderIdFromRegistry(providerId, '');
+  if (!id) return '';
+  const map = readProviderModelsMap();
+  return String(map[id] || '').trim();
+}
+function setProviderDefaultModel(providerId, model) {
+  const id = normalizeProviderIdFromRegistry(providerId, '');
+  const m = String(model == null ? '' : model).trim().slice(0, 200);
+  if (!id || !m) return '';
+  const map = readProviderModelsMap();
+  map[id] = m;
+  fs.mkdirSync(path.dirname(PROVIDER_MODELS_FILE), { recursive: true });
+  fs.writeFileSync(PROVIDER_MODELS_FILE, JSON.stringify(map, null, 2) + '\n', 'utf8');
+  const hero = agentRoster.get('agent');
+  if (hero && (!hero.model || hero.provider === id)) {
+    agentRoster.set('agent', Object.assign({}, hero, { model: m, provider: id }));
+    try { saveAgentRoster(); } catch (_) {}
+  }
+  return m;
+}
+
+async function handleProviderSave(req, res) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body; try { body = JSON.parse(await readBody(req, 1 << 16)) || {}; } catch (_) { return json(400, { ok: false, error: 'bad json' }); }
+  const id = normalizeProviderIdFromRegistry(body.provider, '');
+  if (!id || !getProviderProfile(id)) return json(400, { ok: false, error: 'unknown provider' });
+  const hasKeyInput = typeof body.key === 'string' && body.key.trim().length > 0;
+  const hasBaseInput = typeof body.baseUrl === 'string' && body.baseUrl.trim().length > 0;
+  if (hasKeyInput || hasBaseInput) {
+    if (DESKTOP_SHELL) return json(409, { ok: false, error: 'this station is the Cerberus desktop app — connect provider keys through the OS keychain' });
+    if (id === 'starnet' || providerUsesCodex(id) || providerUsesDeviceOAuth(id)) return json(400, { ok: false, error: 'this provider does not take a key from the page' });
+    const r = credStore.putPage(id, { key: body.key, keyPool: body.keyPool, baseUrl: body.baseUrl }, { boot: body.boot === true, ifRev: typeof body.ifRev === 'string' ? body.ifRev : '' });
+    if (r.invalid) return json(400, { ok: false, provider: id, error: r.error });
+    if (!r.ok) return json(500, { ok: false, provider: id, persisted: false, error: 'could not persist provider credentials to disk' });
+  }
+  const requestedModel = String(body.model || '').trim();
+  const effectiveModel = requestedModel || (id === 'openrouter' ? (getProviderDefaultModel(id) || 'google/gemini-4-hydrogen') : getProviderDefaultModel(id));
+  if (effectiveModel) setProviderDefaultModel(id, effectiveModel);
+  return json(200, Object.assign({ ok: true, provider: id, model: effectiveModel || '', applied: true, persisted: true }, engineKeyPresence(id)));
+}
+
 async function handleEngineKeySet(req, res) {
   const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
   if (DESKTOP_SHELL) return json(409, { ok: false, error: 'this station is the StarNet desktop app — it keeps provider keys in your OS keychain, so connect the key in the app itself' });
@@ -18826,10 +18876,12 @@ async function handleEngineKeySet(req, res) {
       : r.held ? 'the station could not delete its copy of this ' + label + ' connection (its log has the reason) — routines and other unattended runs will KEEP using it until a retry succeeds'
         : 'the station could not record removing this ' + label + ' connection (its log has the reason) — it holds no copy, so routines are not using one' });
   }
+  const savedModel = String(body.model || '').trim() || (id === 'openrouter' && body.key ? (getProviderDefaultModel(id) || 'google/gemini-4-hydrogen') : '');
+  if (savedModel) setProviderDefaultModel(id, savedModel);
   // stale: a boot hand-over the station did not take, because another page changed this provider since — its rev is
   // not handed out, so this page's older config can never be pushed over the newer one
-  if (r.stale) return json(200, Object.assign({ ok: true, provider: id, applied: false, stale: true, changed: false }, engineKeyPresence(id)));
-  return json(200, Object.assign({ ok: true, provider: id, applied: true, persisted: true, changed: !!r.changed, rev: engineKeys.revOf(id) }, engineKeyPresence(id)));
+  if (r.stale) return json(200, Object.assign({ ok: true, provider: id, model: getProviderDefaultModel(id), applied: false, stale: true, changed: false }, engineKeyPresence(id)));
+  return json(200, Object.assign({ ok: true, provider: id, model: getProviderDefaultModel(id), applied: true, persisted: true, changed: !!r.changed, rev: engineKeys.revOf(id) }, engineKeyPresence(id)));
 }
 function providerLabelOf(id) { const p = getProviderProfile(id); return (p && p.label) || id; }
 
@@ -24508,7 +24560,7 @@ async function handleRun(req, res) {
   const terminalClient = !!(body && typeof body === 'object' && body.client === 'terminal');
   if (terminalClient) body.system = String(body.system || '') + TERMINAL_NOTE;
   else if (body && typeof body === 'object' && body.client === 'editor') body.system = String(body.system || '') + EDITOR_NOTE;
-  const { model, system, messages = [], agentId = 'agent', isTask = false, provider, fallbackModels, fallbackProviders } = body || {};
+  let { model, system, messages = [], agentId = 'agent', isTask = false, provider, fallbackModels, fallbackProviders } = body || {};
   // a provider this station does not know is refused (run-wire.js, the explicit level), never re-homed on OpenRouter with
   // the station's key: normalizeProvider below falls back to openrouter for any id it does not know
   if (provider != null && String(provider).trim() && !normalizeProviderId(provider)) {
@@ -24594,6 +24646,10 @@ async function handleRun(req, res) {
   // The refusal NAMES what is missing and for which provider. A bare "missing key/model" reached a SuperGrok user
   // signed out of GROK OAUTH as "add a provider key (or sign in with ChatGPT)": wrong provider, wrong door
   // (2026-09-27). The "missing key/model" prefix stays; older pages and tests classify on it.
+  if (!model) {
+    const rosterRec = agentRoster.get(agentId);
+    model = String((rosterRec && rosterRec.model) || getProviderDefaultModel(runProvider) || '').trim();
+  }
   if (!model) { res.writeHead(400); return res.end('no model selected — pick a model for ' + oauthLabel(runProvider) + ' first'); }
   // An endpoint the body named that the resolution did not use (it never rides a station-held key or a sign-in). A provider
   // that has no endpoint without it (CUSTOM) is refused with the reason — the body DID name one, so "configure the base URL"
@@ -32051,6 +32107,7 @@ function handleProviders(req, res) {
   const providers = listProviderProfiles().map(p => {
     const now = engineKeyPresence(p.id);
     return Object.assign({}, p, providerReadiness(p.id), { credentialSource: now.credentialSource, envName: now.envName,
+      model: getProviderDefaultModel(p.id) || (p.id === 'openrouter' ? 'google/gemini-4-hydrogen' : ''),
       currentBaseUrl: credStore.maskedUrl(providerRuntimeBaseUrl(p.id, '')) });   // its credential parts masked where they stand (S5)
   });
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

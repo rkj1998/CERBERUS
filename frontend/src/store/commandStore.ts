@@ -671,6 +671,7 @@ async function pollProviders(allowAutoPrompt = false): Promise<void> {
       id: String(p.id || ''),
       label: String(p.label || p.id || ''),
       configured: Boolean(p.configured),
+      model: p.model ? String(p.model) : undefined,
       unattendedReady: Boolean(p.unattendedReady),
       credentialStatus: p.credentialStatus ? String(p.credentialStatus) : undefined,
       credentialSource: p.credentialSource ? String(p.credentialSource) : undefined,
@@ -1188,12 +1189,25 @@ export const commandActions = {
     runAbortController = new AbortController();
 
     try {
+      const selected = state.agents[agentId];
+      const configuredProv = state.providers.find((p) => p.configured);
+      const resolvedProvider =
+        selected?.provider ||
+        window.__CERBERUS_DEV__?.prov ||
+        configuredProv?.id ||
+        undefined;
+      const resolvedModel =
+        selected?.model ||
+        window.__CERBERUS_DEV__?.model ||
+        configuredProv?.model ||
+        (resolvedProvider === 'openrouter' ? 'google/gemini-4-hydrogen' : undefined);
+
       await streamAgentRun(
         {
           agentId,
           prompt: trimmed,
-          model: window.__CERBERUS_DEV__?.model || undefined,
-          provider: window.__CERBERUS_DEV__?.prov || undefined,
+          model: resolvedModel,
+          provider: resolvedProvider,
           signal: runAbortController.signal,
         },
         (ev) => ingestEvent(ev.name, ev.payload)

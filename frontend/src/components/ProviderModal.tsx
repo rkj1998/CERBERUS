@@ -46,10 +46,19 @@ const TABS: Array<{ id: ProviderTab; label: string; placeholder: string; hint: s
   },
 ];
 
+const OPENROUTER_DEFAULT_MODEL = 'google/gemini-4-hydrogen';
+const OPENROUTER_MODEL_PRESETS = [
+  'google/gemini-4-hydrogen',
+  'anthropic/claude-sonnet-4',
+  'openai/gpt-4.1',
+  'deepseek/deepseek-r1',
+];
+
 export function ProviderModal() {
   const store = useCommandStore();
   const [tab, setTab] = useState<ProviderTab>('openrouter');
   const [apiKey, setApiKey] = useState('');
+  const [openRouterModel, setOpenRouterModel] = useState(OPENROUTER_DEFAULT_MODEL);
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -58,6 +67,11 @@ export function ProviderModal() {
   useEffect(() => {
     setOllamaModels(store.ollamaModels);
   }, [store.ollamaModels]);
+
+  useEffect(() => {
+    const orProv = store.providers.find((p) => p.id === 'openrouter');
+    if (orProv?.model) setOpenRouterModel(orProv.model);
+  }, [store.providers]);
 
   useEffect(() => {
     setApiKey('');
@@ -70,24 +84,30 @@ export function ProviderModal() {
   const handleSaveKey = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = apiKey.trim();
-    if (!cleaned) return;
+    const chosenModel =
+      tab === 'openrouter' ? (openRouterModel.trim() || OPENROUTER_DEFAULT_MODEL) : undefined;
+    if (!cleaned && !(tab === 'openrouter' && currentInfo?.configured && chosenModel)) return;
     setBusy(true);
     setFeedback(null);
     try {
-      const check = await validateProviderKey(tab, cleaned);
-      if (!check.ok) {
-        setFeedback({ ok: false, text: check.error || 'Provider rejected key.' });
-        return;
+      if (cleaned) {
+        const check = await validateProviderKey(tab, cleaned);
+        if (!check.ok) {
+          setFeedback({ ok: false, text: check.error || 'Provider rejected key.' });
+          return;
+        }
       }
-      const saved = await saveProviderEngineKey(tab, cleaned);
+      const saved = await saveProviderEngineKey(tab, cleaned, undefined, chosenModel);
       if (!saved.ok) {
-        setFeedback({ ok: false, text: saved.error || 'Could not save key to sidecar store.' });
+        setFeedback({ ok: false, text: saved.error || 'Could not save provider configuration.' });
         return;
       }
       setApiKey('');
       setFeedback({
         ok: true,
-        text: `Verified & stored in ${store.keychainMode ? 'OS Keychain' : 'sidecar credential store'}.`,
+        text: chosenModel
+          ? `Saved in ${store.keychainMode ? 'OS Keychain' : 'sidecar store'} · Default model: ${saved.model || chosenModel}`
+          : `Verified & stored in ${store.keychainMode ? 'OS Keychain' : 'sidecar credential store'}.`,
       });
       commandActions.refreshProviders();
     } finally {
@@ -274,22 +294,59 @@ export function ProviderModal() {
                 </div>
               ) : (
                 <form onSubmit={(e) => void handleSaveKey(e)} className="space-y-3">
+                  {tab === 'openrouter' && (
+                    <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+                      <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
+                        <span>DEFAULT OPENROUTER MODEL</span>
+                        <span className="text-cyan-300">{openRouterModel || OPENROUTER_DEFAULT_MODEL}</span>
+                      </div>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <select
+                          aria-label="Select OpenRouter preset model"
+                          value={OPENROUTER_MODEL_PRESETS.includes(openRouterModel) ? openRouterModel : '__custom__'}
+                          onChange={(e) => {
+                            if (e.target.value !== '__custom__') setOpenRouterModel(e.target.value);
+                          }}
+                          className="rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-cyan-400/70"
+                        >
+                          {OPENROUTER_MODEL_PRESETS.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                          <option value="__custom__">Custom model ID…</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={openRouterModel}
+                          onChange={(e) => setOpenRouterModel(e.target.value)}
+                          placeholder={OPENROUTER_DEFAULT_MODEL}
+                          className="flex-1 rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-cyan-400/70"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex gap-2">
                     <input
                       type="password"
                       autoComplete="off"
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
-                      placeholder={activeTabMeta.placeholder}
+                      placeholder={
+                        tab === 'openrouter' && currentInfo?.configured
+                          ? 'Key already saved (leave blank to update model only)'
+                          : activeTabMeta.placeholder
+                      }
                       className="flex-1 rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-cyan-400/70"
                     />
                     <button
                       type="submit"
-                      disabled={busy || !apiKey.trim()}
+                      disabled={busy || (!apiKey.trim() && !(tab === 'openrouter' && currentInfo?.configured))}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-4 py-2 font-mono text-xs font-medium text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
                     >
                       <ShieldCheck className="h-3.5 w-3.5" />
-                      {busy ? 'Verifying…' : 'Verify & Save'}
+                      {busy ? 'Saving…' : apiKey.trim() ? 'Verify & Save' : 'Save Model'}
                     </button>
                   </div>
 
