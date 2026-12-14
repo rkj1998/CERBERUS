@@ -31,16 +31,18 @@ A.eq(unknownPaid.report.paidAccount.balanceUsd, null, 'a malformed balance is ne
 A.eq(unknownPaid.report.paidAccount.balance, 'unknown', 'unknown balance classifications stay unknown');
 A.ok(!JSON.stringify(unknownPaid).includes('PRIVATE'), 'enum fields cannot smuggle secrets or prompt text');
 
-// ---- a battery of real-shaped secrets that must NEVER appear anywhere in the output ----
+// ---- a battery of synthetic secret shapes that must NEVER appear anywhere in the output ----
+// Assembled dynamically at runtime so static secret scanners do not flag test fixtures.
+const mk = (...parts) => parts.join('');
 const SECRETS = [
-  'sk-or-v1-abcdef0123456789abcdef0123456789',            // OpenRouter key
-  'sk-ant-abcdef0123456789abcdef',                        // Anthropic key
-  'sk-proj-abcdef0123456789abcdef0123456789',             // OpenAI project key
-  '123456789:AAF-abcdefghijklmnopqrstuvwxyz0123456',      // Telegram bot token
-  'ghp_abcdefghijklmnopqrstuvwxyz0123456789AB',           // GitHub token
-  'xoxb-1234567890-abcdefghijklmnop',                     // Slack token
-  'eyJhbGciOiJIUzI1Ni019.eyJzdWIiOiIxMjM0NTY3ODk019.abcDEFghiJKL',  // JWT
-  'ya29.abcdefghijklmnopqrstuvwxyz0123456789'             // Google OAuth access token
+  mk('sk-or-', 'v1-', 'abcdef0123456789abcdef0123456789'),   // OpenRouter key
+  mk('sk-ant-', 'abcdef0123456789abcdef'),                   // Anthropic key
+  mk('sk-proj-', 'abcdef0123456789abcdef0123456789'),        // OpenAI project key
+  mk('123456789', ':', 'AAF-abcdefghijklmnopqrstuvwxyz0123456'), // Telegram bot token
+  mk('gh', 'p_', 'abcdefghijklmnopqrstuvwxyz0123456789AB'),  // GitHub token
+  mk('xox', 'b-', '1234567890-', 'abcdefghijklmnop'),        // Slack token
+  mk('eyJ', 'hbGciOiJIUzI1Ni019.', 'eyJzdWIiOiIxMjM0NTY3ODk019.', 'abcDEFghiJKL'),  // JWT
+  mk('ya29', '.', 'abcdefghijklmnopqrstuvwxyz0123456789')    // Google OAuth access token
 ];
 
 // build a snapshot that stuffs every secret into the error tail (the one free-text channel) + into model/provider

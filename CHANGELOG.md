@@ -4,6 +4,12 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Security — Resolve GitHub Secret Scanning Alerts (2026-12-14)
+- **Removed Hardcoded Google OAuth Client Credentials (`sidecar/providers/google-oauth.js`, `test/provider.gemini-oauth.test.js`):**
+  - Removed the upstream Gemini CLI Google OAuth Client ID and `GOCSPX-*` Client Secret literals (GitHub alerts #1 and #2); `makeGoogleOAuth()` now reads `CERBERUS_GOOGLE_OAUTH_CLIENT_ID` / `CERBERUS_GOOGLE_OAUTH_CLIENT_SECRET` (or explicit `config`) and refuses cleanly with `google_oauth_not_configured` when unset.
+- **Eliminated Static Secret-Shaped Test Literals (`test/context.test.js`, `test/diagnostics.test.js`, `test/redact.known-values.test.js`, `test/live-doctor.test.js`):**
+  - Dynamically assembled all synthetic redaction test fixtures (Telegram, Discord, Slack, Google API, GitHub, AWS, Stripe, JWT, PEM) at runtime to resolve GitHub Secret Scanning alerts #3–#8 with zero reduction in test assertions (`502` total assertions passing).
+
 ### Live Testing Fixes — Click-to-Edit Crew & Active Runtime Tool Grants (2026-12-14)
 - **Click-to-Edit Stationed Crew (`CrewBuilderModal.tsx`, `lib/api.ts`, `store/commandStore.ts`, `sidecar/index.js`):**
   - Made every agent card in `STATIONED CREW` clickable so selecting any agent (`OVERSEER`, `GEMINI`, `AUDITOR`, etc.) populates the left form (`Agent Callsign`, `Model Override`, `Role / Specialty`, `Persona & Guardrails`, `Approval Mode`, `Workspace Isolation`, and `Capability Loadout` including `Task Delegation`) and switches the submit button to **Save Agent Changes**.

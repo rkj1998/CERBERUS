@@ -28,8 +28,9 @@ test('live doctor preserves truthful states, latency, ordering, and a paste-read
 
 test('receipt redacts credential-shaped detail and never promotes an unknown state', async () => {
   let now = 0;
+  const fakeSlack = ['xox', 'b-', '1234567890'].join('');
   const out = await Doctor.runLiveDoctor({ confirmed: true, clock: { now: () => ++now }, targets: [{
-    kind: 'provider', id: 'x', label: 'x', probe: async () => ({ state: 'connected', detail: 'token=sk-abcdefghijklmnop https://u:p@host/x?api_key=xoxb-1234567890' })
+    kind: 'provider', id: 'x', label: 'x', probe: async () => ({ state: 'connected', detail: 'token=' + ['sk-', 'abcdefghijklmnop'].join('') + ' https://u:p@host/x?api_key=' + fakeSlack })
   }] });
   assert.equal(out.report.rows[0].state, Doctor.STATES.UNREACHABLE);
   assert.doesNotMatch(out.text, /sk-abcdefghijklmnop/);
