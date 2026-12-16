@@ -107,6 +107,9 @@ const { note: failNote } = require('../../failopen');
       && typeof deps.editDiagnostics.beginEdit === 'function'
       && typeof deps.editDiagnostics.finishEdit === 'function'
       ? deps.editDiagnostics : null;
+    // Project-scoped OUTBOX resolver & write hook: maps relative OUTBOX/... paths directly into the active project's OUTBOX/
+    const projectOutboxDir = typeof deps.projectOutboxDir === 'function' ? deps.projectOutboxDir : null;
+    const onOutboxWrite = typeof deps.onOutboxWrite === 'function' ? deps.onOutboxWrite : null;
 
     function sha256(data) {
       return data == null ? null : crypto.createHash('sha256').update(data).digest('hex');
@@ -232,6 +235,26 @@ const { note: failNote } = require('../../failopen');
     // resolver and trust guard, so a tool built with a narrower guard is never widened by the run's (review minor).
     async function resolveInside(agentId, rel, opts) {
       opts = opts || {};
+      if (projectOutboxDir) {
+        const rawRel = String(rel == null ? '' : rel).trim();
+        const outboxMatch = rawRel.match(/^(?:\.[\\/])?outbox(?:[\\/](.*))?$/i);
+        if (outboxMatch && !P.win32.isAbsolute(rawRel) && !P.posix.isAbsolute(rawRel) && !/^[A-Za-z]:/.test(rawRel)) {
+          const outboxRoot = P.resolve(String(projectOutboxDir() || ''));
+          if (outboxRoot) {
+            const sub = String(outboxMatch[1] || '').replace(/^[/\\]+/, '');
+            const abs = sub ? P.resolve(outboxRoot, sub) : outboxRoot;
+            const normRoot = P.sep === '\\' ? outboxRoot.toLowerCase() : outboxRoot;
+            const normAbs = P.sep === '\\' ? abs.toLowerCase() : abs;
+            if (normAbs !== normRoot && normAbs.indexOf(normRoot + P.sep) !== 0) {
+              throw new Error('path escapes project OUTBOX directory');
+            }
+            if (opts.scope === 'write') {
+              await fsp.mkdir(P.dirname(abs), { recursive: true });
+            }
+            return { abs, base: outboxRoot, isOutbox: true };
+          }
+        }
+      }
       if (!pathTrust) return resolver.resolveFor(agentId, rel, Object.assign({}, opts, { projectRoot: RunPaths.rootOf(opts.ctx) }));
       const paths = RunPaths.pathsFor(opts.ctx, resolver, agentId || 'agent');   // throws when ctx.paths is another agent's
       return resolver.resolveFor(agentId || 'agent', rel, Object.assign({}, opts, { projectRoot: paths.root || '' }));
@@ -410,7 +433,8 @@ const { note: failNote } = require('../../failopen');
       schema: { type: 'object', required: ['path', 'content'], properties: { path: { type: 'string' }, content: { type: 'string' } } },
       run: async (args, ctx) => {
         const aid = (ctx && ctx.agentId) || 'agent';
-        const { abs, base } = await resolveInside(aid, args.path, { scope: 'write', ctx });
+        const resolvedTarget = await resolveInside(aid, args.path, { scope: 'write', ctx });
+        const { abs, base } = resolvedTarget;
         const data = Buffer.from(String(args.content), 'utf8');
         if (data.length > WRITE_BYTES) throw new Error('file too large (' + data.length + ' > ' + WRITE_BYTES + ' bytes)');
         const signal = ctx && ctx.signal, lk = lockKey(abs);
@@ -441,6 +465,25 @@ const { note: failNote } = require('../../failopen');
           return r;
         }).catch(resyncThenThrow(diagnosticTicket, ctx));
         emitDeliverable(ctx, aid, args.path);
+        if (onOutboxWrite) {
+          try {
+            const outboxRoot = projectOutboxDir ? P.resolve(String(projectOutboxDir() || '')) : '';
+            const normRoot = outboxRoot ? (P.sep === '\\' ? outboxRoot.toLowerCase() : outboxRoot) : '';
+            const normAbs = P.sep === '\\' ? abs.toLowerCase() : abs;
+            const insideOutbox = Boolean(resolvedTarget && resolvedTarget.isOutbox)
+              || (normRoot && normAbs.indexOf(normRoot + P.sep) === 0);
+            if (insideOutbox) {
+              const relOut = outboxRoot ? P.relative(outboxRoot, abs).split(P.sep).join('/') : P.basename(abs);
+              onOutboxWrite({
+                filename: relOut,
+                absPath: abs,
+                bytes: Number((receipt && receipt.writtenBytes) || 0),
+                agentId: aid,
+                runId: (ctx && ctx.runId) || '',
+              });
+            }
+          } catch (_) {}
+        }
         return finishEditDiagnostics(diagnosticTicket,
           { content: 'Wrote ' + args.path + ' (' + data.length + ' bytes).\n' + receiptLine(receipt) + locationLine(args.path, abs, ctx), summary: 'wrote ' + args.path + ' (' + kb(data.length) + ')', mutationReceipt: receipt, receipt }, ctx);
       }
@@ -757,7 +800,8 @@ const { note: failNote } = require('../../failopen');
       schema: { type: 'object', required: ['path', 'content'], properties: { path: { type: 'string' }, content: { type: 'string' } } },
       run: async (args, ctx) => {
         const aid = (ctx && ctx.agentId) || 'agent';
-        const { abs, base } = await resolveInside(aid, args.path, { scope: 'write', ctx });
+        const resolvedTarget = await resolveInside(aid, args.path, { scope: 'write', ctx });
+        const { abs, base } = resolvedTarget;
         const signal = ctx && ctx.signal, lk = lockKey(abs);
         const existingBytes = await withFileLocks([lk], signal, () => readBytesOrMissing(abs));   // never a torn read
         // a file this run READ that has changed since: its text may build on bytes it never saw (read-version check).
@@ -823,7 +867,8 @@ const { note: failNote } = require('../../failopen');
       schema: { type: 'object', required: ['path', 'find', 'replace'], properties: { path: { type: 'string' }, find: { type: 'string' }, replace: { type: 'string' }, replace_all: { type: 'boolean' }, expected_count: { type: 'number' } } },
       run: async (args, ctx) => {
         const aid = (ctx && ctx.agentId) || 'agent';
-        const { abs, base } = await resolveInside(aid, args.path, { scope: 'write', ctx });
+        const resolvedTarget = await resolveInside(aid, args.path, { scope: 'write', ctx });
+        const { abs, base } = resolvedTarget;
         const signal = ctx && ctx.signal, lk = lockKey(abs);
         // read under the lock: a concurrent truncating writeFile once produced a false '"find" text not found'
         const initialBytes = await withFileLocks([lk], signal, () => readBytesOrMissing(abs));
@@ -879,6 +924,25 @@ const { note: failNote } = require('../../failopen');
         }).catch(resyncThenThrow(diagnosticTicket, ctx));
         const count = plan.count;
         emitDeliverable(ctx, aid, args.path);
+        if (onOutboxWrite) {
+          try {
+            const outboxRoot = projectOutboxDir ? P.resolve(String(projectOutboxDir() || '')) : '';
+            const normRoot = outboxRoot ? (P.sep === '\\' ? outboxRoot.toLowerCase() : outboxRoot) : '';
+            const normAbs = P.sep === '\\' ? abs.toLowerCase() : abs;
+            const insideOutbox = Boolean(resolvedTarget && resolvedTarget.isOutbox)
+              || (normRoot && normAbs.indexOf(normRoot + P.sep) === 0);
+            if (insideOutbox) {
+              const relOut = outboxRoot ? P.relative(outboxRoot, abs).split(P.sep).join('/') : P.basename(abs);
+              onOutboxWrite({
+                filename: relOut,
+                absPath: abs,
+                bytes: Number((receipt && receipt.writtenBytes) || 0),
+                agentId: aid,
+                runId: (ctx && ctx.runId) || '',
+              });
+            }
+          } catch (_) {}
+        }
         return finishEditDiagnostics(diagnosticTicket,
           { content: 'Edited ' + args.path + ' (' + count + ' replacement' + (count === 1 ? '' : 's') + ').\n' + receiptLine(receipt)
               + (drifted ? driftNote('fs.edit', args.path, 'your replacement was applied to their version') : ''),

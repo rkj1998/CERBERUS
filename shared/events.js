@@ -203,6 +203,9 @@
       reason: str, projectId: str, theme: str, preset: str, agentsCount: int, itemsCount: int,
       roster: { type: 'array' }, layout: { type: 'object' }, project: { type: 'object' }
     }),
+    'outbox.updated': obj(['projectId'], {
+      projectId: str, filename: str, itemsCount: int, items: { type: 'array' }
+    }),
     'object.place': obj(['room', 'objectType', 'instanceId'], { room: str, objectType: str, instanceId: str }),
     'object.reclaim': obj(['room', 'objectType', 'instanceId'], { room: str, objectType: str, instanceId: str }),
     'budget.threshold': obj(['scope', 'usd', 'cap'], { scope: { enum: ['run', 'day', 'global'] }, usd: num, cap: num }),

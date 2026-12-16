@@ -637,8 +637,8 @@ function applyApiCors(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');   // PATCH: /api/routing/triggers/:id (line triggers)
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,X-Cerberus-Token,X-StarNet-Token,X-Skynet-Token,X-Speech-Deadline-Ms,X-Cerberus-Desk-Proof,X-Cerberus-Desk-Code,X-StarNet-Desk-Proof,X-StarNet-Desk-Code');   // the desk proof: deskGate
-  res.setHeader('Access-Control-Expose-Headers', 'X-Voice-Provider, X-Voice-Cache, X-Cerberus-Code, X-Cerberus-Digest, X-StarNet-Code');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,X-Cerberus-Token,X-StarNet-Token,X-Skynet-Token,X-Speech-Deadline-Ms,X-Cerberus-Desk-Proof,X-Cerberus-Desk-Code,X-StarNet-Desk-Proof,X-StarNet-Desk-Code,X-Filename,X-Capture-Kind,X-Capture-Mode,X-Capture-Duration-Ms,X-Capture-Width,X-Capture-Height');   // the desk proof: deskGate + binary capture headers
+  res.setHeader('Access-Control-Expose-Headers', 'X-Voice-Provider, X-Voice-Cache, X-Cerberus-Code, X-Cerberus-Digest, X-StarNet-Code, Accept-Ranges, Content-Range');
   res.setHeader('Access-Control-Max-Age', '600');
 }
 /* #62: a refused API call used to be SILENT server-side — the browser got a bare 403, the sidecar log and
@@ -15267,6 +15267,7 @@ const ROUTES = [
   { m: 'POST', qsplit: '/api/captures', h: handleCaptureSave },
   { m: 'GET', qsplit: '/api/captures/file', h: handleCaptureFile },
   { m: 'POST', exact: '/api/captures/open-folder', h: handleCapturesOpenFolder },
+  { m: 'GET', rx: /^\/api\/captures\/([^/?#]+)(?:\?.*)?$/, h: (req, res, m) => handleCaptureFile(req, res, decodeURIComponent(m[1])) },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
   { m: 'PATCH', rx: /^\/api\/roster\/([A-Za-z0-9_-]{1,40})$/, h: (req, res, m) => handleRosterPatch(req, res, m[1]) },
@@ -15654,6 +15655,9 @@ const ROUTES = [
   { m: 'POST', exact: '/api/erp/policies', h: handleErpPoliciesSave },
   { m: 'GET', exact: '/api/outbox', h: handleOutboxList },
   { m: 'GET', qsplit: '/api/outbox/file', h: handleOutboxFile },
+  { m: 'GET', rx: /^\/api\/outbox\/(.+?)(?:\?.*)?$/, h: (req, res, m) => handleOutboxFile(req, res, decodeURIComponent(m[1])) },
+  { m: 'GET', exact: '/api/files', h: handleProjectFilesList },
+  { m: 'GET', qsplit: '/api/files/raw', h: handleProjectFileRaw },
   { m: 'GET', qsplit: '/api/recipes/drift', h: serveRecipeDrift },   // qsplit: ?recipeId= narrows
   { m: 'GET', prefix: '/api/autonomy/ledger', h: serveAutonomyLedger },   // NS-0: recent autonomy decisions
   { m: 'GET', prefix: '/api/transcript', h: serveTranscript },
@@ -27375,7 +27379,14 @@ async function runOnceCore(o) {
      team.dispatch hands a later worker its earlier siblings' files (o.handoffReads), and grants the lead its workers'
      saved files once they return (grantReads below). Read-only, exact real paths, gone when the run ends. */
   const runReadGrants = new Set((Array.isArray(o.handoffReads) ? o.handoffReads : []).map(String).filter(Boolean).slice(0, 64));
+  const activeProjectPaths = (() => {
+    try { return getProjectManager().getProjectPaths(); } catch (_) { return null; }
+  })();
   const runSessionRoots = new Set();   // folders a "session" answer approved for THIS run only (pathtrust.js 1b)
+  if (activeProjectPaths) {
+    if (activeProjectPaths.workspaceDir) runSessionRoots.add(path.resolve(activeProjectPaths.workspaceDir));
+    if (activeProjectPaths.outboxDir) runSessionRoots.add(path.resolve(activeProjectPaths.outboxDir));
+  }
   const runPathTrust = (abs, o2) => pathTrustCore.guard(abs, {
     scope: (o2 && o2.scope) || 'read', surface: surface, prompt: pathPrompt || null, sessionRoots: runSessionRoots,
     agentId: (o2 && o2.agentId) || agentId,
@@ -27411,12 +27422,36 @@ async function runOnceCore(o) {
      tool can open. Its root is the project this run was normalized to above (handleRun's still-blessed root, or the
      routine/line/thread folder re-proven by cronCanonicalWorkdir); its `cd` lives here, so it never crosses runs.
      A bad agent id cannot mint one: the run's tools then refuse that id themselves, exactly as before. */
+  const effectiveProjectRoot = o.projectRoot || (activeProjectPaths && activeProjectPaths.workspaceDir) || '';
   let runPaths = null;
   try {
     runPaths = RunPaths.makeRunPaths(RunPaths.makeResolver({ fsp, pathMod: path, root: WORKSPACES, environment: executionEnvironment, pathTrust: runPathTrust }),
-      { agentId: agentId || 'agent', projectRoot: o.projectRoot || '', workdir: o.workdir || '' });
+      { agentId: agentId || 'agent', projectRoot: effectiveProjectRoot, workdir: o.workdir || '' });
   } catch (e) { failNote('runpaths.mint', e); }
-  makeFsTools({ fsp, pathMod: path, root: WORKSPACES, environment: executionEnvironment, limits: { writeBytes: 1 << 20, readReturn: 24000 }, redact, pathTrust: runPathTrust, docExtract, imageWire, editDiagnostics: lspManager, spawn: childSpawn }).register(registry);   // redact: scrub secrets out of surfaced fs.search lines (§5.6); baseline-before-edit LSP feedback; spawn: lets fs.search use `rg` when the machine has it
+  makeFsTools({
+    fsp,
+    pathMod: path,
+    root: WORKSPACES,
+    environment: executionEnvironment,
+    limits: { writeBytes: 1 << 20, readReturn: 24000 },
+    redact,
+    pathTrust: runPathTrust,
+    docExtract,
+    imageWire,
+    editDiagnostics: lspManager,
+    spawn: childSpawn,
+    projectOutboxDir: () => {
+      try { return getProjectManager().getProjectPaths().outboxDir; } catch (_) { return path.join(WORKSPACES, 'OUTBOX'); }
+    },
+    onOutboxWrite: ({ filename }) => {
+      try {
+        const snap = listActiveProjectOutbox();
+        const ev = { projectId: snap.projectId, filename: String(filename || ''), itemsCount: snap.items.length, items: snap.items };
+        try { observer.publish('outbox.updated', ev, { runId, agentId }); } catch (_) {}
+        try { emit('outbox.updated', ev); } catch (_) {}
+      } catch (_) {}
+    },
+  }).register(registry);
   makeNotebookTools({ store: notebookStore, clock: { now: () => Date.now() }, redact, rank, nextTrust: memcore.nextTrust, findSimilar: memcore.findSimilar, similarity: memcore.tokenJaccard, onSaved: recordRunReceipt, sharedStanding: () => (tasteWithheld || !personalizationStore.read().enabled) ? [] : FeedbackMemory.stationStanding(notebookStore.get('notebook:' + agentId), otherAgentNotebooks(agentId)).filter(r => r.foreign) }).register(registry);   // §5.6: scrub secrets at the write boundary; rank: explicit read shares auto-recall's relevance order; nextTrust: notebook.feedback rating fold; findSimilar: near-dupe guard so the same belief can't accumulate in N phrasings; similarity: the same-subject listing; onSaved: this run's COMMS receipt
   widgetTools.register(registry);   // WIDGET RAILS Phase 2: widget.set — agent-fed rail readouts (memory capability: sandboxed local write, no consent, no network)
   makeRecallTool({ transcriptStore, ownStreamOnly: () => tasteWithheld, quoteRoom: ids => execution.quoteRoom(ids) }).register(registry);   // H1.3: recall_conversation — agent searches its own past dialogue (transcriptstore); joins the NOTEBOOK (memory) capability · a non-owner/group run (and its workers) never reads the Commander's other workstreams
@@ -35225,13 +35260,21 @@ async function handleCaptureSave(req, res) {
   try {
     const u = new URL(req.url, 'http://127.0.0.1');
     const ct = String(req.headers['content-type'] || '').toLowerCase();
-    const rawBuf = await readBinaryBuffer(req, 150 * 1024 * 1024);
+    // 512 MB limit for high-bitrate 60fps screen/stage recordings via raw binary upload
+    const rawBuf = await readBinaryBuffer(req, 512 * 1024 * 1024);
 
-    let kind = String(u.searchParams.get('kind') || '').toLowerCase();
-    let mode = String(u.searchParams.get('mode') || 'stage').toLowerCase();
-    let durationMs = Math.max(0, Number(u.searchParams.get('durationMs') || 0) || 0);
-    let width = Math.max(0, Number(u.searchParams.get('width') || 0) || 0);
-    let height = Math.max(0, Number(u.searchParams.get('height') || 0) || 0);
+    const headerFilename = String(req.headers['x-filename'] || '').trim();
+    const headerKind = String(req.headers['x-capture-kind'] || '').trim().toLowerCase();
+    const headerMode = String(req.headers['x-capture-mode'] || '').trim().toLowerCase();
+    const headerDur = Number(req.headers['x-capture-duration-ms'] || 0) || 0;
+    const headerW = Number(req.headers['x-capture-width'] || 0) || 0;
+    const headerH = Number(req.headers['x-capture-height'] || 0) || 0;
+
+    let kind = String(u.searchParams.get('kind') || headerKind || '').toLowerCase();
+    let mode = String(u.searchParams.get('mode') || headerMode || 'stage').toLowerCase();
+    let durationMs = Math.max(0, Number(u.searchParams.get('durationMs') || headerDur || 0) || 0);
+    let width = Math.max(0, Number(u.searchParams.get('width') || headerW || 0) || 0);
+    let height = Math.max(0, Number(u.searchParams.get('height') || headerH || 0) || 0);
     let mediaBuf = rawBuf;
     let ext = '.png';
     let mimeType = 'image/png';
@@ -35249,9 +35292,14 @@ async function handleCaptureSave(req, res) {
       mimeType = m[1].toLowerCase();
       mediaBuf = Buffer.from(m[2], 'base64');
       ext = mimeType.includes('webm') ? '.webm' : (mimeType.includes('mp4') ? '.mp4' : '.png');
-    } else if (ct.includes('video/webm') || kind === 'video') {
+    } else if (
+      ct.includes('video/webm') ||
+      ct.includes('video/mp4') ||
+      kind === 'video' ||
+      /\.(webm|mp4)$/i.test(headerFilename)
+    ) {
       kind = 'video';
-      ext = ct.includes('mp4') ? '.mp4' : '.webm';
+      ext = (ct.includes('mp4') || /\.mp4$/i.test(headerFilename)) ? '.mp4' : '.webm';
       mimeType = ext === '.mp4' ? 'video/mp4' : 'video/webm';
     } else {
       kind = 'screenshot';
@@ -35273,7 +35321,12 @@ async function handleCaptureSave(req, res) {
     const dir = getCapturesDir();
     const stamp = formatCaptureTimestamp(now);
     const id = 'cap_' + crypto.randomBytes(4).toString('hex');
-    const filename = `cereberus-${kind}-${mode}-${stamp}-${id.slice(4)}${ext}`;
+    const safeCustom = headerFilename
+      ? path.basename(headerFilename).replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 96)
+      : '';
+    const filename = safeCustom && safeCustom.endsWith(ext)
+      ? safeCustom
+      : `cereberus-${kind}-${mode}-${stamp}-${id.slice(4)}${ext}`;
     const absPath = path.join(dir, filename);
     fs.writeFileSync(absPath, mediaBuf);
 
@@ -35330,6 +35383,15 @@ async function handleCaptureSave(req, res) {
         ts: now,
       });
     } catch (_) {}
+    try {
+      const snap = listActiveProjectOutbox();
+      observer.publish('outbox.updated', {
+        projectId: snap.projectId,
+        filename: `captures/${mp4Filename || filename}`,
+        itemsCount: snap.items.length,
+        items: snap.items,
+      });
+    } catch (_) {}
 
     return respondJson(res, 200, {
       ok: true,
@@ -35344,10 +35406,10 @@ async function handleCaptureSave(req, res) {
   }
 }
 
-function handleCaptureFile(req, res) {
+function handleCaptureFile(req, res, paramFilename) {
   try {
     const u = new URL(req.url, 'http://127.0.0.1');
-    const raw = String(u.searchParams.get('name') || '').trim();
+    const raw = String(paramFilename || u.searchParams.get('name') || '').trim();
     const safe = path.basename(raw);
     if (!safe || safe !== raw || safe.includes('..')) {
       return respondJson(res, 400, { ok: false, error: 'invalid capture filename' });
@@ -35368,15 +35430,31 @@ function handleCaptureFile(req, res) {
             : 'application/octet-stream';
     const stat = fs.statSync(abs);
     const dl = u.searchParams.get('download') === '1';
-    const headers = {
+    const baseHeaders = {
       'Content-Type': mime,
-      'Content-Length': stat.size,
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
     };
-    if (dl) headers['Content-Disposition'] = `attachment; filename="${safe.replace(/"/g, '')}"`;
-    res.writeHead(200, headers);
+    if (dl) baseHeaders['Content-Disposition'] = `attachment; filename="${safe.replace(/"/g, '')}"`;
+
+    // Support HTTP Range streaming for smooth video playback & seeking on multi-MB recordings
+    const rangeHeader = String(req.headers.range || '').trim();
+    if (!dl && rangeHeader && rangeHeader.startsWith('bytes=')) {
+      const m = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+      if (m) {
+        const start = m[1] ? Math.min(stat.size - 1, Math.max(0, parseInt(m[1], 10))) : 0;
+        const end = m[2] ? Math.min(stat.size - 1, Math.max(start, parseInt(m[2], 10))) : Math.max(0, stat.size - 1);
+        const chunkLen = Math.max(0, end - start + 1);
+        res.writeHead(206, Object.assign({}, baseHeaders, {
+          'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+          'Content-Length': chunkLen,
+        }));
+        return fs.createReadStream(abs, { start, end }).pipe(res);
+      }
+    }
+
+    res.writeHead(200, Object.assign({}, baseHeaders, { 'Content-Length': stat.size }));
     return fs.createReadStream(abs).pipe(res);
   } catch (e) {
     return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
@@ -35452,53 +35530,214 @@ function getErpRuntime() {
   return _erpRuntime;
 }
 
-function handleOutboxList(_req, res) {
-  try {
-    const outboxDir = path.join(WORKSPACES, 'erp-outbox');
-    const items = [];
-    if (fs.existsSync(outboxDir)) {
-      for (const name of fs.readdirSync(outboxDir)) {
-        const abs = path.join(outboxDir, name);
+function syncProjectOutboxDeliverables(projectId) {
+  const pm = getProjectManager();
+  const activeProj = projectId ? pm.getProject(projectId) : pm.getActiveProject();
+  const pid = (activeProj && activeProj.id) || 'default';
+  const paths = pm.getProjectPaths(pid);
+  fs.mkdirSync(paths.outboxDir, { recursive: true });
+
+  // Migrate/surface any deliverables written into <activeProject>/workspace/OUTBOX/ into <activeProject>/OUTBOX/
+  const candidateSources = [path.join(paths.workspaceDir, 'OUTBOX')];
+  if (pid === 'default') {
+    candidateSources.push(path.join(WORKSPACES, 'erp-outbox'));
+    candidateSources.push(path.join(WORKSPACES, 'agent', 'OUTBOX'));
+  }
+
+  for (const srcDir of candidateSources) {
+    if (!fs.existsSync(srcDir)) continue;
+    let entries = [];
+    try { entries = fs.readdirSync(srcDir); } catch (_) { continue; }
+    for (const entry of entries) {
+      const srcAbs = path.join(srcDir, entry);
+      let st; try { st = fs.statSync(srcAbs); } catch (_) { continue; }
+      if (!st.isFile()) continue;
+      const dstAbs = path.join(paths.outboxDir, entry);
+      let shouldCopy = !fs.existsSync(dstAbs);
+      if (!shouldCopy) {
+        try {
+          const dstSt = fs.statSync(dstAbs);
+          if (st.mtimeMs > dstSt.mtimeMs + 500) shouldCopy = true;
+        } catch (_) { shouldCopy = true; }
+      }
+      if (shouldCopy) {
+        try { fs.copyFileSync(srcAbs, dstAbs); } catch (_) {}
+      }
+    }
+  }
+  return { projectId: pid, paths };
+}
+
+function collectFilesRecursive(rootDir, baseRel, skipDirs, maxFiles) {
+  const out = [];
+  const walk = (dir, relPrefix) => {
+    if (out.length >= maxFiles || !fs.existsSync(dir)) return;
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    for (const ent of entries) {
+      if (out.length >= maxFiles) break;
+      const name = ent.name;
+      if (name === '.cerberus' || name === '.git' || name === 'node_modules' || name === 'captures-index.json') continue;
+      const abs = path.join(dir, name);
+      const rel = relPrefix ? `${relPrefix}/${name}` : name;
+      if (ent.isDirectory()) {
+        if (skipDirs && skipDirs.has(name.toLowerCase())) continue;
+        walk(abs, rel);
+      } else if (ent.isFile()) {
         let st; try { st = fs.statSync(abs); } catch (_) { continue; }
-        if (!st.isFile()) continue;
-        items.push({
-          name,
+        out.push({
+          name: rel,
+          basename: name,
           ext: path.extname(name).toLowerCase(),
           bytes: st.size,
           mtimeMs: st.mtimeMs,
-          source: 'erp-outbox',
         });
       }
     }
-    items.sort((a, b) => b.mtimeMs - a.mtimeMs);
-    return respondJson(res, 200, { ok: true, items });
+  };
+  walk(rootDir, baseRel || '');
+  return out;
+}
+
+function listActiveProjectOutbox(projectId) {
+  const { projectId: pid, paths } = syncProjectOutboxDeliverables(projectId);
+  const raw = collectFilesRecursive(paths.outboxDir, '', new Set(['captures']), 200);
+  const items = raw.map((f) => ({
+    name: f.name,
+    ext: f.ext,
+    bytes: f.bytes,
+    mtimeMs: f.mtimeMs,
+    source: 'project-outbox',
+    projectId: pid,
+  }));
+  items.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return { projectId: pid, folderPath: paths.outboxDir, items };
+}
+
+function handleOutboxList(_req, res) {
+  try {
+    const snap = listActiveProjectOutbox();
+    return respondJson(res, 200, {
+      ok: true,
+      projectId: snap.projectId,
+      folderPath: snap.folderPath,
+      items: snap.items,
+    });
   } catch (e) {
     return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
   }
 }
 
-function handleOutboxFile(req, res) {
+function handleOutboxFile(req, res, paramFilename) {
   try {
     const u = new URL(req.url, 'http://127.0.0.1');
-    const raw = String(u.searchParams.get('name') || '').trim();
-    const safe = path.basename(raw);
-    if (!safe || safe !== raw || safe.includes('..')) return respondJson(res, 400, { ok: false, error: 'invalid file name' });
-    const outboxDir = path.resolve(WORKSPACES, 'erp-outbox');
-    const abs = path.resolve(outboxDir, safe);
-    if (abs.indexOf(outboxDir + path.sep) !== 0 || !fs.existsSync(abs)) {
+    const raw = String(paramFilename || u.searchParams.get('name') || '').trim().replace(/^[/\\]+/, '');
+    if (!raw || raw.includes('..')) return respondJson(res, 400, { ok: false, error: 'invalid file name' });
+    const { projectId, paths } = syncProjectOutboxDeliverables();
+    const outboxDir = path.resolve(paths.outboxDir);
+    const abs = path.resolve(outboxDir, raw);
+    const normDir = process.platform === 'win32' ? outboxDir.toLowerCase() : outboxDir;
+    const normAbs = process.platform === 'win32' ? abs.toLowerCase() : abs;
+    if (normAbs.indexOf(normDir + path.sep) !== 0 || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
       return respondJson(res, 404, { ok: false, error: 'outbox file not found' });
     }
-    const content = fs.readFileSync(abs, 'utf8').slice(0, 262144);
+    const safeName = path.basename(abs);
     const download = u.searchParams.get('download') === '1';
     if (download) {
+      const stat = fs.statSync(abs);
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `attachment; filename="${safe.replace(/"/g, '')}"`,
+        'Content-Length': stat.size,
+        'Content-Disposition': `attachment; filename="${safeName.replace(/"/g, '')}"`,
         'Cache-Control': 'no-store',
       });
-      return res.end(content);
+      return fs.createReadStream(abs).pipe(res);
     }
-    return respondJson(res, 200, { ok: true, name: safe, ext: path.extname(safe).toLowerCase(), content });
+    const content = fs.readFileSync(abs, 'utf8').slice(0, 262144);
+    return respondJson(res, 200, {
+      ok: true,
+      projectId,
+      name: raw,
+      ext: path.extname(safeName).toLowerCase(),
+      content,
+    });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+function handleProjectFilesList(_req, res) {
+  try {
+    const { projectId, paths } = syncProjectOutboxDeliverables();
+    const wsFiles = collectFilesRecursive(paths.workspaceDir, '', new Set(['outbox']), 200).map((f) => ({
+      name: f.name,
+      relPath: f.name,
+      scope: 'workspace',
+      ext: f.ext,
+      bytes: f.bytes,
+      mtimeMs: f.mtimeMs,
+    }));
+    const outboxFiles = collectFilesRecursive(paths.outboxDir, '', null, 200).map((f) => ({
+      name: `OUTBOX/${f.name}`,
+      relPath: f.name,
+      scope: 'outbox',
+      ext: f.ext,
+      bytes: f.bytes,
+      mtimeMs: f.mtimeMs,
+    }));
+    const files = outboxFiles.concat(wsFiles).sort((a, b) => b.mtimeMs - a.mtimeMs);
+    return respondJson(res, 200, {
+      ok: true,
+      projectId,
+      workspaceDir: paths.workspaceDir,
+      outboxDir: paths.outboxDir,
+      files,
+    });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+function handleProjectFileRaw(req, res) {
+  try {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const scope = String(u.searchParams.get('scope') || 'workspace').toLowerCase() === 'outbox' ? 'outbox' : 'workspace';
+    const raw = String(u.searchParams.get('path') || '').trim().replace(/^[/\\]+/, '');
+    if (!raw || raw.includes('..')) return respondJson(res, 400, { ok: false, error: 'invalid path' });
+    const { paths } = syncProjectOutboxDeliverables();
+    const rootDir = path.resolve(scope === 'outbox' ? paths.outboxDir : paths.workspaceDir);
+    const abs = path.resolve(rootDir, raw);
+    const normRoot = process.platform === 'win32' ? rootDir.toLowerCase() : rootDir;
+    const normAbs = process.platform === 'win32' ? abs.toLowerCase() : abs;
+    if (normAbs.indexOf(normRoot + path.sep) !== 0 || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+      return respondJson(res, 404, { ok: false, error: 'file not found' });
+    }
+    const ext = path.extname(abs).toLowerCase();
+    const mimeMap = {
+      '.md': 'text/markdown; charset=utf-8',
+      '.txt': 'text/plain; charset=utf-8',
+      '.csv': 'text/csv; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.html': 'text/html; charset=utf-8',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webm': 'video/webm',
+      '.mp4': 'video/mp4',
+      '.pdf': 'application/pdf',
+    };
+    const stat = fs.statSync(abs);
+    const headers = {
+      'Content-Type': mimeMap[ext] || 'application/octet-stream',
+      'Content-Length': stat.size,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (u.searchParams.get('download') === '1') {
+      headers['Content-Disposition'] = `attachment; filename="${path.basename(abs).replace(/"/g, '')}"`;
+    }
+    res.writeHead(200, headers);
+    return fs.createReadStream(abs).pipe(res);
   } catch (e) {
     return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
   }
@@ -35550,6 +35789,29 @@ async function handleErpRun(req, res) {
   if (!slug) return respondJson(res, 400, { ok: false, error: 'skill slug is required' });
   try {
     const out = await getErpRuntime().runSkill(slug, { agentId });
+    // Mirror any ERP-staged draft into the active project's isolated OUTBOX/ and notify listeners
+    try {
+      const erpDir = path.join(WORKSPACES, 'erp-outbox');
+      const pmPaths = getProjectManager().getProjectPaths();
+      if (fs.existsSync(erpDir) && pmPaths && pmPaths.outboxDir) {
+        fs.mkdirSync(pmPaths.outboxDir, { recursive: true });
+        for (const f of fs.readdirSync(erpDir)) {
+          const src = path.join(erpDir, f);
+          if (!fs.statSync(src).isFile()) continue;
+          const dst = path.join(pmPaths.outboxDir, f);
+          if (!fs.existsSync(dst) || fs.statSync(src).mtimeMs > fs.statSync(dst).mtimeMs + 500) {
+            fs.copyFileSync(src, dst);
+          }
+        }
+        const snap = listActiveProjectOutbox();
+        observer.publish('outbox.updated', {
+          projectId: snap.projectId,
+          filename: slug,
+          itemsCount: snap.items.length,
+          items: snap.items,
+        });
+      }
+    } catch (_) {}
     return respondJson(res, out && out.ok ? 200 : 400, out);
   } catch (e) {
     return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });

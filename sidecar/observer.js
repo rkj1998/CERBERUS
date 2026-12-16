@@ -122,6 +122,15 @@ function observerView(name, payload, ctx) {
       if (p.project && typeof p.project === 'object') v.project = p.project;
       return v;
     }
+    case 'outbox.updated': {
+      const v = Object.assign(base, {
+        projectId: str(p.projectId),
+        filename: str(p.filename),
+        itemsCount: num(p.itemsCount),
+      });
+      if (Array.isArray(p.items)) v.items = p.items;
+      return v;
+    }
     case 'cache.hit': {
       return Object.assign(base, {
         tokensSaved: num(p.tokensSaved),
