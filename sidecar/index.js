@@ -2785,6 +2785,8 @@ function replaceAgentRoster(list) {
         backendId: process.env.STARNET_EXEC_BACKEND || process.env.SKYNET_EXEC_BACKEND || 'local'
       }),
       capabilities: normalizeCapabilitiesList(a && (Array.isArray(a.capabilities) ? a.capabilities : (Array.isArray(a.objects) ? a.objects : undefined)), primary),
+      avatarId: (a && a.avatarId) ? String(a.avatarId).slice(0, 40) : '',
+      avatarColor: (a && a.avatarColor && /^#[0-9a-fA-F]{6}$/.test(String(a.avatarColor))) ? String(a.avatarColor) : '',
       ...(typeof (a && a.baySlot) === 'number' ? { baySlot: a.baySlot } : {}),
       // Class Loadouts S1 (additive): the agent's class SKILL PACKAGE + applied reasoning effort. Old rosters
       // without these load unchanged (skills -> [], reasoningEffort -> null). skills are slugs, deduped + capped.
@@ -2831,7 +2833,7 @@ function loadAgentRoster() {
 // P1.1: the fields saveAgentRoster() rebuilds from the live Map — the KNOWN shape. Preserved unknown fields (any
 // key a newer frontend added that this sidecar doesn't model) are spread UNDER these on save, so they survive a
 // re-save by older code rather than being dropped. agentId is always rebuilt (identity), never preserved raw.
-const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'baySlot', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
+const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'avatarId', 'avatarColor', 'baySlot', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
 // saveAgentRoster(updatedAt?) — persist the live roster. The optional updatedAt is the CLIENT's freshness stamp
 // (from POST /api/roster body.updatedAt); handleRoster passes it after its anti-clobber gate accepts a push, so the
 // stored envelope records the exact stamp we accepted (a later push older than it is refused). Server-internal
@@ -2852,6 +2854,8 @@ function saveAgentRoster(updatedAt) {
         approvalMode: (a.approvalMode === 'full') ? 'full' : 'ask',
         executionProfile: normalizeCerberusProfile(a.executionProfile, { approvalMode: a.approvalMode, backendId: executionEnvironment && executionEnvironment.backendId }),
         capabilities: normalizeCapabilitiesList(a.capabilities, isPrimaryLeadAgent(agentId, a)),
+        avatarId: a.avatarId || '',
+        avatarColor: a.avatarColor || '',
         ...(typeof a.baySlot === 'number' ? { baySlot: a.baySlot } : {}),
         skills: Array.isArray(a.skills) ? a.skills : [],
         reasoningEffort: a.reasoningEffort || null,
@@ -15231,6 +15235,8 @@ const ROUTES = [
   { m: 'POST', exact: '/api/channels/telegram/owner/revoke', h: handleTelegramOwnerRevoke },
   { m: 'GET', exact: '/api/workspace/status', h: handleWorkspaceStatus },
   { m: 'POST', exact: '/api/workspace/import-starnet', h: handleWorkspaceImportStarNet },
+  { m: 'GET', exact: '/api/workspace/layout', h: handleWorkspaceLayoutGet },
+  { m: 'POST', exact: '/api/workspace/layout', h: handleWorkspaceLayoutSave },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
   { m: 'PATCH', rx: /^\/api\/roster\/([A-Za-z0-9_-]{1,40})$/, h: (req, res, m) => handleRosterPatch(req, res, m[1]) },
@@ -23160,8 +23166,70 @@ function formatRosterAgentPublic(agentId, a) {
     approvalMode: (a && a.approvalMode) || 'ask',
     executionProfile: (a && a.executionProfile) || 'trusted-project',
     capabilities: normalizeCapabilitiesList(a && (Array.isArray(a.capabilities) ? a.capabilities : (Array.isArray(a.objects) ? a.objects : undefined)), primary),
+    avatarId: (a && a.avatarId) ? String(a.avatarId) : '',
+    avatarColor: (a && a.avatarColor) ? String(a.avatarColor) : '',
     baySlot: typeof (a && a.baySlot) === 'number' ? a.baySlot : undefined,
   };
+}
+
+const WORKSPACE_LAYOUT_FILE = path.join(WORKSPACES, 'workspace-layout.json');
+const VALID_ENV_THEMES = new Set(['daylight-studio', 'midnight-slate', 'warm-executive', 'emerald-terminal']);
+const VALID_LAYOUT_PRESETS = new Set(['executive-suite', 'high-density-ops', 'minimalist-zen']);
+const VALID_FURNITURE_KINDS = new Set(['desk', 'divider', 'strategy_table', 'server_rack', 'planter', 'holo_table', 'erp_gateway', 'outbox_terminal']);
+
+function readWorkspaceLayout() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(WORKSPACE_LAYOUT_FILE, 'utf8'));
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      return {
+        theme: VALID_ENV_THEMES.has(raw.theme) ? raw.theme : 'midnight-slate',
+        preset: VALID_LAYOUT_PRESETS.has(raw.preset) ? raw.preset : 'executive-suite',
+        items: Array.isArray(raw.items) ? raw.items : null,
+        updatedAt: raw.updatedAt || null,
+      };
+    }
+  } catch (_) {}
+  return { theme: 'midnight-slate', preset: 'executive-suite', items: null, updatedAt: null };
+}
+
+function handleWorkspaceLayoutGet(_req, res) {
+  try {
+    return respondJson(res, 200, Object.assign({ ok: true }, readWorkspaceLayout()));
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+async function handleWorkspaceLayoutSave(req, res) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body;
+  try { body = JSON.parse(await readBody(req, 256 * 1024, res)) || {}; }
+  catch (_) { if (res.headersSent) return; return json(400, { ok: false, error: 'bad json' }); }
+  const prev = readWorkspaceLayout();
+  const theme = (typeof body.theme === 'string' && VALID_ENV_THEMES.has(body.theme)) ? body.theme : prev.theme;
+  const preset = (typeof body.preset === 'string' && VALID_LAYOUT_PRESETS.has(body.preset)) ? body.preset : prev.preset;
+  let items = prev.items;
+  if (Array.isArray(body.items)) {
+    items = body.items
+      .filter((it) => it && typeof it === 'object' && VALID_FURNITURE_KINDS.has(String(it.kind || '')))
+      .slice(0, 120)
+      .map((it) => ({
+        id: String(it.id || ('item_' + crypto.randomBytes(4).toString('hex'))).slice(0, 48),
+        kind: String(it.kind),
+        x: Math.max(-12, Math.min(12, Math.round(Number(it.x) || 0))),
+        z: Math.max(-12, Math.min(12, Math.round(Number(it.z) || 0))),
+        rotation: ((Math.round(Number(it.rotation) || 0) % 4) + 4) % 4,
+        label: String(it.label || '').slice(0, 40),
+      }));
+  }
+  const next = { theme, preset, items, updatedAt: new Date().toISOString() };
+  try {
+    fs.mkdirSync(path.dirname(WORKSPACE_LAYOUT_FILE), { recursive: true });
+    fs.writeFileSync(WORKSPACE_LAYOUT_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
+    return json(200, Object.assign({ ok: true }, next));
+  } catch (e) {
+    return json(500, { ok: false, error: 'could not persist workspace layout: ' + String((e && e.message) || e) });
+  }
 }
 
 function handleWorkspaceStatus(_req, res) {
@@ -23316,6 +23384,10 @@ async function handleRosterPatch(req, res, agentId) {
   const nextCaps = Array.isArray(body.capabilities)
     ? normalizeCapabilitiesList(body.capabilities, primary)
     : normalizeCapabilitiesList(prev.capabilities, primary);
+  const nextAvatarId = typeof body.avatarId === 'string' ? body.avatarId.trim().slice(0, 40) : (prev.avatarId || '');
+  const nextAvatarColor = typeof body.avatarColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.avatarColor.trim())
+    ? body.avatarColor.trim()
+    : (prev.avatarColor || '');
   const nextSystem = typeof body.system === 'string'
     ? body.system
     : (nextPersona ? ((nextRole ? `Role: ${nextRole}\n` : '') + nextPersona) : prev.system);
@@ -23332,6 +23404,8 @@ async function handleRosterPatch(req, res, agentId) {
     approvalMode: nextApproval,
     executionProfile: nextProfile,
     capabilities: nextCaps,
+    avatarId: nextAvatarId,
+    avatarColor: nextAvatarColor,
     ...(typeof nextBaySlot === 'number' ? { baySlot: nextBaySlot } : {})
   });
 
