@@ -1322,6 +1322,7 @@
     // ENFORCED, not requested: calls emitted on it are dropped unexecuted (see GRACE TURN NEVER DISPATCHES).
     const graceEnabled = (limits.grace !== false);
     let graceUsed = false;
+    let wrapUpNudged = false;
     let maxCostUsd = (limits.maxCostUsd != null) ? limits.maxCostUsd : Infinity;
     // UNPRICED SEATBELT (2026-08-21). A metered provider whose model prices to nothing (no catalog pricing,
     // no prices.js row) reconciles every turn at $0, so maxCostUsd above can never fire — the run is
@@ -2855,6 +2856,16 @@
       // (1) GUARDS — before any paid call
       if (signal.aborted) return end('cancelled');
       let graceTurn = false;                              // true only for the ONE turn granted past the ceiling
+      // Milestone G.2: Proactive wrap-up synthesis nudge on step maxIters - 1 (e.g., step 13 of 14) so parallel
+      // sub-agent workers synthesize their verified findings before hitting the step cap or wall-clock timeout.
+      if (!wrapUpNudged && isFinite(maxIters) && maxIters >= 4 && turns === maxIters - 2) {
+        wrapUpNudged = true;
+        messages.push({
+          role: 'system',
+          content: '<wrap_up_synthesis>You are on step ' + (turns + 1) + ' of ' + maxIters + '. Do not start new exploratory searches or broad tool loops. Finish any single essential check if needed and synthesize all verified findings into your final structured response now so your results return cleanly before the step limit.</wrap_up_synthesis>'
+        });
+        nudged('wrap_up_synthesis');
+      }
       if (turns >= maxIters) {                            // per-RUN iteration ceiling
         if (graceUsed || !graceEnabled) return end('max_iters');
         graceUsed = true;                                 // spend ONE grace turn on a final, tool-free answer

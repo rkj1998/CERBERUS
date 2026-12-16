@@ -366,6 +366,9 @@
       contextTokensUsed: int, modelMaxContext: int, recommendedContextLimit: int,
       utilizationPct: num, resetRecommended: bool, mode: str
     }),
+    'captures.updated': obj(['projectId'], {
+      projectId: str, filename: str, capturesCount: int, capture: any
+    }),
     'notify': str,                                  // payload is a bare string
     'stats': any, 'level': any, 'objectives': any,  // listeners read a snapshot the telemetry layer maintains
 

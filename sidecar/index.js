@@ -637,7 +637,7 @@ function applyApiCors(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');   // PATCH: /api/routing/triggers/:id (line triggers)
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,X-Cerberus-Token,X-StarNet-Token,X-Skynet-Token,X-Speech-Deadline-Ms,X-Cerberus-Desk-Proof,X-Cerberus-Desk-Code,X-StarNet-Desk-Proof,X-StarNet-Desk-Code,X-Filename,X-Capture-Kind,X-Capture-Mode,X-Capture-Duration-Ms,X-Capture-Width,X-Capture-Height');   // the desk proof: deskGate + binary capture headers
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,X-Cerberus-Token,X-StarNet-Token,X-Skynet-Token,X-Speech-Deadline-Ms,X-Cerberus-Desk-Proof,X-Cerberus-Desk-Code,X-StarNet-Desk-Proof,X-StarNet-Desk-Code,X-Upload-Id,X-Final,X-Filename,X-Capture-Kind,X-Capture-Mode,X-Capture-Duration-Ms,X-Capture-Width,X-Capture-Height');   // the desk proof: deskGate + binary/chunked capture headers
   res.setHeader('Access-Control-Expose-Headers', 'X-Voice-Provider, X-Voice-Cache, X-Cerberus-Code, X-Cerberus-Digest, X-StarNet-Code, Accept-Ranges, Content-Range');
   res.setHeader('Access-Control-Max-Age', '600');
 }
@@ -998,8 +998,9 @@ const MANAGED_PER_RUN_DEFAULT = num(ENV('BUDGET_MANAGED_PER_RUN'), budgetCaps.DE
 const MAX_CONCURRENT_AGENTS = resolveKnob('maxConcurrentAgents');   // P1-9: env > saved > default
 // Optional per-worker USD ceiling for delegated sub-runs. 0 = ungoverned.
 const ORCH_PER_WORKER = num(ENV('BUDGET_PER_WORKER'), 0);
-// Optional per-worker tool-turn ceiling. 0 inherits the unlimited station policy.
-const ORCH_WORKER_MAX_ITERS = num(ENV('WORKER_MAX_ITERS'), 0);
+// Per-worker tool-turn ceiling (Milestone G.2: defaults to 14 steps with a step-13 wrap-up synthesis prompt in loop.js
+// so parallel sub-agent research workers return cleanly well before the 480s wall-clock timeout).
+const ORCH_WORKER_MAX_ITERS = num(ENV('WORKER_MAX_ITERS'), 14);
 // Background-worker LIVENESS (Step 2 F3, subagents.js checkStalls): a worker that emits no progress (tokens, tool
 // calls/results, cost) for this long is stopped and marked stale. A no-progress check, NOT a duration cap — a worker
 // that keeps producing runs as long as it needs. While one of its tool calls is in flight the longer IN_TOOL window
@@ -15264,6 +15265,7 @@ const ROUTES = [
   { m: 'GET', rx: /^\/api\/agents\/([A-Za-z0-9_-]{1,40})\/context(?:\?.*)?$/, h: (req, res, m) => handleAgentContextGet(req, res, m[1]) },
   { m: 'POST', rx: /^\/api\/agents\/([A-Za-z0-9_-]{1,40})\/context\/reset(?:\?.*)?$/, h: (req, res, m) => handleAgentContextReset(req, res, m[1]) },
   { m: 'GET', exact: '/api/captures', h: handleCapturesList },
+  { m: 'POST', qsplit: '/api/captures/chunk', h: handleCaptureChunk },
   { m: 'POST', qsplit: '/api/captures', h: handleCaptureSave },
   { m: 'GET', qsplit: '/api/captures/file', h: handleCaptureFile },
   { m: 'POST', exact: '/api/captures/open-folder', h: handleCapturesOpenFolder },
@@ -35393,11 +35395,209 @@ async function handleCaptureSave(req, res) {
         items: snap.items,
       });
     } catch (_) {}
+    try {
+      observer.publish('captures.updated', {
+        projectId: activeProj.id,
+        filename: mp4Filename || filename,
+        capturesCount: manifest.length,
+        capture: record,
+      });
+    } catch (_) {}
 
     return respondJson(res, 200, {
       ok: true,
       capture: record,
       folderPath: dir,
+      ffmpegAvailable: checkFfmpegAvailable(),
+      captures: manifest,
+    });
+  } catch (e) {
+    const code = (e && e.statusCode) || 500;
+    return respondJson(res, code, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+// Milestone G.2: Streaming chunked capture upload — appends each MediaRecorder timeslice chunk directly to
+// <activeProject>/OUTBOX/captures/<filename> via fs.appendFileSync without buffering entire videos in memory,
+// and finalizes (optional ffmpeg .mp4 transcode + captures.updated SSE event) when X-Final: 1 arrives.
+const pendingCaptureUploads = new Map();
+
+async function handleCaptureChunk(req, res) {
+  try {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    // Allow generous 64 MB per individual 3s chunk (no overall recording length/size cap)
+    const rawBuf = await readBinaryBuffer(req, 64 * 1024 * 1024);
+
+    const uploadId = String(req.headers['x-upload-id'] || u.searchParams.get('uploadId') || '')
+      .trim()
+      .replace(/[^A-Za-z0-9._-]/g, '')
+      .slice(0, 64);
+    if (!uploadId) {
+      return respondJson(res, 400, { ok: false, error: 'Missing X-Upload-Id header' });
+    }
+
+    const isFinal = String(req.headers['x-final'] || u.searchParams.get('final') || '').trim() === '1';
+    const headerFilename = String(req.headers['x-filename'] || u.searchParams.get('filename') || '').trim();
+    const headerMode = String(req.headers['x-capture-mode'] || u.searchParams.get('mode') || 'stage').trim().toLowerCase();
+    const headerDur = Math.max(0, Number(req.headers['x-capture-duration-ms'] || u.searchParams.get('durationMs') || 0) || 0);
+    const headerW = Math.max(0, Number(req.headers['x-capture-width'] || u.searchParams.get('width') || 0) || 0);
+    const headerH = Math.max(0, Number(req.headers['x-capture-height'] || u.searchParams.get('height') || 0) || 0);
+
+    let entry = pendingCaptureUploads.get(uploadId);
+    if (!entry) {
+      const now = Date.now();
+      const pm = getProjectManager();
+      const activeProj = pm.getActiveProject();
+      const sessIndex = pm.getSessionsIndex(activeProj.id);
+      const activeSess = sessIndex.sessions.find((s) => s.id === sessIndex.activeSessionId) || sessIndex.sessions[0];
+      const dir = path.resolve(getCapturesDir());
+      const mode = headerMode === 'workspace' ? 'workspace' : 'stage';
+      const stamp = formatCaptureTimestamp(now);
+      const safeCustom = headerFilename
+        ? path.basename(headerFilename).replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 96)
+        : '';
+      const ext = /\.mp4$/i.test(safeCustom) ? '.mp4' : '.webm';
+      const filename = safeCustom && /\.(webm|mp4)$/i.test(safeCustom)
+        ? safeCustom
+        : `cereberus-video-${mode}-${stamp}-${uploadId.slice(-8)}${ext}`;
+      const absPath = path.resolve(dir, filename);
+      if (absPath.indexOf(dir + path.sep) !== 0) {
+        return respondJson(res, 400, { ok: false, error: 'invalid capture filename' });
+      }
+      // Start fresh file on first chunk for this uploadId
+      try { if (fs.existsSync(absPath)) fs.unlinkSync(absPath); } catch (_) {}
+      entry = {
+        uploadId,
+        id: 'cap_' + crypto.randomBytes(4).toString('hex'),
+        dir,
+        filename,
+        absPath,
+        ext,
+        mimeType: ext === '.mp4' ? 'video/mp4' : 'video/webm',
+        mode,
+        width: headerW,
+        height: headerH,
+        durationMs: headerDur,
+        bytes: 0,
+        chunks: 0,
+        projectId: activeProj.id,
+        projectName: activeProj.name,
+        sessionId: activeSess ? activeSess.id : '',
+        sessionTitle: activeSess ? activeSess.title : 'Session #1',
+        createdAt: now,
+      };
+      pendingCaptureUploads.set(uploadId, entry);
+    }
+
+    if (headerDur > 0) entry.durationMs = headerDur;
+    if (headerW > 0) entry.width = headerW;
+    if (headerH > 0) entry.height = headerH;
+
+    if (rawBuf && rawBuf.length > 0) {
+      fs.appendFileSync(entry.absPath, rawBuf);
+      entry.bytes += rawBuf.length;
+      entry.chunks += 1;
+    }
+
+    if (!isFinal) {
+      return respondJson(res, 200, {
+        ok: true,
+        finalized: false,
+        uploadId,
+        filename: entry.filename,
+        chunkBytes: rawBuf ? rawBuf.length : 0,
+        totalBytes: entry.bytes,
+        chunks: entry.chunks,
+      });
+    }
+
+    // Finalize upload
+    pendingCaptureUploads.delete(uploadId);
+
+    if (!fs.existsSync(entry.absPath) || entry.bytes === 0) {
+      return respondJson(res, 400, { ok: false, error: 'Empty chunked capture stream' });
+    }
+
+    // Automatically transcode .webm -> .mp4 when ffmpeg is available on PATH
+    let mp4Filename = null;
+    if (entry.ext === '.webm' && checkFfmpegAvailable()) {
+      const targetMp4 = entry.filename.replace(/\.webm$/i, '.mp4');
+      const absMp4 = path.join(entry.dir, targetMp4);
+      try {
+        await new Promise((resolve, reject) => {
+          stationChildProcess.execFile(
+            'ffmpeg',
+            ['-y', '-i', entry.absPath, '-c:v', 'libx264', '-preset', 'fast', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', absMp4],
+            { timeout: 120000 },
+            (err) => (err ? reject(err) : resolve())
+          );
+        });
+        if (fs.existsSync(absMp4) && fs.statSync(absMp4).size > 0) {
+          mp4Filename = targetMp4;
+        }
+      } catch (_) {
+        mp4Filename = null;
+      }
+    }
+
+    const finalBytes = fs.statSync(entry.absPath).size;
+    const now = Date.now();
+    const record = {
+      id: entry.id,
+      filename: entry.filename,
+      mp4Filename,
+      kind: 'video',
+      mode: entry.mode,
+      mimeType: entry.mimeType,
+      bytes: finalBytes,
+      durationMs: entry.durationMs,
+      width: entry.width,
+      height: entry.height,
+      projectId: entry.projectId,
+      projectName: entry.projectName,
+      sessionId: entry.sessionId,
+      sessionTitle: entry.sessionTitle,
+      createdAt: now,
+    };
+
+    const manifest = readCapturesIndex(entry.dir);
+    manifest.unshift(record);
+    writeCapturesIndex(entry.dir, manifest);
+
+    try {
+      chanEmit('workitem.placed', {
+        workitemId: entry.id,
+        queueId: 'outbox',
+        agentId: 'agent',
+        box: `captures/${mp4Filename || entry.filename}`,
+        ts: now,
+      });
+    } catch (_) {}
+    try {
+      const snap = listActiveProjectOutbox();
+      observer.publish('outbox.updated', {
+        projectId: snap.projectId,
+        filename: `captures/${mp4Filename || entry.filename}`,
+        itemsCount: snap.items.length,
+        items: snap.items,
+      });
+    } catch (_) {}
+    try {
+      observer.publish('captures.updated', {
+        projectId: entry.projectId,
+        filename: mp4Filename || entry.filename,
+        capturesCount: manifest.length,
+        capture: record,
+      });
+    } catch (_) {}
+
+    return respondJson(res, 200, {
+      ok: true,
+      finalized: true,
+      uploadId,
+      chunks: entry.chunks,
+      capture: record,
+      folderPath: entry.dir,
       ffmpegAvailable: checkFfmpegAvailable(),
       captures: manifest,
     });

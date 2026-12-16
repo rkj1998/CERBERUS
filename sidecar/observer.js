@@ -131,6 +131,15 @@ function observerView(name, payload, ctx) {
       if (Array.isArray(p.items)) v.items = p.items;
       return v;
     }
+    case 'captures.updated': {
+      const v = Object.assign(base, {
+        projectId: str(p.projectId),
+        filename: str(p.filename),
+        capturesCount: num(p.capturesCount),
+      });
+      if (p.capture && typeof p.capture === 'object') v.capture = p.capture;
+      return v;
+    }
     case 'agent.thinking': {
       const v = Object.assign(base, {
         delta: typeof p.delta === 'string' ? p.delta.slice(0, 4000) : '',
