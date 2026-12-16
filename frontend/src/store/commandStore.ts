@@ -640,6 +640,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       }
       break;
     }
+    case 'roster.updated':
     case 'workspace.updated': {
       void pollRoster();
       void pollWorkspaceStatus();
@@ -733,38 +734,72 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
         try {
           if (argsSummary.trim().startsWith('{')) parsedObj = JSON.parse(argsSummary) as Record<string, unknown>;
         } catch {
-          // non-JSON summary string
+          // non-JSON or truncated JSON summary string
         }
-        const rawTarget = String(
-          parsedObj?.agentId ||
-            parsedObj?.agent ||
-            parsedObj?.worker ||
-            parsedObj?.to ||
-            parsedObj?.target ||
-            (argsSummary.match(/(?:agentId|agent|worker|to|target)\s*[:=]\s*["']?([A-Za-z0-9_-]+)/i)?.[1] ?? '') ||
-            'specialist'
-        ).trim();
-        const matchedAgent =
-          state.agents[rawTarget] ||
-          Object.values(state.agents).find(
-            (a) => a.agentId.toLowerCase() === rawTarget.toLowerCase() || a.label.toLowerCase() === rawTarget.toLowerCase()
-          );
+        const rawTargets: string[] = [];
+        if (parsedObj && Array.isArray(parsedObj.workers) && parsedObj.workers.length) {
+          for (const w of parsedObj.workers) {
+            const candidate =
+              typeof w === 'string'
+                ? w
+                : String((w as Record<string, unknown>)?.agentId || (w as Record<string, unknown>)?.agent || (w as Record<string, unknown>)?.name || '').trim();
+            if (candidate) rawTargets.push(candidate);
+          }
+        }
+        if (!rawTargets.length && parsedObj) {
+          const single = String(
+            parsedObj.agentId || parsedObj.agent || parsedObj.worker || parsedObj.to || parsedObj.target || ''
+          ).trim();
+          if (single) rawTargets.push(single);
+        }
+        if (!rawTargets.length) {
+          const re = /(?:["']?(?:agentId|agent|worker|to|target)["']?\s*[:=]\s*["']?)([A-Za-z0-9_-]{2,40})/gi;
+          let m: RegExpExecArray | null;
+          while ((m = re.exec(argsSummary)) !== null) {
+            const val = m[1].trim();
+            if (val && !rawTargets.includes(val)) rawTargets.push(val);
+          }
+        }
+        const resolvedTargets = rawTargets.map((rt) => {
+          const matched =
+            state.agents[rt] ||
+            Object.values(state.agents).find(
+              (a) => a.agentId.toLowerCase() === rt.toLowerCase() || a.label.toLowerCase() === rt.toLowerCase()
+            );
+          return {
+            id: matched?.agentId || rt,
+            label: matched?.label || rt.toUpperCase(),
+            model: matched?.model,
+          };
+        });
+        const uniqueLabels = Array.from(new Set(resolvedTargets.map((t) => t.label)));
+        const firstTarget = resolvedTargets[0];
         const fromAgent = state.agents[agentId];
+        const firstWorker =
+          parsedObj && Array.isArray(parsedObj.workers) && parsedObj.workers.length && typeof parsedObj.workers[0] === 'object'
+            ? (parsedObj.workers[0] as Record<string, unknown>)
+            : null;
+        const promptRegexMatch = argsSummary.match(/["']?(?:prompt|task|objective|instruction)["']?\s*[:=]\s*["']([^"']{4,240})/i)?.[1];
         const taskSummary = String(
-          parsedObj?.task ||
+          firstWorker?.prompt ||
+            firstWorker?.task ||
+            firstWorker?.objective ||
+            firstWorker?.instruction ||
+            parsedObj?.task ||
             parsedObj?.prompt ||
             parsedObj?.objective ||
             parsedObj?.instruction ||
             parsedObj?.message ||
-            argsSummary ||
-            'Delegated specialist verification task'
+            promptRegexMatch ||
+            (argsSummary && !argsSummary.trim().startsWith('{') ? argsSummary : '') ||
+            `Delegated task to ${uniqueLabels.join(', ') || 'specialist'}`
         ).trim();
         handoff = {
           fromAgentId: agentId,
           fromLabel: fromAgent?.label || agentId.toUpperCase(),
-          toAgentId: matchedAgent?.agentId || rawTarget,
-          toLabel: matchedAgent?.label || rawTarget.toUpperCase(),
-          model: matchedAgent?.model || (parsedObj?.model ? String(parsedObj.model) : undefined),
+          toAgentId: firstTarget?.id || 'specialist',
+          toLabel: uniqueLabels.length ? uniqueLabels.join(', ') : 'SPECIALIST',
+          model: firstTarget?.model || (parsedObj?.model ? String(parsedObj.model) : undefined),
           taskSummary,
         };
       }

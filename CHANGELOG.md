@@ -4,6 +4,18 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone F.2 — Purge User-Facing StarNet Leaks & Fix Native Cereberus Project Provisioning (2026-12-16)
+- **Full User-Facing & LLM-Facing StarNet Purge (`sidecar/`, `shared/`, `frontend/app/`, `frontend/src/components/InspectorDrawer.tsx`, `sidecar/manual.js`):**
+  - Replaced all user-facing and LLM-facing `"StarNet"` / `"STARNET"` prose strings across 225 files (system prompts, tool descriptions, personas, refusal/error messages, diagnostics, and Inspector workspace import copy) with **Cereberus**, while preserving internal legacy env/header compatibility and `workspace-candidates.js` migration paths.
+  - Rewrote `sidecar/manual.js` into the native `<cereberus_operator_manual>` describing the 3D Command Center, isolated projects, zero-trust approvals, and native provisioning tools.
+- **Native Provisioning Serialization, Project-Scoped Persistence & Legacy Bridge Removal (`sidecar/tools/builtin/overseer-provisioning.js`, `sidecar/capability/registry.js`, `sidecar/tools/builtin/orchestration.js`, `sidecar/index.js`):**
+  - Fixed `propose_crew_setup`, `provision_crew_and_rooms`, and `modify_workspace_build` to declare `schema` (instead of `parameters`), set `briefExempt: true`, and return structured `{ content: JSON.stringify(...), summary, control }` tool results instead of raw objects (`[object Object]`).
+  - Guaranteed `saveAgentRoster()`, `executeProvisionCrewAndRooms()`, `executeModifyWorkspaceBuild()`, and `POST /api/elicitation/submit` persist new specialists and 3D cubicles directly into the active project's isolated `roster.json` and `workspace-layout.json` and broadcast both `roster.updated` and `workspace.updated` SSE events.
+  - Removed broken legacy browser-station bridge tools (`team.summon`, `station.status`, `team.config`, `station.layout`, etc.) from `CAP_REGISTRY.orchestrator` and rewrote the `[ORCHESTRATION]` system prompt so OVERSEER always uses Cereberus's native `propose_crew_setup`, `provision_crew_and_rooms`, `modify_workspace_build`, and `team.dispatch` tools.
+- **Explicit Worker Callsigns on Delegation Rows & Live `roster.updated` Sync (`frontend/src/store/commandStore.ts`, `frontend/src/components/TranscriptCards.tsx`):**
+  - Wired `roster.updated` alongside `workspace.updated` in `commandStore.ts` so `ACTIVE CREW` and 3D cubicles refresh immediately upon provisioning.
+  - Upgraded `team_dispatch` / `AgentHandoffCard` / `ToolCallCard` target extraction (supporting multi-worker arrays and truncated JSON summaries) to render explicit worker callsigns (e.g., `Delegated to WEB-RESEARCHER, COMPETITOR-ANALYST`).
+
 ### Milestone G — Built-In Screen Recorder & HD Screenshot Capture for Demo & Pitch Decks (2026-12-16)
 - **Automatic Project Outbox Capture Storage & Optional FFmpeg Transcoding (`sidecar/index.js`):**
   - Added `GET /api/captures`, `POST /api/captures` (raw binary up to 150 MB + base64 JSON fallback), `GET /api/captures/file`, and `POST /api/captures/open-folder`, saving timestamped `.png` screenshots and `.webm` recordings (plus automatic `.mp4` H.264/yuv420p conversion when `ffmpeg` is present on `PATH`) directly into the active project's `OUTBOX/captures/` folder with project & session metadata (`captures-index.json`).

@@ -176,20 +176,33 @@ export function humanizeToolCall(
 
   // Sub-agent delegation
   if (n.includes('team') || n.includes('dispatch') || n.includes('spawn')) {
-    let targetName = 'specialist';
+    const names: string[] = [];
     if (obj) {
       if (Array.isArray(obj.workers) && obj.workers.length) {
-        const names = obj.workers
-          .map((w) => (typeof w === 'string' ? w : String((w as Record<string, unknown>)?.agentId || (w as Record<string, unknown>)?.name || '')))
-          .filter(Boolean);
-        if (names.length) targetName = names.map((x) => x.toUpperCase()).join(', ');
+        for (const w of obj.workers) {
+          const candidate =
+            typeof w === 'string'
+              ? w
+              : String((w as Record<string, unknown>)?.agentId || (w as Record<string, unknown>)?.agent || (w as Record<string, unknown>)?.name || '').trim();
+          if (candidate) names.push(candidate.toUpperCase());
+        }
       } else {
         const single = obj.agentId || obj.agent || obj.worker || obj.to || obj.target;
-        if (single) targetName = String(single).toUpperCase();
+        if (single) names.push(String(single).trim().toUpperCase());
       }
     }
+    if (!names.length && rawArgs) {
+      const re = /(?:["']?(?:agentId|agent|worker|to|target)["']?\s*[:=]\s*["']?)([A-Za-z0-9_-]{2,40})/gi;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(rawArgs)) !== null) {
+        const up = m[1].trim().toUpperCase();
+        if (up && !names.includes(up)) names.push(up);
+      }
+    }
+    const uniqueNames = Array.from(new Set(names));
+    const targetName = uniqueNames.length ? uniqueNames.join(', ') : 'specialist';
     return {
-      humanLabel: `Delegated verification to ${targetName}`,
+      humanLabel: `Delegated to ${targetName}`,
       Icon: Bot,
       tone: 'text-amber-200 border-amber-500/35 bg-amber-950/25',
       formattedJson,
@@ -377,7 +390,9 @@ export function AgentHandoffCard({
       const txt = obj.task || obj.prompt || obj.objective || obj.instruction || obj.message;
       if (txt) return String(txt);
     }
-    return `Delegated specialist verification to ${handoff.toLabel}`;
+    const promptMatch = raw.match(/["']?(?:prompt|task|objective|instruction)["']?\s*[:=]\s*["']([^"']{4,240})/i)?.[1];
+    if (promptMatch) return promptMatch;
+    return `Delegated task to ${handoff.toLabel}`;
   }, [handoff.taskSummary, handoff.toLabel]);
 
   // Clean human-readable handoff row when Dev Logs is OFF
