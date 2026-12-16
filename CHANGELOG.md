@@ -4,6 +4,16 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone I — Central Executive Cubicle, LED Edge Status Lighting & Live Agent Web Browser Viewport (2026-12-16)
+- **Architectural Studio Overhaul — Zero Glowing Cylinders (`frontend/src/scene/AgentPod.tsx`, `CommandScene.tsx`, `OperationsComplex.tsx`, `DataConduits.tsx`, `CrewAvatar.tsx`, `PlacementSlots.tsx`, `layout.ts`, `workspacePresets.ts`):**
+  - Completely removed the central glowing energy cylinder (`CentralCore` tube), glowing floor concentric rings, and all glowing capability pylons (`WEB / SEARCH`, `HEADLESS BROWSER`, `WORKSPACE FS`, `SHELL EXEC`, `OUTBOX`, `MCP`) from the 3D scene.
+  - Built a spacious **Central Executive Command Cubicle** at `[0, 0, 0]` for the primary **OVERSEER** featuring frosted-glass & brushed-slate partition walls, wide open front entrance, L-shaped dual-monitor executive command desk, and the **CEREBERUS** hound crest inlaid cleanly on the cubicle floor.
+  - Replaced specialist cylindrical pods with 3-sided frosted-glass & slate architectural cubicles facing the central hub, and added live **Cubicle Rim & Partition Edge Accent Lighting** to every cubicle (subtle ambient trim when idle, smooth pulsing cyan/emerald LED trim when working/streaming, warm amber trim when awaiting approval, and crimson alert on error).
+- **Live Agent Web Browser & Search Stream (`sidecar/index.js`, `sidecar/observer.js`, `shared/events.js`, `frontend/src/components/LiveBrowserModal.tsx`, `TopBar.tsx`, `commandStore.ts`, `api.ts`):**
+  - Added structured `browser.activity` SSE events (`action: search | visit | extract`, `query`, `url`, `title`, `status`, `durationMs`, `extractedPreview`, extracted `links`, and optional `screenshotDataUrl`) whenever any lead or sub-agent invokes `web_search`, `web_fetch`, or `browser_*` tools.
+  - Added `GET /api/browser/session`, `POST /api/browser/live-capture` (toggle for optional background Playwright/Chromium page screenshots on `web_fetch`), and `POST /api/browser/session/clear`.
+  - Built `LiveBrowserModal.tsx` and a **Web View** TopBar button (with live pulsing activity badge) supporting full modal and compact Picture-in-Picture (PiP) auto-pop modes, address bar, clickable session history strip, live Chromium frame or formatted Live Reader Preview, and an **Extracted Links & Sources** side strip.
+
 ### Milestone G.2 — Streaming Chunked Capture Upload & 14-Step Sub-Agent Wrap-Up Cap (2026-12-16)
 - **Streaming Chunked Capture Upload (`sidecar/index.js`, `sidecar/observer.js`, `shared/events.js`, `frontend/src/lib/api.ts`, `frontend/src/components/CaptureControls.tsx`):**
   - Added `POST /api/captures/chunk` accepting raw `application/octet-stream` chunks with `X-Upload-Id`, `X-Filename`, and `X-Final: 1` headers, appending each chunk directly to `<activeProject>/OUTBOX/captures/<filename>` via `fs.appendFileSync` without buffering entire videos in memory, and triggering optional `ffmpeg` `.mp4` transcoding + `captures.updated` and `outbox.updated` SSE events on finalization.

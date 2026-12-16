@@ -11,6 +11,7 @@ import {
   FolderKanban,
   FolderPlus,
   GitBranch,
+  Globe,
   Hammer,
   Inbox,
   LayoutDashboard,
@@ -94,7 +95,7 @@ export function TopBar() {
         <span className="h-3.5 w-px shrink-0 bg-slate-700/70" />
 
         {/* Project & Session Switcher Dropdown */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -105,7 +106,7 @@ export function TopBar() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-100"
           >
             <FolderKanban className="h-3 w-3 shrink-0 text-cyan-400" />
-            <span className="max-w-[8rem] truncate font-semibold">
+            <span className="max-w-[6.5rem] truncate font-semibold 2xl:max-w-[9rem]">
               {activeProject?.name || 'Default Workspace'}
             </span>
             {activeSession && (
@@ -371,8 +372,8 @@ export function TopBar() {
       </div>
 
       {/* Center: View Mode Switcher (motion layoutId) + Camera Presets */}
-      <div className="pointer-events-auto flex items-center gap-2">
-        <div className="relative flex items-center rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 p-1 shadow-lg backdrop-blur-xl">
+      <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+        <div className="relative flex shrink-0 items-center rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 p-1 shadow-lg backdrop-blur-xl">
           {VIEW_MODES.map((m) => {
             const active = store.viewMode === m.id;
             return (
@@ -380,7 +381,7 @@ export function TopBar() {
                 key={m.id}
                 type="button"
                 onClick={() => commandActions.setViewMode(m.id)}
-                className={`relative z-10 flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
+                className={`relative z-10 flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 font-mono text-[10.5px] transition ${
                   active ? 'text-cyan-100' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -403,7 +404,7 @@ export function TopBar() {
         </div>
 
         {store.viewMode === '3d' && (
-          <div className="hidden items-center gap-1 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 p-1 shadow-lg backdrop-blur-xl xl:flex">
+          <div className="hidden items-center gap-1 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 p-1 shadow-lg backdrop-blur-xl 2xl:flex">
             <Camera className="mx-1.5 h-3.5 w-3.5 text-slate-400" />
             {PRESETS.map((p) => {
               const active = store.cameraPreset === p.id;
@@ -481,6 +482,31 @@ export function TopBar() {
         >
           <CalendarClock className="h-3 w-3 text-sky-400" />
           <span className="hidden 2xl:inline">Cron</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => commandActions.setBrowserModalOpen(true)}
+          title="Live Agent Web Browser — Watch real-time searches, visited URLs & page previews"
+          aria-label="Live Agent Web View"
+          className={`relative inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+            store.browserActivities.some((b) => b.status === 'loading')
+              ? 'border-cyan-400/75 bg-cyan-500/20 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.35)]'
+              : store.browserModalOpen || store.browserPipMode
+                ? 'border-cyan-400/60 bg-cyan-950/50 text-cyan-100'
+                : 'border-slate-700/70 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50 hover:text-cyan-100'
+          }`}
+        >
+          {store.browserActivities.some((b) => b.status === 'loading') && (
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-300 shadow-[0_0_8px_#22d3ee]" />
+          )}
+          <Globe className="h-3 w-3 text-cyan-400" />
+          <span className="hidden xl:inline">Web View</span>
+          {store.browserActivities.length > 0 && (
+            <span className="rounded bg-cyan-500/20 px-1 text-[9px] text-cyan-200">
+              {store.browserActivities.length}
+            </span>
+          )}
         </button>
 
         <button

@@ -6,6 +6,7 @@ import {
   apiFetch,
   cancelRun,
   clearAgentCache,
+  clearBrowserSession,
   connectChannel,
   createCronJob,
   createProjectApi,
@@ -15,6 +16,7 @@ import {
   deleteSessionApi,
   disconnectChannel,
   fetchAutonomyPosture,
+  fetchBrowserSession,
   fetchCacheStats,
   fetchChannelsStatus,
   fetchConnectors,
@@ -43,6 +45,7 @@ import {
   saveAutonomyPosture,
   saveErpPolicies,
   saveWorkspaceLayout,
+  setBrowserLiveCapture,
   speakStationText,
   steerAgentRun,
   streamAgentRun,
@@ -66,6 +69,7 @@ import type {
   AgentTransit,
   AgentVisualState,
   AutonomyPosture,
+  BrowserActivityEntry,
   BudgetSnapshot,
   BuildToolMode,
   BusinessDiffRow,
@@ -174,6 +178,13 @@ export interface CommandState {
   connectorsModalOpen: boolean;
   schedulesModalOpen: boolean;
   outboxModalOpen: boolean;
+  browserModalOpen: boolean;
+  browserPipMode: boolean;
+  browserAutoPip: boolean;
+  browserLiveCaptureEnabled: boolean;
+  browserPlaywrightAvailable: boolean;
+  browserActivities: BrowserActivityEntry[];
+  selectedBrowserActivityId: string | null;
   placementMode: boolean;
   environmentTheme: EnvironmentThemeId;
   workspacePreset: WorkspacePresetId;
@@ -293,6 +304,13 @@ let state: CommandState = {
   connectorsModalOpen: false,
   schedulesModalOpen: false,
   outboxModalOpen: false,
+  browserModalOpen: false,
+  browserPipMode: false,
+  browserAutoPip: true,
+  browserLiveCaptureEnabled: false,
+  browserPlaywrightAvailable: false,
+  browserActivities: [],
+  selectedBrowserActivityId: null,
   placementMode: false,
   environmentTheme: 'midnight-slate',
   workspacePreset: 'department-cubicles',
@@ -883,6 +901,30 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       void pollOutbox();
       break;
     }
+    case 'browser.activity': {
+      const eventProjectId = typeof p.projectId === 'string' ? p.projectId.trim() : '';
+      if (eventProjectId && state.activeProjectId && eventProjectId !== state.activeProjectId) {
+        break;
+      }
+      const entry = normalizeBrowserActivity(p);
+      if (!entry.id) break;
+      const existingIdx = state.browserActivities.findIndex((b) => b.id === entry.id);
+      const nextList =
+        existingIdx >= 0
+          ? state.browserActivities.map((b, idx) => (idx === existingIdx ? entry : b))
+          : [entry, ...state.browserActivities].slice(0, 80);
+      const shouldAutoPopPip =
+        state.browserAutoPip &&
+        !state.browserModalOpen &&
+        !state.browserPipMode &&
+        entry.status === 'loading';
+      setState({
+        browserActivities: nextList,
+        selectedBrowserActivityId: entry.id,
+        ...(shouldAutoPopPip ? { browserPipMode: true } : {}),
+      });
+      break;
+    }
     case 'cache.hit': {
       const tokensSaved = Number(p.tokensSaved || 0);
       const usdSaved = Number(p.usdSaved || 0);
@@ -1177,6 +1219,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       void pollRoster(true);
       void pollWorkspaceStatus();
       void pollCacheStats();
+      void pollBrowserSession();
       break;
     }
     case 'agent.context.updated': {
@@ -1718,6 +1761,58 @@ async function pollCacheStats(): Promise<void> {
   }
 }
 
+function normalizeBrowserActivity(raw: Record<string, unknown>): BrowserActivityEntry {
+  const act = String(raw.action || 'visit');
+  const st = String(raw.status || 'done');
+  const rawLinks = Array.isArray(raw.links) ? (raw.links as Array<Record<string, unknown>>) : [];
+  return {
+    id: String(raw.id || ''),
+    projectId: String(raw.projectId || state.activeProjectId || 'default'),
+    agentId: String(raw.agentId || 'agent'),
+    agentLabel: String(raw.agentLabel || raw.agentId || 'OVERSEER').toUpperCase(),
+    runId: String(raw.runId || ''),
+    toolName: String(raw.toolName || ''),
+    action: act === 'search' ? 'search' : act === 'extract' ? 'extract' : 'visit',
+    query: String(raw.query || ''),
+    url: String(raw.url || ''),
+    title: String(raw.title || raw.query || raw.url || 'Web Activity'),
+    status: st === 'loading' ? 'loading' : st === 'error' ? 'error' : 'done',
+    durationMs: Number(raw.durationMs || 0),
+    extractedPreview: String(raw.extractedPreview || ''),
+    links: rawLinks
+      .filter((l) => l && typeof l.url === 'string')
+      .map((l) => ({
+        title: String(l.title || l.url || ''),
+        url: String(l.url || ''),
+        snippet: l.snippet ? String(l.snippet) : undefined,
+      })),
+    screenshotDataUrl:
+      typeof raw.screenshotDataUrl === 'string' && raw.screenshotDataUrl.startsWith('data:image/')
+        ? raw.screenshotDataUrl
+        : undefined,
+    ts: Number(raw.ts || Date.now()),
+  };
+}
+
+async function pollBrowserSession(): Promise<void> {
+  try {
+    const res = await fetchBrowserSession();
+    if (!res.ok) return;
+    const entries = res.entries.map(normalizeBrowserActivity).filter((e) => Boolean(e.id));
+    setState({
+      browserActivities: entries,
+      browserLiveCaptureEnabled: res.liveCaptureEnabled,
+      browserPlaywrightAvailable: res.playwrightAvailable,
+      selectedBrowserActivityId:
+        state.selectedBrowserActivityId && entries.some((e) => e.id === state.selectedBrowserActivityId)
+          ? state.selectedBrowserActivityId
+          : entries[0]?.id || null,
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
 export function startCommandStore(): void {
   if (started) return;
   started = true;
@@ -1731,6 +1826,7 @@ export function startCommandStore(): void {
   void pollConnectorsAndChannels();
   void pollSchedules();
   void pollOutbox();
+  void pollBrowserSession();
   reconnectSse();
   pollTimer = window.setInterval(() => {
     void pollSnapshots();
@@ -1813,6 +1909,42 @@ export const commandActions = {
   setOutboxModalOpen(open: boolean) {
     setState({ outboxModalOpen: open });
     if (open) void pollOutbox();
+  },
+  setBrowserModalOpen(open: boolean) {
+    setState({
+      browserModalOpen: open,
+      ...(open ? { browserPipMode: false } : {}),
+    });
+    if (open) void pollBrowserSession();
+  },
+  setBrowserPipMode(pip: boolean) {
+    setState({
+      browserPipMode: pip,
+      ...(pip ? { browserModalOpen: false } : {}),
+    });
+    if (pip) void pollBrowserSession();
+  },
+  setBrowserAutoPip(enabled: boolean) {
+    setState({ browserAutoPip: enabled });
+  },
+  selectBrowserActivity(id: string | null) {
+    setState({ selectedBrowserActivityId: id });
+  },
+  async toggleBrowserLiveCapture(enabled: boolean) {
+    const res = await setBrowserLiveCapture(enabled);
+    if (res.ok) {
+      setState({
+        browserLiveCaptureEnabled: res.liveCaptureEnabled,
+        browserPlaywrightAvailable: res.playwrightAvailable,
+      });
+    }
+  },
+  async clearBrowserActivities() {
+    await clearBrowserSession();
+    setState({ browserActivities: [], selectedBrowserActivityId: null });
+  },
+  refreshBrowserSession() {
+    void pollBrowserSession();
   },
   togglePlacementMode() {
     setState({ placementMode: !state.placementMode });

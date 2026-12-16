@@ -1011,6 +1011,60 @@ export async function openCapturesFolder(): Promise<{ ok: boolean; folderPath?: 
   return { ok: Boolean(res.ok && data.ok !== false), folderPath: data.folderPath, error: data.error };
 }
 
+// ---- Milestone I: Live Agent Web Browser & Search Stream ----
+export async function fetchBrowserSession(): Promise<{
+  ok: boolean;
+  projectId: string;
+  liveCaptureEnabled: boolean;
+  playwrightAvailable: boolean;
+  entries: Array<Record<string, unknown>>;
+}> {
+  const res = await apiFetch('/api/browser/session');
+  if (!res.ok) {
+    return { ok: false, projectId: '', liveCaptureEnabled: false, playwrightAvailable: false, entries: [] };
+  }
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    projectId?: string;
+    liveCaptureEnabled?: boolean;
+    playwrightAvailable?: boolean;
+    entries?: Array<Record<string, unknown>>;
+  };
+  return {
+    ok: Boolean(data.ok),
+    projectId: String(data.projectId || ''),
+    liveCaptureEnabled: Boolean(data.liveCaptureEnabled),
+    playwrightAvailable: Boolean(data.playwrightAvailable),
+    entries: Array.isArray(data.entries) ? data.entries : [],
+  };
+}
+
+export async function setBrowserLiveCapture(enabled: boolean): Promise<{
+  ok: boolean;
+  liveCaptureEnabled: boolean;
+  playwrightAvailable: boolean;
+}> {
+  const res = await apiFetch('/api/browser/live-capture', {
+    method: 'POST',
+    body: JSON.stringify({ enabled }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    liveCaptureEnabled?: boolean;
+    playwrightAvailable?: boolean;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    liveCaptureEnabled: Boolean(data.liveCaptureEnabled),
+    playwrightAvailable: Boolean(data.playwrightAvailable),
+  };
+}
+
+export async function clearBrowserSession(): Promise<boolean> {
+  const res = await apiFetch('/api/browser/session/clear', { method: 'POST', body: '{}' });
+  return res.ok;
+}
+
 // ---- Phase 6 / Milestone G.1: Project-Scoped Outbox & Workspace Files ----
 export async function fetchOutbox(): Promise<Array<Record<string, unknown>>> {
   const res = await apiFetch('/api/outbox');

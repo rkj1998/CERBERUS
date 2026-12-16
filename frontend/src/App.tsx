@@ -14,6 +14,7 @@ import { CrewBuilderModal } from './components/CrewBuilderModal';
 import { ConnectorsChannelsModal } from './components/ConnectorsChannelsModal';
 import { SchedulesModal } from './components/SchedulesModal';
 import { OutboxModal } from './components/OutboxModal';
+import { LiveBrowserModal } from './components/LiveBrowserModal';
 import { DecisionStageModal } from './components/DecisionStageModal';
 import { MissionHomeModal } from './components/MissionHomeModal';
 import { StartupSplash } from './components/StartupSplash';
@@ -88,6 +89,7 @@ export function App() {
       <ConnectorsChannelsModal />
       <SchedulesModal />
       <OutboxModal />
+      <LiveBrowserModal />
     </div>
   );
 }

@@ -402,6 +402,31 @@ export interface CaptureRecord {
   createdAt: number;
 }
 
+export interface BrowserActivityLink {
+  title: string;
+  url: string;
+  snippet?: string;
+}
+
+export interface BrowserActivityEntry {
+  id: string;
+  projectId: string;
+  agentId: string;
+  agentLabel: string;
+  runId: string;
+  toolName: string;
+  action: 'search' | 'visit' | 'extract';
+  query: string;
+  url: string;
+  title: string;
+  status: 'loading' | 'done' | 'error';
+  durationMs: number;
+  extractedPreview: string;
+  links: BrowserActivityLink[];
+  screenshotDataUrl?: string;
+  ts: number;
+}
+
 export interface OutboxItem {
   name: string;
   ext: string;
