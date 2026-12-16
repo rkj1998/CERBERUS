@@ -4,6 +4,17 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone H — Resizable Transcript Drawer, Auto-Expanding Prompt Composer, Rich Multi-Agent Thinking/Delegation Cards & Transcript Export (2026-12-16)
+- **Live Reasoning & Enriched Multi-Agent Delegation Telemetry (`sidecar/providers/openai-compatible.js`, `anthropic.js`, `gemini.js`, `sidecar/loop.js`, `sidecar/tools/builtin/orchestration.js`, `sidecar/observer.js`, `shared/events.js`, `sidecar/index.js`):**
+  - Added streaming `agent.thinking` emission capturing `reasoning_content`, `reasoning`, `reasoning_details`, Anthropic `thinking_delta`, Gemini `thought` parts, and incremental inline `<think>...</think>` tag splitting (stripping `<think>` blocks cleanly out of visible answer tokens).
+  - Emitted enriched per-worker `team.dispatch` SSE events (`phase: 'start' | 'end'`) carrying `targetAgent`, `targetLabel`, `model`, `assignedTask`, `thinkingTrace`, `toolCallsSummary`, `findings`, `tokens`, `costUsd`, and `durationMs`.
+  - Added `POST /api/transcripts/export` saving `.md` and `.json` exports directly into `<activeProject>/OUTBOX/transcripts/` and emitting `outbox.updated`.
+- **Resizable Transcript Drawer, Auto-Expanding Composer, Rich Cards & Export (`frontend/src/components/InspectorDrawer.tsx`, `CommandBar.tsx`, `TranscriptCards.tsx`, `commandStore.ts`, `api.ts`, `cerberus.ts`):**
+  - Added a left-edge drag-to-resize handle (`340px`–`65vw`, persisted in `localStorage`) and a **Wide / Compact** header toggle on `InspectorDrawer.tsx`.
+  - Upgraded `CommandBar.tsx` from a single-line input to an auto-expanding `<textarea>` (`44px`–`220px`, growing smoothly upward) with `Enter` to submit, `Shift + Enter` for newlines, and a quick Clear (`×`) button.
+  - Added `ThinkingAccordion` (live streaming + collapsible) on both Overseer responses and sub-agent delegation cards, plus rich `AgentHandoffCard` rendering **Assigned Directive**, **Thinking Process**, **Tools Invoked**, and expandable formatted Markdown **Sub-Agent Findings & Output** with token/cost/duration pills.
+  - Added an **Export** header menu (`Export Markdown (.md)` and `Export Full JSON (.json)`) triggering instant browser downloads while persisting copies into `<activeProject>/OUTBOX/transcripts/`.
+
 ### Milestone G.1 — Project-Scoped Outbox, Active Project Files & WebView2 Recording Reliability (2026-12-16)
 - **Project-Scoped Outbox, `fs.write` `OUTBOX/` Resolution & `/api/files` (`sidecar/index.js`, `sidecar/tools/builtin/fs.js`, `sidecar/observer.js`, `shared/events.js`):**
   - Updated `GET /api/outbox`, `GET /api/outbox/:filename`, and `GET /api/outbox/file` to read strictly from the currently active project's isolated `OUTBOX/` directory (`activeProject.outboxDir`) while automatically migrating/surfacing any files written into `<activeProject>/workspace/OUTBOX/`.

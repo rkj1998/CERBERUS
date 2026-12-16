@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Bot,
+  Brain,
   Building2,
   Check,
   CheckCircle2,
@@ -364,6 +365,115 @@ export function ToolCallCard({
   );
 }
 
+export function ThinkingAccordion({
+  trace,
+  streaming = false,
+  label = 'Thinking Process',
+}: {
+  trace?: string;
+  streaming?: boolean;
+  label?: string;
+}) {
+  const [open, setOpen] = useState(Boolean(streaming));
+  const clean = String(trace || '').trim();
+
+  useEffect(() => {
+    if (streaming) setOpen(true);
+  }, [streaming]);
+
+  if (!clean && !streaming) return null;
+
+  const charCount = clean.length;
+  return (
+    <div className="border-b border-violet-500/20 bg-violet-950/15">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left font-mono text-[10px] text-violet-200 transition hover:bg-violet-500/10"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          {open ? <ChevronDown className="h-3 w-3 shrink-0 text-violet-300" /> : <ChevronRight className="h-3 w-3 shrink-0 text-violet-300" />}
+          <Brain className="h-3 w-3 shrink-0 text-violet-400" />
+          <span className="truncate font-semibold tracking-wide">{label}</span>
+          {streaming && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/25 px-1.5 py-0.5 text-[8.5px] font-semibold uppercase text-violet-200">
+              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+              Streaming
+            </span>
+          )}
+        </span>
+        <span className="shrink-0 text-[9px] text-violet-300/75">
+          {charCount > 0 ? `${charCount.toLocaleString()} chars` : 'Thinking…'} · {open ? 'Collapse' : 'Expand'}
+        </span>
+      </button>
+      {open && (
+        <div className="max-h-52 overflow-y-auto border-t border-violet-500/15 bg-slate-950/75 px-3 py-2 font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap break-words text-violet-100/85">
+          {clean || 'Reasoning stream active…'}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CompactMarkdownPreview({ text }: { text: string }) {
+  const blocks = useMemo(() => parseMarkdownBlocks(text), [text]);
+  return (
+    <div className="space-y-1.5 text-[11.5px] leading-relaxed text-slate-200">
+      {blocks.map((b, idx) => {
+        if (b.kind === 'heading') {
+          return (
+            <div key={idx} className="pt-0.5 font-mono text-[10.5px] font-semibold tracking-wide text-cyan-200">
+              {renderInlineMarkdown(b.text)}
+            </div>
+          );
+        }
+        if (b.kind === 'list') {
+          return (
+            <ul key={idx} className="list-disc space-y-0.5 pl-4 text-[11px] text-slate-200">
+              {b.items.map((li, j) => (
+                <li key={j}>{renderInlineMarkdown(li)}</li>
+              ))}
+            </ul>
+          );
+        }
+        if (b.kind === 'table') {
+          return (
+            <div key={idx} className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/75">
+              <table className="w-full border-collapse font-mono text-[9.5px]">
+                <thead>
+                  <tr className="border-b border-slate-800 bg-slate-900/90 text-left text-slate-300">
+                    {b.headers.map((h, hi) => (
+                      <th key={hi} className="px-2 py-1 font-semibold">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.rows.map((row, ri) => (
+                    <tr key={ri} className="border-b border-slate-800/60 last:border-b-0">
+                      {row.map((cell, ci) => (
+                        <td key={ci} className="px-2 py-1 text-slate-200">
+                          {renderInlineMarkdown(cell)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+        return (
+          <p key={idx} className="whitespace-pre-wrap break-words text-[11.5px] text-slate-200">
+            {renderInlineMarkdown(b.text)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AgentHandoffCard({
   item,
   devLogsEnabled = false,
@@ -371,13 +481,16 @@ export function AgentHandoffCard({
   item: TranscriptEntry;
   devLogsEnabled?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [findingsOpen, setFindingsOpen] = useState(false);
+  const [rawOpen, setRawOpen] = useState(false);
   const handoff = item.handoff;
   if (!handoff) return <ToolCallCard item={item} devLogsEnabled={devLogsEnabled} />;
 
   const status = item.status || 'done';
-  const dur = formatDuration(item.durationMs);
-  const cleanSummary = useMemo(() => {
+  const dur = formatDuration(handoff.durationMs || item.durationMs);
+  const assignedDirective = useMemo(() => {
+    const direct = String(handoff.assignedTask || '').trim();
+    if (direct) return direct;
     const raw = String(handoff.taskSummary || '').trim();
     if (!raw.startsWith('{') && !raw.startsWith('[')) return raw;
     const obj = tryParseJson(raw);
@@ -393,64 +506,40 @@ export function AgentHandoffCard({
     const promptMatch = raw.match(/["']?(?:prompt|task|objective|instruction)["']?\s*[:=]\s*["']([^"']{4,240})/i)?.[1];
     if (promptMatch) return promptMatch;
     return `Delegated task to ${handoff.toLabel}`;
-  }, [handoff.taskSummary, handoff.toLabel]);
+  }, [handoff.assignedTask, handoff.taskSummary, handoff.toLabel]);
 
-  // Clean human-readable handoff row when Dev Logs is OFF
-  if (!devLogsEnabled) {
-    return (
-      <div className="rounded-xl border border-amber-400/35 bg-amber-950/18 px-3 py-2 text-[11px]">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <Bot className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-            <span className="truncate font-medium text-amber-100">
-              Delegated to {handoff.toLabel}
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5 font-mono">
-            {dur && (
-              <span className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-slate-400">
-                {dur}
-              </span>
-            )}
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase ${
-                status === 'running'
-                  ? 'bg-cyan-500/20 text-cyan-200'
-                  : status === 'error'
-                    ? 'bg-rose-500/20 text-rose-200'
-                    : 'bg-emerald-500/20 text-emerald-200'
-              }`}
-            >
-              {status === 'running' && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
-              {status === 'running' ? 'Active' : status === 'error' ? 'Failed' : 'Verified'}
-            </span>
-          </div>
-        </div>
-        <div className="mt-1 line-clamp-2 text-[10.5px] leading-snug text-slate-300">
-          {cleanSummary}
-        </div>
-      </div>
-    );
-  }
+  const findingsText = String(handoff.findings || handoff.output || item.resultPreview || '').trim();
+  const toolsUsed = Array.isArray(handoff.toolCallsSummary) ? handoff.toolCallsSummary : [];
 
   return (
-    <div className="overflow-hidden rounded-xl border border-amber-400/45 bg-gradient-to-br from-[#131726]/95 via-[#111522]/95 to-[#1a140a]/90 font-mono text-[11px] shadow-lg">
-      {/* Header: LEAD -> WORKER */}
-      <div className="flex items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/[0.06] px-3 py-2">
+    <div className="overflow-hidden rounded-xl border border-amber-400/40 bg-gradient-to-br from-[#131726]/95 via-[#101420]/95 to-[#19130a]/90 text-[11px] shadow-lg">
+      {/* Header: OVERSEER -> TARGET_AGENT + Metrics */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/[0.07] px-3 py-2 font-mono">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-200">
             {handoff.fromLabel}
           </span>
           <ArrowRight className="h-3 w-3 shrink-0 text-amber-400" />
-          <span className="inline-flex items-center gap-1 rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
-            <Bot className="h-3 w-3" />
-            {handoff.toLabel}
+          <span className="inline-flex items-center gap-1 rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-amber-100">
+            <Bot className="h-3 w-3 shrink-0" />
+            <span className="truncate">{handoff.toLabel}</span>
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {dur && (
-            <span className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-slate-400">
+            <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-slate-300">
+              <Clock className="h-2.5 w-2.5 text-slate-400" />
               {dur}
+            </span>
+          )}
+          {typeof handoff.tokens === 'number' && handoff.tokens > 0 && (
+            <span className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-cyan-300">
+              {handoff.tokens.toLocaleString()} tok
+            </span>
+          )}
+          {typeof handoff.costUsd === 'number' && handoff.costUsd > 0 && (
+            <span className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-emerald-300">
+              ${handoff.costUsd.toFixed(4)}
             </span>
           )}
           <span
@@ -463,15 +552,17 @@ export function AgentHandoffCard({
             }`}
           >
             {status === 'running' && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
-            {status === 'running' ? 'Dispatching' : status === 'error' ? 'Failed' : 'Verified'}
+            {status === 'running' ? 'Active' : status === 'error' ? 'Failed' : 'Verified'}
           </span>
         </div>
       </div>
 
-      {/* Model + Context Summary */}
-      <div className="space-y-1.5 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5 text-[9px] text-slate-400">
-          <span className="uppercase tracking-wider text-amber-300/80">Sub-Agent Handoff</span>
+      {/* Assigned Directive + Model Pill */}
+      <div className="space-y-1.5 border-b border-slate-800/70 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[9px]">
+          <span className="font-semibold uppercase tracking-wider text-amber-300/85">
+            Assigned Directive
+          </span>
           {handoff.model && (
             <span className="inline-flex items-center gap-1 rounded border border-slate-700/70 bg-slate-950/70 px-1.5 py-0.5 text-slate-300">
               <Cpu className="h-2.5 w-2.5 text-cyan-400" />
@@ -479,28 +570,88 @@ export function AgentHandoffCard({
             </span>
           )}
         </div>
-        <div className="line-clamp-3 text-[11px] leading-relaxed text-slate-200">
-          {cleanSummary}
+        <div className="whitespace-pre-wrap break-words rounded-lg border border-slate-800/80 bg-slate-950/55 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-200">
+          {assignedDirective}
         </div>
+        {toolsUsed.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 pt-0.5 font-mono text-[9px]">
+            <span className="uppercase tracking-wider text-slate-500">Tools:</span>
+            {toolsUsed.slice(0, 6).map((t, idx) => (
+              <span
+                key={idx}
+                className="max-w-[14rem] truncate rounded border border-slate-700/70 bg-slate-900/80 px-1.5 py-0.5 text-cyan-200/90"
+                title={t}
+              >
+                {t}
+              </span>
+            ))}
+            {toolsUsed.length > 6 && (
+              <span className="text-slate-500">+{toolsUsed.length - 6} more</span>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Collapsible Raw Payload / Verification Output */}
-      {(handoff.output || item.resultPreview || item.argsSummary) && (
+      {/* Collapsible Thinking Process Accordion (Live + Post-Completion) */}
+      <ThinkingAccordion
+        trace={handoff.thinkingTrace}
+        streaming={handoff.thinkingStreaming}
+        label={`${handoff.toLabel} Thinking Process`}
+      />
+
+      {/* Expandable Sub-Agent Findings & Output */}
+      {findingsText && (
+        <div className="border-t border-slate-800/70">
+          <button
+            type="button"
+            onClick={() => setFindingsOpen((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 px-3 py-1.5 font-mono text-[10px] text-emerald-200 transition hover:bg-emerald-500/10"
+          >
+            <span className="inline-flex items-center gap-1.5 font-semibold">
+              {findingsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              Sub-Agent Findings & Output
+            </span>
+            <span className="text-[9px] text-slate-400">
+              {findingsText.length.toLocaleString()} chars · {findingsOpen ? 'Collapse' : 'Read Full Output'}
+            </span>
+          </button>
+          {findingsOpen && (
+            <div className="max-h-72 overflow-y-auto border-t border-slate-800/70 bg-slate-950/75 px-3 py-2.5">
+              <CompactMarkdownPreview text={findingsText} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Optional Dev Logs Raw Payload */}
+      {devLogsEnabled && (item.argsSummary || item.callId) && (
         <div className="border-t border-slate-800/80">
           <button
             type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="flex w-full items-center justify-between px-3 py-1.5 text-[10px] text-slate-400 hover:bg-white/[0.03] hover:text-slate-200"
+            onClick={() => setRawOpen((v) => !v)}
+            className="flex w-full items-center justify-between px-3 py-1 font-mono text-[9.5px] text-slate-400 hover:bg-white/[0.03] hover:text-slate-200"
           >
             <span className="inline-flex items-center gap-1">
-              {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-              {handoff.output || item.resultPreview ? 'Raw Verification Output' : 'Raw Dispatched Payload'}
+              {rawOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              Raw Dispatch Metadata {item.callId ? `(${item.callId.slice(0, 10)})` : ''}
             </span>
-            <span className="text-[9px] text-slate-500">{expanded ? 'Hide' : 'Inspect'}</span>
+            <span>{rawOpen ? 'Hide' : 'Inspect'}</span>
           </button>
-          {expanded && (
-            <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-words border-t border-slate-800/70 bg-slate-950/80 px-3 py-2 text-[10px] text-slate-200">
-              {handoff.output || item.resultPreview || item.argsSummary}
+          {rawOpen && (
+            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words border-t border-slate-800/70 bg-slate-950/90 px-3 py-2 font-mono text-[9.5px] text-slate-300">
+              {JSON.stringify(
+                {
+                  dispatchId: handoff.dispatchId || item.callId,
+                  targetAgent: handoff.toAgentId,
+                  model: handoff.model,
+                  tokens: handoff.tokens,
+                  costUsd: handoff.costUsd,
+                  durationMs: handoff.durationMs || item.durationMs,
+                  argsSummary: item.argsSummary,
+                },
+                null,
+                2
+              )}
             </pre>
           )}
         </div>
@@ -733,8 +884,16 @@ export function AssistantDecisionCard({
         </div>
       )}
 
+      {/* Lead Agent Collapsible Thinking Process Accordion */}
+      <ThinkingAccordion
+        trace={item.thinkingTrace}
+        streaming={item.thinkingStreaming}
+        label="Overseer Thinking Process"
+      />
+
       {/* Rich Markdown Body */}
-      <div className="space-y-2 px-3 py-2.5 text-xs leading-relaxed text-slate-100">
+      {item.text && (
+        <div className="space-y-2 px-3 py-2.5 text-xs leading-relaxed text-slate-100">
         {blocks.map((b, idx) => {
           if (b.kind === 'heading') {
             return (
@@ -802,7 +961,8 @@ export function AssistantDecisionCard({
             </p>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Decision Action Footer */}
       {showDecisionActions && (

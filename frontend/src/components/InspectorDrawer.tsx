@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
@@ -7,12 +7,16 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  FileJson,
+  FileText,
   Inbox,
+  Maximize2,
+  Minimize2,
   ShieldAlert,
   Sparkles,
   Terminal,
 } from 'lucide-react';
-import { openProjectFileInTab } from '../lib/api';
+import { exportTranscriptToOutbox, openProjectFileInTab } from '../lib/api';
 import { buildFileUrl } from '../lib/tickets';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import {
@@ -22,11 +26,50 @@ import {
 } from './TranscriptCards';
 import { SquadSetupCard } from './SquadSetupCard';
 
+const INSPECTOR_WIDTH_KEY = 'cereberus.inspectorWidthPx';
+const MIN_WIDTH = 340;
+const COMPACT_WIDTH = 400;
+
+function clampDrawerWidth(px: number): number {
+  const maxPx = typeof window !== 'undefined' ? Math.max(MIN_WIDTH, Math.round(window.innerWidth * 0.65)) : 920;
+  return Math.max(MIN_WIDTH, Math.min(maxPx, Math.round(px)));
+}
+
+function readInitialDrawerWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(INSPECTOR_WIDTH_KEY);
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= MIN_WIDTH) return clampDrawerWidth(parsed);
+    }
+  } catch {
+    // ignore
+  }
+  return COMPACT_WIDTH;
+}
+
+function triggerBrowserDownload(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 export function InspectorDrawer() {
   const store = useCommandStore();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [importBusy, setImportBusy] = useState(false);
   const [importMsg, setImportMsg] = useState<string | null>(null);
+  const [drawerWidth, setDrawerWidth] = useState<number>(readInitialDrawerWidth);
+  const [resizing, setResizing] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
   const selectedAgent = store.agents[store.selectedAgentId] || Object.values(store.agents)[0];
   const transcript = store.transcript.filter(
@@ -46,6 +89,182 @@ export function InspectorDrawer() {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [transcript.length, store.inspectorTab]);
+
+  useEffect(() => {
+    const onResize = () => setDrawerWidth((w) => clampDrawerWidth(w));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const persistWidth = useCallback((w: number) => {
+    try {
+      window.localStorage.setItem(INSPECTOR_WIDTH_KEY, String(Math.round(w)));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragRef.current = { startX: e.clientX, startW: drawerWidth };
+    setResizing(true);
+    const onMove = (ev: PointerEvent) => {
+      if (!dragRef.current) return;
+      const delta = dragRef.current.startX - ev.clientX;
+      const next = clampDrawerWidth(dragRef.current.startW + delta);
+      setDrawerWidth(next);
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (dragRef.current) {
+        const delta = dragRef.current.startX - ev.clientX;
+        const finalW = clampDrawerWidth(dragRef.current.startW + delta);
+        setDrawerWidth(finalW);
+        persistWidth(finalW);
+      }
+      dragRef.current = null;
+      setResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const wideTargetPx = typeof window !== 'undefined' ? clampDrawerWidth(Math.min(Math.round(window.innerWidth * 0.56), 780)) : 740;
+  const isWide = drawerWidth >= 520;
+  const toggleWideCompact = () => {
+    const next = isWide ? COMPACT_WIDTH : wideTargetPx;
+    setDrawerWidth(next);
+    persistWidth(next);
+  };
+
+  const activeProject = store.projects.find((p) => p.id === store.activeProjectId);
+  const activeSession = store.sessions.find((s) => s.id === store.activeSessionId);
+
+  const buildMarkdownTranscript = (): string => {
+    const nowIso = new Date().toISOString();
+    const totalUsd = Object.values(store.agents).reduce((acc, a) => acc + (a.usd || 0), 0);
+    const totalTok = Object.values(store.agents).reduce((acc, a) => acc + (a.tokensIn || 0) + (a.tokensOut || 0), 0);
+    const lines: string[] = [
+      `# CEREBERUS Session Transcript`,
+      ``,
+      `- **Project:** ${activeProject?.name || store.activeProjectId || 'Default Command Workspace'} (\`${store.activeProjectId || 'default'}\`)`,
+      `- **Session:** ${activeSession?.title || store.activeSessionId || 'Session #1'}`,
+      `- **Agent Focus:** ${selectedAgent?.label || 'OVERSEER'}`,
+      `- **Exported:** ${nowIso}`,
+      `- **Cumulative Spend:** $${totalUsd.toFixed(4)} · **Total Tokens:** ${totalTok.toLocaleString()} · **Cache Saved:** $${store.cacheStats.global.totalUsdSaved.toFixed(4)}`,
+      ``,
+      `---`,
+      ``,
+    ];
+
+    for (const entry of transcript) {
+      const stamp = new Date(entry.ts).toLocaleTimeString();
+      if (entry.role === 'user') {
+        lines.push(`## Operator Directive (${stamp})`, ``, entry.text, ``);
+      } else if (entry.role === 'assistant') {
+        lines.push(`## ${selectedAgent?.label || 'OVERSEER'} Response (${stamp})`, ``);
+        if (entry.thinkingTrace) {
+          lines.push(
+            `<details>`,
+            `<summary>Overseer Thinking Summary (${entry.thinkingTrace.length.toLocaleString()} chars)</summary>`,
+            ``,
+            entry.thinkingTrace,
+            ``,
+            `</details>`,
+            ``
+          );
+        }
+        if (entry.text) lines.push(entry.text, ``);
+      } else if (entry.role === 'tool' && entry.handoff) {
+        const h = entry.handoff;
+        const metrics = [
+          h.model ? `Model: \`${h.model}\`` : '',
+          h.durationMs || entry.durationMs ? `Duration: ${Math.round((h.durationMs || entry.durationMs || 0) / 100) / 10}s` : '',
+          typeof h.tokens === 'number' ? `Tokens: ${h.tokens.toLocaleString()}` : '',
+          typeof h.costUsd === 'number' ? `Cost: $${h.costUsd.toFixed(4)}` : '',
+        ].filter(Boolean).join(' · ');
+        lines.push(`### Sub-Agent Delegation: ${h.fromLabel} → ${h.toLabel} (${stamp})`);
+        if (metrics) lines.push(`> ${metrics}`);
+        lines.push(``, `**Assigned Directive:**`, ``, h.assignedTask || h.taskSummary, ``);
+        if (h.thinkingTrace) {
+          lines.push(
+            `<details>`,
+            `<summary>${h.toLabel} Thinking Summary (${h.thinkingTrace.length.toLocaleString()} chars)</summary>`,
+            ``,
+            h.thinkingTrace,
+            ``,
+            `</details>`,
+            ``
+          );
+        }
+        if (h.toolCallsSummary && h.toolCallsSummary.length) {
+          lines.push(`**Tools Invoked:** ${h.toolCallsSummary.map((t) => `\`${t}\``).join(', ')}`, ``);
+        }
+        if (h.findings || h.output) {
+          lines.push(`**Sub-Agent Findings:**`, ``, h.findings || h.output || '', ``);
+        }
+      } else if (entry.role === 'tool') {
+        lines.push(`- **Tool:** \`${entry.toolName || entry.text}\` (${entry.status || 'done'}${entry.durationMs ? `, ${entry.durationMs}ms` : ''})`);
+      } else if (entry.role === 'error') {
+        lines.push(`> **Error (${stamp}):** ${entry.text}`, ``);
+      } else if (entry.role === 'system') {
+        lines.push(`*${stamp} — ${entry.text}*`, ``);
+      }
+    }
+
+    if (store.approvals.length > 0) {
+      lines.push(`---`, ``, `## Pending Approval Gates`, ``);
+      for (const ap of store.approvals) {
+        lines.push(`- **${ap.tool}** (\`${ap.scope}\`): ${ap.argsSummary}`);
+      }
+      lines.push(``);
+    }
+
+    return lines.join('\n');
+  };
+
+  const handleExport = async (format: 'md' | 'json') => {
+    setExportMenuOpen(false);
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const slug = (activeProject?.name || 'cereberus')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || 'cereberus';
+    const filename = `${slug}-transcript-${stamp}.${format}`;
+    let content = '';
+    if (format === 'md') {
+      content = buildMarkdownTranscript();
+      triggerBrowserDownload(filename, content, 'text/markdown;charset=utf-8');
+    } else {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        project: activeProject || { id: store.activeProjectId || 'default', name: 'Default Command Workspace' },
+        session: activeSession || { id: store.activeSessionId || '', title: 'Session #1' },
+        selectedAgentId: store.selectedAgentId,
+        agents: store.agents,
+        cacheStats: store.cacheStats.global,
+        approvals: store.approvals,
+        transcript,
+      };
+      content = JSON.stringify(payload, null, 2);
+      triggerBrowserDownload(filename, content, 'application/json;charset=utf-8');
+    }
+
+    try {
+      const saved = await exportTranscriptToOutbox({ format, filename, content });
+      if (saved.ok) {
+        setExportStatus(`Saved OUTBOX/${saved.relPath || `transcripts/${filename}`}`);
+        commandActions.refreshOutbox();
+      } else {
+        setExportStatus(`Downloaded ${filename}`);
+      }
+    } catch {
+      setExportStatus(`Downloaded ${filename}`);
+    }
+    window.setTimeout(() => setExportStatus(null), 3500);
+  };
 
   const approvalCount = store.approvals.length;
 
@@ -91,15 +310,36 @@ export function InspectorDrawer() {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 24, opacity: 0 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="pointer-events-auto flex h-full w-[25rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-700/50 bg-[#0b0f17]/84 shadow-2xl backdrop-blur-xl"
+            style={{ width: `${drawerWidth}px` }}
+            className={`pointer-events-auto relative flex h-full max-w-[65vw] min-w-[340px] flex-col overflow-hidden rounded-2xl border bg-[#0b0f17]/86 shadow-2xl backdrop-blur-xl ${
+              resizing ? 'border-cyan-400/70 select-none' : 'border-slate-700/50'
+            }`}
           >
+            {/* Left-edge drag-to-resize handle */}
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize transcript drawer"
+              onPointerDown={handleResizePointerDown}
+              title="Drag to resize drawer (340px – 65vw)"
+              className={`group absolute inset-y-0 left-0 z-30 w-2.5 cursor-ew-resize transition ${
+                resizing ? 'bg-cyan-400/35' : 'hover:bg-cyan-400/20'
+              }`}
+            >
+              <div
+                className={`mx-auto mt-1/2 h-14 w-0.5 translate-y-[32vh] rounded-full transition ${
+                  resizing ? 'bg-cyan-300' : 'bg-slate-600/50 group-hover:bg-cyan-300/90'
+                }`}
+              />
+            </div>
+
             {/* Header + Tabs */}
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800/80 px-3 py-2 pl-4">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => commandActions.setInspectorTab('transcript')}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
+                  className={`flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px] transition ${
                     store.inspectorTab === 'transcript'
                       ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
                       : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
@@ -111,7 +351,7 @@ export function InspectorDrawer() {
                 <button
                   type="button"
                   onClick={() => commandActions.setInspectorTab('files')}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
+                  className={`flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px] transition ${
                     store.inspectorTab === 'files'
                       ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
                       : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
@@ -123,7 +363,7 @@ export function InspectorDrawer() {
                 <button
                   type="button"
                   onClick={() => commandActions.setInspectorTab('approvals')}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
+                  className={`flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11px] transition ${
                     store.inspectorTab === 'approvals'
                       ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40'
                       : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
@@ -138,7 +378,65 @@ export function InspectorDrawer() {
                   )}
                 </button>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="relative flex items-center gap-1">
+                {/* Export Transcript Dropdown */}
+                <button
+                  type="button"
+                  onClick={() => setExportMenuOpen((v) => !v)}
+                  title="Export session transcript (Markdown or Full JSON)"
+                  aria-label="Export transcript"
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+                    exportMenuOpen
+                      ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                      : 'border-slate-700/70 bg-slate-900/70 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200'
+                  }`}
+                >
+                  <Download className="h-3 w-3" />
+                  <span>Export</span>
+                </button>
+                {exportMenuOpen && (
+                  <div className="absolute right-0 top-full z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-slate-700/80 bg-[#0b1019]/98 p-1 font-mono text-[10.5px] shadow-2xl backdrop-blur-xl">
+                    <button
+                      type="button"
+                      onClick={() => void handleExport('md')}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-200 transition hover:bg-cyan-500/15 hover:text-cyan-100"
+                    >
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                      <div>
+                        <div className="font-semibold">Export Markdown (.md)</div>
+                        <div className="text-[9px] text-slate-400">Download + save to OUTBOX/transcripts/</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleExport('json')}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-200 transition hover:bg-amber-500/15 hover:text-amber-100"
+                    >
+                      <FileJson className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <div>
+                        <div className="font-semibold">Export Full JSON (.json)</div>
+                        <div className="text-[9px] text-slate-400">Raw tool payloads & full thinking traces</div>
+                      </div>
+                    </button>
+                  </div>
+                )}
+
+                {/* Wide / Compact Width Toggle */}
+                <button
+                  type="button"
+                  onClick={toggleWideCompact}
+                  title={isWide ? 'Switch to Compact width (400px)' : 'Switch to Wide reading mode'}
+                  aria-label={isWide ? 'Compact drawer width' : 'Wide drawer width'}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-1.5 py-1 font-mono text-[10px] transition ${
+                    isWide
+                      ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                      : 'border-slate-700/70 bg-slate-900/70 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                  }`}
+                >
+                  {isWide ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                  <span className="hidden sm:inline">{isWide ? 'Compact' : 'Wide'}</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => commandActions.toggleDevLogs()}
@@ -150,7 +448,7 @@ export function InspectorDrawer() {
                   }`}
                 >
                   <Code2 className="h-3 w-3" />
-                  <span>Dev Logs</span>
+                  <span className="hidden sm:inline">Dev Logs</span>
                 </button>
                 <button
                   type="button"
@@ -162,6 +460,12 @@ export function InspectorDrawer() {
                 </button>
               </div>
             </div>
+
+            {exportStatus && (
+              <div className="border-b border-emerald-500/30 bg-emerald-950/35 px-3.5 py-1 font-mono text-[10px] text-emerald-200">
+                ✓ {exportStatus}
+              </div>
+            )}
 
             {/* Selected agent context bar */}
             <div className="flex items-center justify-between border-b border-slate-800/70 bg-slate-950/40 px-3.5 py-1.5 font-mono text-[10px] text-slate-400">

@@ -1004,6 +1004,34 @@ export async function openProjectFileInTab(scope: 'workspace' | 'outbox', relPat
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+// ---- Milestone H: Transcript Export to Project Outbox ----
+export async function exportTranscriptToOutbox(payload: {
+  format: 'md' | 'json';
+  filename?: string;
+  content: string;
+}): Promise<{ ok: boolean; filename?: string; relPath?: string; folderPath?: string; bytes?: number; error?: string }> {
+  const res = await apiFetch('/api/transcripts/export', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    filename?: string;
+    relPath?: string;
+    folderPath?: string;
+    bytes?: number;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    filename: data.filename,
+    relPath: data.relPath,
+    folderPath: data.folderPath,
+    bytes: data.bytes,
+    error: data.error,
+  };
+}
+
 // ---- Phase 6: Station Voice Output (TTS) ----
 export async function speakStationText(text: string): Promise<void> {
   const clean = String(text || '').trim().slice(0, 600);

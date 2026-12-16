@@ -441,6 +441,54 @@ function appendTranscript(entry: Omit<TranscriptEntry, 'id' | 'ts'>): void {
   setState({ transcript: [...state.transcript.slice(-199), next] });
 }
 
+function appendThinkingDelta(agentId: string, runId: string, parentRunId: string, delta: string): void {
+  if (!delta) return;
+  const list = state.transcript;
+  // 1. Check if this thinking stream belongs to a live sub-agent team.dispatch card
+  const handoffIdx = list.findIndex(
+    (tr) =>
+      tr.handoff &&
+      ((tr.handoff.dispatchId && tr.handoff.dispatchId === runId) ||
+        (parentRunId && tr.runId === parentRunId && tr.handoff.toAgentId === agentId && tr.status === 'running'))
+  );
+  if (handoffIdx >= 0) {
+    const next = list.slice();
+    const target = next[handoffIdx];
+    next[handoffIdx] = {
+      ...target,
+      handoff: {
+        ...target.handoff!,
+        thinkingTrace: (target.handoff!.thinkingTrace || '') + delta,
+        thinkingStreaming: true,
+      },
+    };
+    setState({ transcript: next });
+    return;
+  }
+
+  // 2. Otherwise attach to the lead agent's active assistant message (or start one)
+  const last = list[list.length - 1];
+  if (last && last.role === 'assistant' && last.agentId === agentId && (!runId || last.runId === runId)) {
+    const updated = list.slice(0, -1);
+    updated.push({
+      ...last,
+      thinkingTrace: (last.thinkingTrace || '') + delta,
+      thinkingStreaming: true,
+      ts: Date.now(),
+    });
+    setState({ transcript: updated });
+  } else {
+    appendTranscript({
+      agentId,
+      runId,
+      role: 'assistant',
+      text: '',
+      thinkingTrace: delta,
+      thinkingStreaming: true,
+    });
+  }
+}
+
 function appendAssistantDelta(agentId: string, runId: string, delta: string): void {
   if (!delta) return;
   const list = state.transcript;
@@ -451,6 +499,7 @@ function appendAssistantDelta(agentId: string, runId: string, delta: string): vo
     updated.push({
       ...last,
       text: last.text + delta,
+      thinkingStreaming: false,
       ts: Date.now(),
       ...(cacheMeta ? { cached: true, cacheMeta } : {}),
     });
@@ -509,6 +558,134 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       upsertAgent(agentId, { runId, reasoning: Boolean(p.on), visualState: 'streaming' });
       break;
     }
+    case 'agent.thinking': {
+      const delta = String(p.delta || '');
+      const parentRunId = String(p.parentRunId || '');
+      upsertAgent(agentId, { runId, reasoning: true, visualState: 'streaming' });
+      appendThinkingDelta(agentId, runId, parentRunId, delta);
+      break;
+    }
+    case 'team.dispatch': {
+      const phase = String(p.phase || 'start');
+      const dispatchId = String(p.dispatchId || nextId('disp'));
+      const parentRunId = String(p.parentRunId || runId || '');
+      const fromAgentId = String(p.fromAgent || 'agent');
+      const targetAgentId = String(p.targetAgent || 'specialist');
+      const fromAgent = state.agents[fromAgentId];
+      const targetAgent = state.agents[targetAgentId];
+      const fromLabel = fromAgent?.label || fromAgentId.toUpperCase();
+      const targetLabel = String(p.targetLabel || targetAgent?.label || targetAgentId.toUpperCase());
+      const assignedTask = String(p.assignedTask || '').trim();
+      const model = String(p.model || targetAgent?.model || '');
+      const thinkingTrace = typeof p.thinkingTrace === 'string' ? p.thinkingTrace : '';
+      const toolCallsSummary = Array.isArray(p.toolCallsSummary) ? p.toolCallsSummary.map(String) : [];
+      const findings = typeof p.findings === 'string' ? p.findings : '';
+      const tokens = typeof p.tokens === 'number' ? p.tokens : undefined;
+      const costUsd = typeof p.costUsd === 'number' ? p.costUsd : undefined;
+      const durationMs = typeof p.durationMs === 'number' ? p.durationMs : undefined;
+      const rawStatus = String(p.status || (phase === 'start' ? 'running' : 'done'));
+      const cardStatus: 'running' | 'done' | 'error' =
+        phase === 'start'
+          ? 'running'
+          : (rawStatus === 'error' || rawStatus === 'timeout' || rawStatus === 'refused' || rawStatus === 'failed'
+              ? 'error'
+              : 'done');
+
+      // Remove any generic preliminary agent.tool_call team.dispatch row for this parentRunId once rich per-worker cards arrive
+      const cleanedList = parentRunId
+        ? state.transcript.filter(
+            (tr) =>
+              !(
+                tr.runId === parentRunId &&
+                tr.role === 'tool' &&
+                /^team[._]dispatch$/i.test(tr.toolName || '') &&
+                !tr.handoff?.dispatchId
+              )
+          )
+        : state.transcript;
+      if (cleanedList.length !== state.transcript.length) {
+        setState({ transcript: cleanedList });
+      }
+      const list = state.transcript;
+      const existingIdx = list.findIndex(
+        (tr) => tr.handoff?.dispatchId === dispatchId || (tr.callId && tr.callId === dispatchId)
+      );
+
+      if (phase === 'start') {
+        pushPulse(fromAgentId, targetAgentId, 'crew', '#f59e0b');
+        upsertAgent(targetAgentId, { status: 'streaming', visualState: 'streaming', runId: dispatchId });
+      } else {
+        upsertAgent(targetAgentId, {
+          status: cardStatus === 'error' ? 'error' : 'idle',
+          visualState: cardStatus === 'error' ? 'error' : 'idle',
+          ...(typeof costUsd === 'number' ? { usd: (targetAgent?.usd || 0) + costUsd } : {}),
+        });
+      }
+
+      if (existingIdx >= 0) {
+        const next = list.slice();
+        const prev = next[existingIdx];
+        const prevHandoff = prev.handoff!;
+        const bestThinking =
+          thinkingTrace.length >= (prevHandoff.thinkingTrace || '').length
+            ? thinkingTrace
+            : (prevHandoff.thinkingTrace || '');
+        next[existingIdx] = {
+          ...prev,
+          status: cardStatus,
+          durationMs: durationMs ?? prev.durationMs,
+          resultPreview: findings || prev.resultPreview,
+          handoff: {
+            ...prevHandoff,
+            dispatchId,
+            model: model || prevHandoff.model,
+            assignedTask: assignedTask || prevHandoff.assignedTask,
+            taskSummary: assignedTask || prevHandoff.taskSummary,
+            thinkingTrace: bestThinking,
+            thinkingStreaming: phase === 'start',
+            toolCallsSummary: toolCallsSummary.length ? toolCallsSummary : prevHandoff.toolCallsSummary,
+            findings: findings || prevHandoff.findings,
+            output: findings || prevHandoff.output,
+            tokens: tokens ?? prevHandoff.tokens,
+            costUsd: costUsd ?? prevHandoff.costUsd,
+            durationMs: durationMs ?? prevHandoff.durationMs,
+          },
+        };
+        setState({ transcript: next });
+      } else {
+        appendTranscript({
+          agentId: fromAgentId,
+          runId: parentRunId,
+          role: 'tool',
+          text: `→ team.dispatch (${targetLabel})`,
+          callId: dispatchId,
+          toolName: 'team.dispatch',
+          argsSummary: assignedTask,
+          resultPreview: findings || undefined,
+          status: cardStatus,
+          durationMs,
+          handoff: {
+            dispatchId,
+            fromAgentId,
+            fromLabel,
+            toAgentId: targetAgentId,
+            toLabel: targetLabel,
+            model: model || undefined,
+            taskSummary: assignedTask || `Delegated task to ${targetLabel}`,
+            assignedTask: assignedTask || `Delegated task to ${targetLabel}`,
+            thinkingTrace,
+            thinkingStreaming: phase === 'start',
+            toolCallsSummary,
+            findings: findings || undefined,
+            output: findings || undefined,
+            tokens,
+            costUsd,
+            durationMs,
+          },
+        });
+      }
+      break;
+    }
     case 'agent.waiting': {
       const since = Math.round(Number(p.sinceMs || 0) / 1000);
       upsertAgent(agentId, { runId, waiting: `${String(p.phase || 'wait')} (${since}s)` });
@@ -546,6 +723,19 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
         waiting: '',
         ...(isErr ? {} : { lastCompletedAt: performance.now() }),
       });
+      if (state.transcript.some((tr) => tr.runId === runId && (tr.thinkingStreaming || tr.handoff?.thinkingStreaming))) {
+        setState({
+          transcript: state.transcript.map((tr) =>
+            tr.runId === runId
+              ? {
+                  ...tr,
+                  thinkingStreaming: false,
+                  handoff: tr.handoff ? { ...tr.handoff, thinkingStreaming: false } : undefined,
+                }
+              : tr
+          ),
+        });
+      }
       appendTranscript({
         agentId,
         runId,

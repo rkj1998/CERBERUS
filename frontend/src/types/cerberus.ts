@@ -477,6 +477,15 @@ export interface HandoffMeta {
   model?: string;
   taskSummary: string;
   output?: string;
+  dispatchId?: string;
+  assignedTask?: string;
+  thinkingTrace?: string;
+  thinkingStreaming?: boolean;
+  toolCallsSummary?: string[];
+  findings?: string;
+  tokens?: number;
+  costUsd?: number;
+  durationMs?: number;
 }
 
 export interface WorkspaceStatus {
@@ -516,6 +525,8 @@ export interface TranscriptEntry {
   handoff?: HandoffMeta;
   cached?: boolean;
   cacheMeta?: TranscriptCacheMeta;
+  thinkingTrace?: string;
+  thinkingStreaming?: boolean;
 }
 
 export interface BudgetSnapshot {
