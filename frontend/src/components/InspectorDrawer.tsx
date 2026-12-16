@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
+  Code2,
   Download,
   ExternalLink,
   FileCode2,
@@ -136,20 +137,39 @@ export function InspectorDrawer() {
                   )}
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => commandActions.toggleInspector()}
-                aria-label="Collapse inspector"
-                className="rounded p-1 text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => commandActions.toggleDevLogs()}
+                  title={store.devLogsEnabled ? 'Hide raw JSON tool payloads & internal IDs' : 'Show raw JSON tool payloads & internal IDs'}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+                    store.devLogsEnabled
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                      : 'border-slate-700/70 bg-slate-900/70 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                  }`}
+                >
+                  <Code2 className="h-3 w-3" />
+                  <span>Dev Logs</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => commandActions.toggleInspector()}
+                  aria-label="Collapse inspector"
+                  className="rounded p-1 text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
 
             {/* Selected agent context bar */}
             <div className="flex items-center justify-between border-b border-slate-800/70 bg-slate-950/40 px-3.5 py-1.5 font-mono text-[10px] text-slate-400">
               <span>AGENT: {selectedAgent?.label || 'OVERSEER'}</span>
-              <span>{selectedAgent?.runId ? `RUN ${selectedAgent.runId.slice(0, 10)}` : 'STANDBY'}</span>
+              <span>
+                {store.devLogsEnabled
+                  ? (selectedAgent?.runId ? `RUN ${selectedAgent.runId.slice(0, 12)}` : 'DEV LOGS ON')
+                  : (selectedAgent?.status && selectedAgent.status !== 'idle' ? selectedAgent.status.toUpperCase() : 'STANDBY')}
+              </span>
             </div>
 
             {/* Tab content */}
@@ -202,9 +222,9 @@ export function InspectorDrawer() {
                     transcript.map((item) => {
                       if (item.role === 'tool') {
                         return item.handoff ? (
-                          <AgentHandoffCard key={item.id} item={item} />
+                          <AgentHandoffCard key={item.id} item={item} devLogsEnabled={store.devLogsEnabled} />
                         ) : (
-                          <ToolCallCard key={item.id} item={item} />
+                          <ToolCallCard key={item.id} item={item} devLogsEnabled={store.devLogsEnabled} />
                         );
                       }
                       if (item.role === 'assistant') {
@@ -217,6 +237,7 @@ export function InspectorDrawer() {
                             busy={store.activeRunAbort}
                             onApproveContinue={() => void commandActions.approveDecisionCard()}
                             onRequestChanges={() => void commandActions.requestChangesDecisionCard()}
+                            onOpenStage={() => commandActions.openDecisionStage('summary')}
                           />
                         );
                       }
@@ -232,7 +253,7 @@ export function InspectorDrawer() {
                           }`}
                         >
                           <div className="whitespace-pre-wrap break-words">{item.text}</div>
-                          {item.meta && (
+                          {store.devLogsEnabled && item.meta && (
                             <div className="mt-1 truncate font-mono text-[10px] text-slate-500">
                               {item.meta}
                             </div>

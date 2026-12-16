@@ -136,6 +136,11 @@ export interface CommandState {
   leftRailOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: 'transcript' | 'files' | 'approvals';
+  devLogsEnabled: boolean;
+  decisionStageOpen: boolean;
+  decisionStageMinimized: boolean;
+  decisionStageTab: 'summary' | 'deliverables';
+  missionHomeOpen: boolean;
   providersModalOpen: boolean;
   erpModalOpen: boolean;
   crewModalOpen: boolean;
@@ -240,6 +245,11 @@ let state: CommandState = {
   leftRailOpen: true,
   inspectorOpen: true,
   inspectorTab: 'transcript',
+  devLogsEnabled: false,
+  decisionStageOpen: false,
+  decisionStageMinimized: false,
+  decisionStageTab: 'summary',
+  missionHomeOpen: false,
   providersModalOpen: false,
   erpModalOpen: false,
   crewModalOpen: false,
@@ -475,9 +485,18 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       });
       if (isErr) playErrorChime();
       else playRunEndChime();
+      const lastAssistant = [...state.transcript].reverse().find((t) => t.role === 'assistant' && t.agentId === agentId);
       if (state.ttsEnabled && !isErr) {
-        const lastAssistant = [...state.transcript].reverse().find((t) => t.role === 'assistant' && t.agentId === agentId);
         if (lastAssistant?.text) void speakStationText(lastAssistant.text);
+      }
+      if (!isErr && lastAssistant?.text) {
+        const looksLikeDecision =
+          /\b(approve\s*(?:&|and)?\s*continue|awaiting\s+(?:your\s+)?(?:approval|confirmation)|held\s+back|approval\s+gate|reconciliation\s+summary|total\s+billed)\b/i.test(
+            lastAssistant.text
+          ) || (lastAssistant.text.includes('|') && /\$[0-9]/.test(lastAssistant.text));
+        if (looksLikeDecision && !state.decisionStageMinimized) {
+          setState({ decisionStageOpen: true, decisionStageTab: 'summary' });
+        }
       }
       void pollRuns();
       void pollOutbox();
@@ -706,6 +725,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
     case 'workitem.placed':
     case 'workitem.delivered': {
       pushPulse(agentId, 'outbox:handoff', 'workitem', '#34d399');
+      void pollOutbox();
       break;
     }
     case 'permission.prompt': {
@@ -721,10 +741,18 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
         createdAt: Date.now(),
       };
       const approvals = [approval, ...state.approvals.filter((a) => a.promptId !== promptId)];
-      setState({ approvals, inspectorOpen: true, inspectorTab: 'approvals' });
+      setState({
+        approvals,
+        inspectorOpen: true,
+        inspectorTab: 'transcript',
+        decisionStageOpen: true,
+        decisionStageMinimized: false,
+        decisionStageTab: 'summary',
+      });
       upsertAgent(agentId, { visualState: 'approval' });
       playApprovalChime();
       void ackConsent(promptId, runId);
+      void pollOutbox();
       break;
     }
     case 'connector_required': {
@@ -1559,6 +1587,32 @@ export const commandActions = {
   setInspectorTab(tab: CommandState['inspectorTab']) {
     setState({ inspectorTab: tab, inspectorOpen: true });
   },
+  toggleDevLogs() {
+    setState({ devLogsEnabled: !state.devLogsEnabled });
+  },
+  openDecisionStage(tab: 'summary' | 'deliverables' = 'summary') {
+    setState({ decisionStageOpen: true, decisionStageMinimized: false, decisionStageTab: tab });
+    void pollOutbox();
+  },
+  minimizeDecisionStage() {
+    setState({ decisionStageOpen: false, decisionStageMinimized: true });
+  },
+  closeDecisionStage() {
+    setState({ decisionStageOpen: false, decisionStageMinimized: false });
+  },
+  setDecisionStageTab(tab: 'summary' | 'deliverables') {
+    setState({ decisionStageTab: tab });
+    if (tab === 'deliverables') void pollOutbox();
+  },
+  setMissionHomeOpen(open: boolean) {
+    setState({ missionHomeOpen: open });
+    if (open) {
+      void pollSnapshots();
+      void pollSchedules();
+      void pollRuns();
+      void pollOutbox();
+    }
+  },
   refresh() {
     void pollSnapshots();
   },
@@ -1576,8 +1630,10 @@ export const commandActions = {
     const pending = state.approvals.find((a) => a.kind === 'permission');
     if (pending) {
       await commandActions.decideApproval(pending.promptId, pending.runId, 'once');
+      setState({ decisionStageOpen: false, decisionStageMinimized: false });
       return;
     }
+    setState({ decisionStageOpen: false, decisionStageMinimized: false });
     await commandActions.sendPrompt('Approved. Please proceed and execute the approved actions now.');
   },
   async requestChangesDecisionCard(note?: string) {
@@ -1585,6 +1641,7 @@ export const commandActions = {
     if (pending) {
       await commandActions.decideApproval(pending.promptId, pending.runId, 'deny');
     }
+    setState({ decisionStageOpen: false, decisionStageMinimized: false });
     const msg = note?.trim()
       ? `Request changes before proceeding: ${note.trim()}`
       : 'Hold — request changes before committing. Please review the flagged items and propose adjustments.';

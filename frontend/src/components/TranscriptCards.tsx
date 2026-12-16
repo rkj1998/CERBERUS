@@ -2,76 +2,296 @@ import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Bot,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
   Cpu,
+  Database,
   FileCode2,
+  FilePenLine,
+  FileText,
+  FolderOpen,
   Globe,
+  ListChecks,
   Loader2,
+  Maximize2,
   MessageSquareWarning,
   ShieldAlert,
+  ShieldCheck,
+  Sparkles,
   Terminal,
   Wrench,
   XCircle,
 } from 'lucide-react';
 import type { TranscriptEntry } from '../types/cerberus';
 
-function formatDuration(ms?: number): string {
+export function formatDuration(ms?: number): string {
   if (!ms || ms <= 0) return '';
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function parseToolArgs(raw?: string): { primaryBadge: string; badgeKind: string; formatted: string } {
+function tryParseJson(raw?: string): Record<string, unknown> | null {
   const s = String(raw || '').trim();
-  if (!s) return { primaryBadge: '', badgeKind: '', formatted: '' };
-  if (s.startsWith('{') || s.startsWith('[')) {
-    try {
-      const obj = JSON.parse(s) as Record<string, unknown>;
-      const filePath = obj.path || obj.file || obj.filePath || obj.filename || obj.dir || obj.directory;
-      const cmd = obj.command || obj.cmd;
-      const query = obj.query || obj.q || obj.url;
-      const pretty = JSON.stringify(obj, null, 2);
-      if (filePath) return { primaryBadge: String(filePath), badgeKind: 'FILE', formatted: pretty };
-      if (cmd) return { primaryBadge: String(cmd).slice(0, 64), badgeKind: 'CMD', formatted: pretty };
-      if (query) return { primaryBadge: String(query).slice(0, 64), badgeKind: 'QUERY', formatted: pretty };
-      return { primaryBadge: Object.keys(obj).slice(0, 3).join(', '), badgeKind: 'ARGS', formatted: pretty };
-    } catch {
-      // fall through
+  if (!s || (!s.startsWith('{') && !s.startsWith('['))) return null;
+  try {
+    const parsed = JSON.parse(s);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function stripJsonNoise(raw?: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('{') || s.startsWith('[')) return '';
+  return s.replace(/\s+/g, ' ').slice(0, 72);
+}
+
+export function humanizeToolCall(
+  toolName: string,
+  rawArgs?: string
+): {
+  humanLabel: string;
+  Icon: typeof Wrench;
+  tone: string;
+  formattedJson: string;
+  rawSlug: string;
+} {
+  const n = String(toolName || 'tool').toLowerCase();
+  const rawSlug = String(toolName || 'tool').replace(/[._]/g, ' ').toUpperCase();
+  const obj = tryParseJson(rawArgs);
+  const formattedJson = obj ? JSON.stringify(obj, null, 2) : String(rawArgs || '').trim();
+  const plainArg = stripJsonNoise(rawArgs);
+
+  const filePath =
+    (obj && (obj.path || obj.file || obj.filePath || obj.filename || obj.target))
+      ? String(obj.path || obj.file || obj.filePath || obj.filename || obj.target)
+      : (rawArgs?.match(/(?:path|file|filePath)\s*[:=]\s*["']?([^\s"',}]+)/i)?.[1] ?? '');
+
+  // Task checklist / Todo updates
+  if (n === 'todo' || n.includes('todo') || n.includes('checklist')) {
+    const todos = obj && Array.isArray(obj.todos) ? obj.todos : obj && Array.isArray(obj.items) ? obj.items : null;
+    const count = todos ? todos.length : 0;
+    return {
+      humanLabel: count > 0 ? `Updated task checklist (${count} item${count === 1 ? '' : 's'})` : 'Updated task checklist',
+      Icon: ListChecks,
+      tone: 'text-sky-200 border-sky-500/30 bg-sky-950/20',
+      formattedJson,
+      rawSlug,
+    };
+  }
+
+  // File reads
+  if (n.startsWith('fs.read') || n.startsWith('fs_read') || n.includes('read_inbox') || n === 'read_file') {
+    const target = filePath || plainArg || 'workspace file';
+    return {
+      humanLabel: `Read ${target}`,
+      Icon: FileText,
+      tone: 'text-cyan-200 border-cyan-500/30 bg-cyan-950/20',
+      formattedJson,
+      rawSlug,
+    };
+  }
+
+  // File writes / edits
+  if (n.startsWith('fs.write') || n.startsWith('fs_write') || n.startsWith('fs.edit') || n.includes('write_outbox') || n.includes('outbox')) {
+    const target = filePath || plainArg || 'workspace deliverable';
+    return {
+      humanLabel: `Wrote ${target}`,
+      Icon: FilePenLine,
+      tone: 'text-emerald-200 border-emerald-500/30 bg-emerald-950/20',
+      formattedJson,
+      rawSlug,
+    };
+  }
+
+  // Directory listing / glob / grep
+  if (n.startsWith('fs.list') || n.startsWith('fs_list') || n.startsWith('fs.glob') || n.startsWith('fs.grep') || n.startsWith('fs.')) {
+    const target = filePath || plainArg || 'workspace';
+    return {
+      humanLabel: `Inspected ${target}`,
+      Icon: FolderOpen,
+      tone: 'text-cyan-200 border-cyan-500/30 bg-cyan-950/20',
+      formattedJson,
+      rawSlug,
+    };
+  }
+
+  // ERP SQL / Ledger queries
+  if (n.includes('erp_sql') || n.includes('sql') || n.includes('query')) {
+    const sqlText = (obj && String(obj.sql || obj.query || '')) || plainArg;
+    const poMatch = sqlText.match(/\b(PO-\d+|INV-[A-Z0-9-]+|SO-\d+)\b/i);
+    const tblMatch = sqlText.match(/FROM\s+([a-zA-Z0-9_]+)/i);
+    const label = poMatch
+      ? `Queried ERP ${tblMatch ? tblMatch[1].replace(/_/g, ' ') : 'ledger'} (${poMatch[1]})`
+      : tblMatch
+        ? `Queried ERP ${tblMatch[1].replace(/_/g, ' ')}`
+        : 'Queried ERP database (read-only)';
+    return {
+      humanLabel: label,
+      Icon: Database,
+      tone: 'text-indigo-200 border-indigo-500/35 bg-indigo-950/25',
+      formattedJson,
+      rawSlug,
+    };
+  }
+
+  // ERP Ledger Commit
+  if (n.includes('erp.ledger') || n.includes('commit')) {
+    return {
+      humanLabel: plainArg ? `Staged ledger commit — ${plainArg}` : 'Staged ERP ledger commit',
+      Icon: ShieldCheck,
+      tone: 'text-amber-200 border-amber-500/35 bg-amber-950/25',
+      formattedJson,
+      rawSlug,
+    };
+  }
+
+  // Overseer provisioning & build tools
+  if (n === 'propose_crew_setup') {
+    return {
+      humanLabel: 'Prepared specialist squad blueprint',
+      Icon: Sparkles,
+      tone: 'text-cyan-200 border-cyan-500/35 bg-cyan-950/25',
+      formattedJson,
+      rawSlug,
+    };
+  }
+  if (n === 'provision_crew_and_rooms' || n === 'modify_workspace_build') {
+    return {
+      humanLabel: n === 'provision_crew_and_rooms' ? 'Provisioned specialists & 3D cubicles' : 'Updated 3D workspace build',
+      Icon: Building2,
+      tone: 'text-emerald-200 border-emerald-500/35 bg-emerald-950/25',
+      formattedJson,
+      rawSlug,
+    };
+  }
+
+  // Sub-agent delegation
+  if (n.includes('team') || n.includes('dispatch') || n.includes('spawn')) {
+    let targetName = 'specialist';
+    if (obj) {
+      if (Array.isArray(obj.workers) && obj.workers.length) {
+        const names = obj.workers
+          .map((w) => (typeof w === 'string' ? w : String((w as Record<string, unknown>)?.agentId || (w as Record<string, unknown>)?.name || '')))
+          .filter(Boolean);
+        if (names.length) targetName = names.map((x) => x.toUpperCase()).join(', ');
+      } else {
+        const single = obj.agentId || obj.agent || obj.worker || obj.to || obj.target;
+        if (single) targetName = String(single).toUpperCase();
+      }
     }
+    return {
+      humanLabel: `Delegated verification to ${targetName}`,
+      Icon: Bot,
+      tone: 'text-amber-200 border-amber-500/35 bg-amber-950/25',
+      formattedJson,
+      rawSlug,
+    };
   }
-  const pathMatch = s.match(/(?:path|file|dir)\s*[:=]\s*["']?([^\s"',}]+)/i);
-  if (pathMatch) return { primaryBadge: pathMatch[1], badgeKind: 'FILE', formatted: s };
-  return { primaryBadge: s.length > 48 ? `${s.slice(0, 48)}…` : s, badgeKind: 'ARG', formatted: s };
-}
 
-function toolDisplayMeta(name: string): { label: string; Icon: typeof Wrench; tone: string } {
-  const n = name.toLowerCase();
-  if (n.startsWith('fs.') || n.startsWith('fs_') || n.includes('file') || n.startsWith('notebook.')) {
-    return { label: name.replace(/[._]/g, ' ').toUpperCase(), Icon: FileCode2, tone: 'text-cyan-300 border-cyan-500/35 bg-cyan-950/30' };
+  // Shell execution
+  if (n.startsWith('shell.') || n.includes('exec') || n.includes('terminal') || n.includes('bash')) {
+    const cmd = (obj && String(obj.command || obj.cmd || '')) || plainArg;
+    return {
+      humanLabel: cmd ? `Executed ${cmd.slice(0, 52)}` : 'Executed shell command',
+      Icon: Terminal,
+      tone: 'text-amber-200 border-amber-500/30 bg-amber-950/20',
+      formattedJson,
+      rawSlug,
+    };
   }
-  if (n.startsWith('shell.') || n.includes('exec') || n.includes('terminal')) {
-    return { label: name.replace(/[._]/g, ' ').toUpperCase(), Icon: Terminal, tone: 'text-amber-300 border-amber-500/35 bg-amber-950/25' };
-  }
+
+  // Web / Browser
   if (n.startsWith('web') || n.startsWith('browser')) {
-    return { label: name.replace(/[._]/g, ' ').toUpperCase(), Icon: Globe, tone: 'text-sky-300 border-sky-500/35 bg-sky-950/25' };
+    const q = (obj && String(obj.query || obj.q || obj.url || '')) || plainArg;
+    return {
+      humanLabel: q ? `Checked web: ${q.slice(0, 50)}` : 'Checked external web source',
+      Icon: Globe,
+      tone: 'text-sky-200 border-sky-500/30 bg-sky-950/20',
+      formattedJson,
+      rawSlug,
+    };
   }
-  return { label: name.replace(/[._]/g, ' ').toUpperCase(), Icon: Wrench, tone: 'text-slate-300 border-slate-700/70 bg-slate-900/70' };
+
+  // Clean fallback (never dump raw JSON)
+  const cleanTitle = toolName
+    .replace(/[._-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return {
+    humanLabel: plainArg ? `${cleanTitle}: ${plainArg}` : cleanTitle,
+    Icon: FileCode2,
+    tone: 'text-slate-200 border-slate-700/70 bg-slate-900/65',
+    formattedJson,
+    rawSlug,
+  };
 }
 
-export function ToolCallCard({ item }: { item: TranscriptEntry }) {
+export function ToolCallCard({
+  item,
+  devLogsEnabled = false,
+}: {
+  item: TranscriptEntry;
+  devLogsEnabled?: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   const toolName = item.toolName || item.text.replace(/^→\s*/, '');
-  const { label, Icon, tone } = toolDisplayMeta(toolName);
-  const parsed = useMemo(() => parseToolArgs(item.argsSummary || item.meta), [item.argsSummary, item.meta]);
+  const meta = useMemo(
+    () => humanizeToolCall(toolName, item.argsSummary || item.meta),
+    [toolName, item.argsSummary, item.meta]
+  );
   const status = item.status || 'done';
   const dur = formatDuration(item.durationMs);
+  const Icon = meta.Icon;
 
+  // Clean human-readable row when Dev Logs is OFF
+  if (!devLogsEnabled) {
+    return (
+      <div className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] transition ${meta.tone}`}>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Icon className="h-3.5 w-3.5 shrink-0 opacity-90" />
+          <span className="truncate font-medium text-slate-100" title={meta.humanLabel}>
+            {meta.humanLabel}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5 font-mono">
+          {dur && (
+            <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-slate-400">
+              <Clock className="h-2.5 w-2.5" />
+              {dur}
+            </span>
+          )}
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase ${
+              status === 'running'
+                ? 'bg-cyan-500/20 text-cyan-200'
+                : status === 'error'
+                  ? 'bg-rose-500/20 text-rose-200'
+                  : 'bg-emerald-500/15 text-emerald-300'
+            }`}
+          >
+            {status === 'running' ? (
+              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+            ) : status === 'error' ? (
+              <XCircle className="h-2.5 w-2.5" />
+            ) : (
+              <CheckCircle2 className="h-2.5 w-2.5" />
+            )}
+            {status === 'running' ? 'Live' : status === 'error' ? 'Error' : 'Done'}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // Developer Logs view: raw tool slug, callId, and expandable JSON parameters/output
   return (
-    <div className={`overflow-hidden rounded-xl border font-mono text-[11px] transition ${tone}`}>
+    <div className={`overflow-hidden rounded-xl border font-mono text-[11px] transition ${meta.tone}`}>
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
@@ -80,14 +300,15 @@ export function ToolCallCard({ item }: { item: TranscriptEntry }) {
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {expanded ? <ChevronDown className="h-3 w-3 shrink-0 opacity-70" /> : <ChevronRight className="h-3 w-3 shrink-0 opacity-70" />}
           <Icon className="h-3.5 w-3.5 shrink-0" />
-          <span className="shrink-0 text-[10px] font-semibold tracking-wide">{label}</span>
-          {parsed.primaryBadge && (
-            <span className="truncate rounded-md border border-white/10 bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-slate-200">
-              {parsed.primaryBadge}
-            </span>
-          )}
+          <span className="shrink-0 text-[10px] font-semibold tracking-wide">{meta.rawSlug}</span>
+          <span className="truncate text-[10px] text-slate-300">{meta.humanLabel}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {item.callId && (
+            <span className="rounded bg-slate-950/80 px-1 py-0.5 text-[8.5px] text-slate-500">
+              {item.callId.slice(0, 10)}
+            </span>
+          )}
           {dur && (
             <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-slate-400">
               <Clock className="h-2.5 w-2.5" />
@@ -105,18 +326,18 @@ export function ToolCallCard({ item }: { item: TranscriptEntry }) {
       </button>
 
       {expanded && (
-        <div className="space-y-2 border-t border-white/10 bg-slate-950/70 px-3 py-2 text-[10px] text-slate-300">
-          {parsed.formatted && (
+        <div className="space-y-2 border-t border-white/10 bg-slate-950/75 px-3 py-2 text-[10px] text-slate-300">
+          {meta.formattedJson && (
             <div>
-              <div className="mb-1 text-[9px] uppercase tracking-wider text-slate-500">Parameters</div>
+              <div className="mb-1 text-[9px] uppercase tracking-wider text-slate-500">Raw Tool Payload</div>
               <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-slate-800 bg-slate-950 p-2 text-[10px] text-slate-200">
-                {parsed.formatted}
+                {meta.formattedJson}
               </pre>
             </div>
           )}
           {item.resultPreview && (
             <div>
-              <div className="mb-1 text-[9px] uppercase tracking-wider text-slate-500">Output Preview</div>
+              <div className="mb-1 text-[9px] uppercase tracking-wider text-slate-500">Raw Output Preview</div>
               <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-800 bg-slate-950 p-2 text-[10px] text-emerald-200/90">
                 {item.resultPreview}
               </pre>
@@ -128,13 +349,72 @@ export function ToolCallCard({ item }: { item: TranscriptEntry }) {
   );
 }
 
-export function AgentHandoffCard({ item }: { item: TranscriptEntry }) {
+export function AgentHandoffCard({
+  item,
+  devLogsEnabled = false,
+}: {
+  item: TranscriptEntry;
+  devLogsEnabled?: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   const handoff = item.handoff;
-  if (!handoff) return <ToolCallCard item={item} />;
+  if (!handoff) return <ToolCallCard item={item} devLogsEnabled={devLogsEnabled} />;
 
   const status = item.status || 'done';
   const dur = formatDuration(item.durationMs);
+  const cleanSummary = useMemo(() => {
+    const raw = String(handoff.taskSummary || '').trim();
+    if (!raw.startsWith('{') && !raw.startsWith('[')) return raw;
+    const obj = tryParseJson(raw);
+    if (obj) {
+      if (Array.isArray(obj.workers) && obj.workers.length) {
+        const first = obj.workers[0] as Record<string, unknown>;
+        const txt = first?.task || first?.prompt || first?.objective || first?.instruction;
+        if (txt) return String(txt);
+      }
+      const txt = obj.task || obj.prompt || obj.objective || obj.instruction || obj.message;
+      if (txt) return String(txt);
+    }
+    return `Delegated specialist verification to ${handoff.toLabel}`;
+  }, [handoff.taskSummary, handoff.toLabel]);
+
+  // Clean human-readable handoff row when Dev Logs is OFF
+  if (!devLogsEnabled) {
+    return (
+      <div className="rounded-xl border border-amber-400/35 bg-amber-950/18 px-3 py-2 text-[11px]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Bot className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="truncate font-medium text-amber-100">
+              Delegated to {handoff.toLabel}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 font-mono">
+            {dur && (
+              <span className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-slate-400">
+                {dur}
+              </span>
+            )}
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase ${
+                status === 'running'
+                  ? 'bg-cyan-500/20 text-cyan-200'
+                  : status === 'error'
+                    ? 'bg-rose-500/20 text-rose-200'
+                    : 'bg-emerald-500/20 text-emerald-200'
+              }`}
+            >
+              {status === 'running' && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+              {status === 'running' ? 'Active' : status === 'error' ? 'Failed' : 'Verified'}
+            </span>
+          </div>
+        </div>
+        <div className="mt-1 line-clamp-2 text-[10.5px] leading-snug text-slate-300">
+          {cleanSummary}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="overflow-hidden rounded-xl border border-amber-400/45 bg-gradient-to-br from-[#131726]/95 via-[#111522]/95 to-[#1a140a]/90 font-mono text-[11px] shadow-lg">
@@ -183,11 +463,11 @@ export function AgentHandoffCard({ item }: { item: TranscriptEntry }) {
           )}
         </div>
         <div className="line-clamp-3 text-[11px] leading-relaxed text-slate-200">
-          {handoff.taskSummary}
+          {cleanSummary}
         </div>
       </div>
 
-      {/* Collapsible Verification Output */}
+      {/* Collapsible Raw Payload / Verification Output */}
       {(handoff.output || item.resultPreview || item.argsSummary) && (
         <div className="border-t border-slate-800/80">
           <button
@@ -197,7 +477,7 @@ export function AgentHandoffCard({ item }: { item: TranscriptEntry }) {
           >
             <span className="inline-flex items-center gap-1">
               {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-              {handoff.output || item.resultPreview ? 'Verification Output' : 'Dispatched Payload'}
+              {handoff.output || item.resultPreview ? 'Raw Verification Output' : 'Raw Dispatched Payload'}
             </span>
             <span className="text-[9px] text-slate-500">{expanded ? 'Hide' : 'Inspect'}</span>
           </button>
@@ -212,13 +492,13 @@ export function AgentHandoffCard({ item }: { item: TranscriptEntry }) {
   );
 }
 
-interface KpiPill {
+export interface KpiPill {
   label: string;
   value: string;
   tone: 'emerald' | 'amber' | 'cyan' | 'rose';
 }
 
-function extractKpis(text: string): KpiPill[] {
+export function extractKpis(text: string): KpiPill[] {
   const pills: KpiPill[] = [];
   const seen = new Set<string>();
   const add = (label: string, value: string, tone: KpiPill['tone']) => {
@@ -229,11 +509,11 @@ function extractKpis(text: string): KpiPill[] {
   };
 
   const patterns: Array<{ re: RegExp; label: string; tone: KpiPill['tone'] }> = [
-    { re: /\b(?:approved|matched|cleared|verified)[^$\n]{0,36}(\$[0-9][0-9,]*(?:\.[0-9]{2})?)/gi, label: 'Approved', tone: 'emerald' },
+    { re: /\b(?:total\s+billed|grand\s+total|net\s+payable|invoiced\s+total)[^$\n]{0,28}(\$[0-9][0-9,]*(?:\.[0-9]{2})?)/gi, label: 'Total Billed', tone: 'cyan' },
+    { re: /\b(?:approved|matched|cleared|verified|expected\s+po)[^$\n]{0,36}(\$[0-9][0-9,]*(?:\.[0-9]{2})?)/gi, label: 'Approved', tone: 'emerald' },
     { re: /\b(?:held\s*back|flagged|blocked|variance|discrepancy|overbilled|pending)[^$\n]{0,36}(\$[0-9][0-9,]*(?:\.[0-9]{2})?)/gi, label: 'Held Back', tone: 'amber' },
-    { re: /\b(?:total|net\s+payable|grand\s+total)[^$\n]{0,28}(\$[0-9][0-9,]*(?:\.[0-9]{2})?)/gi, label: 'Total', tone: 'cyan' },
-    { re: /\b(\d+)\s+(?:invoices?|lines?|items?)\s+(?:approved|matched|cleared)\b/gi, label: 'Matched', tone: 'emerald' },
     { re: /\b(\d+)\s+(?:invoices?|lines?|items?|variances?)\s+(?:held|flagged|blocked|mismatched)\b/gi, label: 'Flagged', tone: 'amber' },
+    { re: /\b(\d+)\s+(?:invoices?|lines?|items?)\s+(?:approved|matched|cleared)\b/gi, label: 'Matched', tone: 'emerald' },
   ];
 
   for (const p of patterns) {
@@ -243,14 +523,14 @@ function extractKpis(text: string): KpiPill[] {
   return pills;
 }
 
-function isDecisionOrSummaryCard(text: string, hasPendingApproval: boolean): boolean {
+export function isDecisionOrSummaryCard(text: string, hasPendingApproval: boolean): boolean {
   if (hasPendingApproval) return true;
-  return /\b(approve\s*(?:&|and)?\s*continue|awaiting\s+(?:your\s+)?(?:approval|confirmation)|confirm\s+(?:to|before)|shall\s+i\s+(?:proceed|post|commit)|ready\s+to\s+(?:post|commit|stage)|held\s+back|approval\s+gate|request\s+changes)\b/i.test(
+  return /\b(approve\s*(?:&|and)?\s*continue|awaiting\s+(?:your\s+)?(?:approval|confirmation)|confirm\s+(?:to|before)|shall\s+i\s+(?:proceed|post|commit)|ready\s+to\s+(?:post|commit|stage)|held\s+back|approval\s+gate|request\s+changes|reconciliation\s+summary)\b/i.test(
     text
   );
 }
 
-function renderInlineMarkdown(line: string): React.ReactNode {
+export function renderInlineMarkdown(line: string): React.ReactNode {
   const tokens = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return tokens.map((tok, i) => {
     if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
@@ -271,13 +551,13 @@ function renderInlineMarkdown(line: string): React.ReactNode {
   });
 }
 
-type MdBlock =
+export type MdBlock =
   | { kind: 'heading'; text: string }
   | { kind: 'table'; headers: string[]; rows: string[][] }
   | { kind: 'list'; items: string[] }
   | { kind: 'paragraph'; text: string };
 
-function parseMarkdownBlocks(raw: string): MdBlock[] {
+export function parseMarkdownBlocks(raw: string): MdBlock[] {
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
   const blocks: MdBlock[] = [];
   let i = 0;
@@ -289,7 +569,6 @@ function parseMarkdownBlocks(raw: string): MdBlock[] {
       continue;
     }
 
-    // Markdown table: header | row + separator |---|
     if (trimmed.includes('|') && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]+$/.test(lines[i + 1].trim())) {
       const splitRow = (r: string) =>
         r
@@ -350,6 +629,7 @@ export function AssistantDecisionCard({
   busy,
   onApproveContinue,
   onRequestChanges,
+  onOpenStage,
 }: {
   item: TranscriptEntry;
   isLatestAssistant: boolean;
@@ -357,6 +637,7 @@ export function AssistantDecisionCard({
   busy: boolean;
   onApproveContinue: () => void;
   onRequestChanges: () => void;
+  onOpenStage?: () => void;
 }) {
   const kpis = useMemo(() => extractKpis(item.text), [item.text]);
   const blocks = useMemo(() => parseMarkdownBlocks(item.text), [item.text]);
@@ -380,16 +661,29 @@ export function AssistantDecisionCard({
     >
       {/* KPI Summary Strip */}
       {kpis.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-800/80 bg-slate-950/60 px-3 py-2">
-          {kpis.map((k) => (
-            <div
-              key={`${k.label}-${k.value}`}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] ${pillToneClass[k.tone]}`}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800/80 bg-slate-950/60 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {kpis.map((k) => (
+              <div
+                key={`${k.label}-${k.value}`}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] ${pillToneClass[k.tone]}`}
+              >
+                <span className="text-[9px] uppercase opacity-75">{k.label}</span>
+                <span className="font-semibold">{k.value}</span>
+              </div>
+            ))}
+          </div>
+          {onOpenStage && (
+            <button
+              type="button"
+              onClick={onOpenStage}
+              title="Open full-width Center Decision Stage"
+              className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-mono text-[9.5px] text-cyan-200 transition hover:bg-cyan-500/25"
             >
-              <span className="text-[9px] uppercase opacity-75">{k.label}</span>
-              <span className="font-semibold">{k.value}</span>
-            </div>
-          ))}
+              <Maximize2 className="h-2.5 w-2.5" />
+              Expand Stage
+            </button>
+          )}
         </div>
       )}
 
