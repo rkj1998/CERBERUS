@@ -411,6 +411,40 @@ export async function importStarNetWorkspace(
   };
 }
 
+export async function fetchWorkspaceLayout(): Promise<{
+  theme: string;
+  preset: string;
+  items: Array<Record<string, unknown>> | null;
+} | null> {
+  const res = await apiFetch('/api/workspace/layout');
+  if (!res.ok) return null;
+  const data = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    theme?: string;
+    preset?: string;
+    items?: Array<Record<string, unknown>> | null;
+  } | null;
+  if (!data || data.ok === false) return null;
+  return {
+    theme: String(data.theme || 'midnight-slate'),
+    preset: String(data.preset || 'executive-suite'),
+    items: Array.isArray(data.items) ? data.items : null,
+  };
+}
+
+export async function saveWorkspaceLayout(payload: {
+  theme?: string;
+  preset?: string;
+  items?: Array<Record<string, unknown>>;
+}): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch('/api/workspace/layout', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), error: data.error };
+}
+
 export async function fetchRoster(): Promise<Array<Record<string, unknown>>> {
   const res = await apiFetch('/api/roster');
   if (!res.ok) return [];

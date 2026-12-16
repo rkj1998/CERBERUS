@@ -4,6 +4,18 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone B + C — Stylized 3D Characters, Studio Lighting, Environment Themes & Interactive Build Mode (2026-12-16)
+- **Stylized 3D Crew Avatars & Live Character Creator (`frontend/src/scene/CrewAvatar.tsx`, `avatarCatalog.ts`, `AgentPod.tsx`, `CrewBuilderModal.tsx`, `sidecar/index.js`):**
+  - Replaced geometric placeholder units with articulated, stylized 3D humanoid characters seated in ergonomic swivel chairs featuring smooth procedural animations: seated dual-arm typing when running, gentle idle breathing, completion head-nods, alert raised-hand posture when awaiting approval, and floor transit walking during live tool handoffs.
+  - Defined 12 distinct character archetypes (varying hair, headset, visor, goggles, glasses, jackets, coats, and props) plus 8 accent color swatches, persisted via `avatarId` and `avatarColor` on `POST /api/roster` and `PATCH /api/roster/:agentId`.
+  - Embedded a live rotating 3D mini-Canvas `<AvatarPreviewCanvas />` Character Creator inside `CrewBuilderModal.tsx`.
+- **Studio Lighting, 4 Environment Themes & Zero Permanent Spiderweb Lines (`frontend/src/scene/themes.ts`, `CommandScene.tsx`, `DataConduits.tsx`, `TopBar.tsx`):**
+  - Added a TopBar Environment Theme selector with 4 persisted architectural studio themes: **Daylight Studio**, **Midnight Slate**, **Warm Executive**, and **Emerald Terminal**, complete with hemisphere sky/ground lighting, soft directional sun shadows, and theme-calibrated bloom/vignette.
+  - Eliminated permanent spiderweb lines across the floor; `DataConduits.tsx` now renders clean floor-level animated energy pulses strictly along active paths during live tool calls and `team.dispatch` handoffs.
+- **1-Click Workspace Presets & Snap-to-Grid Build Mode (`frontend/src/scene/workspacePresets.ts`, `OperationsComplex.tsx`, `BuildModeDrawer.tsx`, `sidecar/index.js`):**
+  - Added 3 instant architectural workspace presets (**Executive Command Suite**, **High-Density Ops Pod**, **Minimalist Zen Studio**) featuring ergonomic dual-monitor desks, executive strategy tables, frameless glass dividers, telemetry server racks, holo map tables, and indoor planters.
+  - Upgraded Build Mode into a snap-to-1m grid builder with live placement preview ghosts, `R` key / button 90° rotation, and click-to-remove mode, persisted durably via `GET/POST /api/workspace/layout`.
+
 ### Milestone A — Live Provider Model Catalog & Searchable Model Picker (2026-12-16)
 - **Live Provider Model Catalog (`sidecar/provider-catalog.js`, `sidecar/index.js`):**
   - Added `GET /api/providers/:provider/models` (with 5-minute in-memory TTL cache and `?refresh=1` cache bypass) querying live upstream APIs for **OpenRouter** (`473` live models with per-1M prompt/completion pricing, `free`, `supportsTools`, `supportsReasoning`), **Ollama** (`127.0.0.1:11434/api/tags` with `parameterSize`, `quantization`, `local: true`), **Google Gemini** (`generateContent` filter + `inputTokenLimit`), **OpenAI** (chat/reasoning model filter sorted flagship-first), and **Anthropic** (`anthropic-version: 2026-10-21` with graceful fallback), returning `requiresKey: true` + curated preview lists when a cloud key is not yet saved.

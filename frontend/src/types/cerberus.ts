@@ -11,6 +11,38 @@ export type ErpGovernanceTier =
 
 export type ThemePreset = 'obsidian-cyan' | 'emerald-ops' | 'titanium-amber';
 
+export type EnvironmentThemeId =
+  | 'daylight-studio'
+  | 'midnight-slate'
+  | 'warm-executive'
+  | 'emerald-terminal';
+
+export type WorkspacePresetId =
+  | 'executive-suite'
+  | 'high-density-ops'
+  | 'minimalist-zen';
+
+export type FurnitureKind =
+  | 'desk'
+  | 'divider'
+  | 'strategy_table'
+  | 'server_rack'
+  | 'planter'
+  | 'holo_table'
+  | 'erp_gateway'
+  | 'outbox_terminal';
+
+export interface FurnitureItem {
+  id: string;
+  kind: FurnitureKind;
+  x: number;
+  z: number;
+  rotation: number; // 0..3 quarter turns (90 deg increments)
+  label?: string;
+}
+
+export type BuildToolMode = 'place' | 'remove';
+
 export interface ErpPolicies {
   autoApproveVarianceUsd: number;
   autoApproveVariancePct: number;
@@ -149,6 +181,9 @@ export interface AgentNode {
   approvalMode?: 'ask' | 'auto' | 'full';
   executionProfile?: 'standard' | 'safe-cell' | 'full-access' | 'trusted-project' | 'this-computer' | 'station-gear';
   capabilities?: string[];
+  avatarId?: string;
+  avatarColor?: string;
+  lastCompletedAt?: number;
   baySlot?: number;
   runId: string;
   status: string;

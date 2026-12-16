@@ -20,6 +20,7 @@ import {
   fetchProviders,
   fetchRoster,
   fetchRunHistory,
+  fetchWorkspaceLayout,
   fetchWorkspaceStatus,
   importStarNetWorkspace,
   patchRosterAgent,
@@ -30,6 +31,7 @@ import {
   runCronJobNow,
   saveAutonomyPosture,
   saveErpPolicies,
+  saveWorkspaceLayout,
   speakStationText,
   steerAgentRun,
   streamAgentRun,
@@ -51,16 +53,20 @@ import type {
   AgentVisualState,
   AutonomyPosture,
   BudgetSnapshot,
+  BuildToolMode,
   BusinessDiffRow,
   CameraPreset,
   ChannelStatusRecord,
   ConduitPulse,
   ConnectorRecord,
   CronJobRecord,
+  EnvironmentThemeId,
   ErpGovernanceTier,
   ErpPolicies,
   ErpSkillInfo,
   ExecutionStepRecord,
+  FurnitureItem,
+  FurnitureKind,
   ModelInfo,
   NightShiftStatus,
   OutboxItem,
@@ -77,8 +83,10 @@ import type {
   TranscriptEntry,
   ViewMode,
   WorkspaceFileRef,
+  WorkspacePresetId,
   WorkspaceStatus,
 } from '../types/cerberus';
+import { WORKSPACE_PRESETS } from '../scene/workspacePresets';
 
 export interface PeripheralNode {
   id: string;
@@ -133,6 +141,12 @@ export interface CommandState {
   schedulesModalOpen: boolean;
   outboxModalOpen: boolean;
   placementMode: boolean;
+  environmentTheme: EnvironmentThemeId;
+  workspacePreset: WorkspacePresetId;
+  furnitureItems: FurnitureItem[];
+  buildToolMode: BuildToolMode;
+  buildSelectedKind: FurnitureKind;
+  buildRotation: number;
   ttsEnabled: boolean;
   erpSkills: ErpSkillInfo[];
   policies: ErpPolicies;
@@ -229,6 +243,12 @@ let state: CommandState = {
   schedulesModalOpen: false,
   outboxModalOpen: false,
   placementMode: false,
+  environmentTheme: 'midnight-slate',
+  workspacePreset: 'executive-suite',
+  furnitureItems: WORKSPACE_PRESETS['executive-suite'].items.map((it) => ({ ...it })),
+  buildToolMode: 'place',
+  buildSelectedKind: 'desk',
+  buildRotation: 0,
   ttsEnabled: false,
   erpSkills: [],
   policies: {
@@ -438,6 +458,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
         usd: Number(p.usd ?? state.agents[agentId]?.usd ?? 0),
         reasoning: false,
         waiting: '',
+        ...(isErr ? {} : { lastCompletedAt: performance.now() }),
       });
       appendTranscript({
         agentId,
@@ -930,6 +951,8 @@ async function pollRoster(): Promise<void> {
         approvalMode: (r.approvalMode as AgentNode['approvalMode']) || prev.approvalMode,
         executionProfile: (r.executionProfile as AgentNode['executionProfile']) || prev.executionProfile,
         capabilities: Array.isArray(r.capabilities) ? r.capabilities.map(String) : prev.capabilities,
+        avatarId: r.avatarId ? String(r.avatarId) : prev.avatarId,
+        avatarColor: r.avatarColor ? String(r.avatarColor) : prev.avatarColor,
         baySlot: typeof r.baySlot === 'number' ? r.baySlot : prev.baySlot,
       };
     }
@@ -1029,8 +1052,28 @@ async function pollOutbox(): Promise<void> {
 
 async function pollWorkspaceStatus(): Promise<void> {
   try {
-    const ws = await fetchWorkspaceStatus();
-    if (ws) setState({ workspaceStatus: ws });
+    const [ws, layout] = await Promise.all([fetchWorkspaceStatus(), fetchWorkspaceLayout()]);
+    const patch: Partial<CommandState> = {};
+    if (ws) patch.workspaceStatus = ws;
+    if (layout) {
+      const theme = (layout.theme || 'midnight-slate') as EnvironmentThemeId;
+      const preset = (layout.preset || 'executive-suite') as WorkspacePresetId;
+      patch.environmentTheme = theme;
+      patch.workspacePreset = preset;
+      if (Array.isArray(layout.items)) {
+        patch.furnitureItems = layout.items.map((it) => ({
+          id: String(it.id || nextId('furn')),
+          kind: String(it.kind || 'desk') as FurnitureKind,
+          x: Number(it.x || 0),
+          z: Number(it.z || 0),
+          rotation: Number(it.rotation || 0),
+          label: it.label ? String(it.label) : undefined,
+        }));
+      } else if (WORKSPACE_PRESETS[preset]) {
+        patch.furnitureItems = WORKSPACE_PRESETS[preset].items.map((it) => ({ ...it }));
+      }
+    }
+    if (Object.keys(patch).length) setState(patch);
   } catch {
     // non-fatal
   }
@@ -1106,6 +1149,62 @@ export const commandActions = {
   togglePlacementMode() {
     setState({ placementMode: !state.placementMode });
   },
+  setEnvironmentTheme(environmentTheme: EnvironmentThemeId) {
+    setState({ environmentTheme });
+    void saveWorkspaceLayout({
+      theme: environmentTheme,
+      preset: state.workspacePreset,
+      items: state.furnitureItems as unknown as Array<Record<string, unknown>>,
+    });
+  },
+  applyWorkspacePreset(preset: WorkspacePresetId) {
+    const meta = WORKSPACE_PRESETS[preset];
+    if (!meta) return;
+    const items = meta.items.map((it) => ({ ...it }));
+    setState({ workspacePreset: preset, furnitureItems: items });
+    void saveWorkspaceLayout({
+      theme: state.environmentTheme,
+      preset,
+      items: items as unknown as Array<Record<string, unknown>>,
+    });
+  },
+  setBuildToolMode(buildToolMode: BuildToolMode) {
+    setState({ buildToolMode });
+  },
+  setBuildSelectedKind(buildSelectedKind: FurnitureKind) {
+    setState({ buildSelectedKind, buildToolMode: 'place' });
+  },
+  rotateBuildSelection() {
+    setState({ buildRotation: (state.buildRotation + 1) % 4 });
+  },
+  placeFurnitureAt(x: number, z: number) {
+    const gx = Math.max(-12, Math.min(12, Math.round(x)));
+    const gz = Math.max(-12, Math.min(12, Math.round(z)));
+    const newItem: FurnitureItem = {
+      id: nextId('furn'),
+      kind: state.buildSelectedKind,
+      x: gx,
+      z: gz,
+      rotation: state.buildRotation,
+      label: state.buildSelectedKind.replace(/_/g, ' ').toUpperCase(),
+    };
+    const nextItems = [...state.furnitureItems.filter((it) => !(it.x === gx && it.z === gz)), newItem];
+    setState({ furnitureItems: nextItems });
+    void saveWorkspaceLayout({
+      theme: state.environmentTheme,
+      preset: state.workspacePreset,
+      items: nextItems as unknown as Array<Record<string, unknown>>,
+    });
+  },
+  removeFurnitureItem(id: string) {
+    const nextItems = state.furnitureItems.filter((it) => it.id !== id);
+    setState({ furnitureItems: nextItems });
+    void saveWorkspaceLayout({
+      theme: state.environmentTheme,
+      preset: state.workspacePreset,
+      items: nextItems as unknown as Array<Record<string, unknown>>,
+    });
+  },
   toggleTts() {
     setState({ ttsEnabled: !state.ttsEnabled });
   },
@@ -1116,6 +1215,8 @@ export const commandActions = {
     model?: string;
     provider?: string;
     reasoningEffort?: AgentNode['reasoningEffort'];
+    avatarId?: string;
+    avatarColor?: string;
     approvalMode?: 'ask' | 'auto' | 'full';
     executionProfile?: AgentNode['executionProfile'];
     capabilities: string[];
@@ -1132,6 +1233,8 @@ export const commandActions = {
       model: spec.model || '',
       provider: spec.provider || '',
       reasoningEffort: spec.reasoningEffort || '',
+      avatarId: spec.avatarId || '',
+      avatarColor: spec.avatarColor || '',
       approvalMode: spec.approvalMode || 'ask',
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
@@ -1148,6 +1251,8 @@ export const commandActions = {
       model: a.model || '',
       provider: a.provider || '',
       reasoningEffort: a.reasoningEffort || null,
+      avatarId: a.avatarId || '',
+      avatarColor: a.avatarColor || '',
       approvalMode: a.approvalMode || 'ask',
       executionProfile: a.executionProfile || 'trusted-project',
       capabilities: a.capabilities || [],
@@ -1166,6 +1271,8 @@ export const commandActions = {
       model?: string;
       provider?: string;
       reasoningEffort?: AgentNode['reasoningEffort'];
+      avatarId?: string;
+      avatarColor?: string;
       approvalMode?: 'ask' | 'auto' | 'full';
       executionProfile?: AgentNode['executionProfile'];
       capabilities: string[];
@@ -1178,6 +1285,8 @@ export const commandActions = {
       model: spec.model || '',
       ...(spec.provider !== undefined ? { provider: spec.provider } : {}),
       ...(spec.reasoningEffort !== undefined ? { reasoningEffort: spec.reasoningEffort } : {}),
+      ...(spec.avatarId !== undefined ? { avatarId: spec.avatarId } : {}),
+      ...(spec.avatarColor !== undefined ? { avatarColor: spec.avatarColor } : {}),
       approvalMode: spec.approvalMode || 'ask',
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
@@ -1194,6 +1303,8 @@ export const commandActions = {
         model: String(srv.model ?? spec.model ?? ''),
         provider: String(srv.provider ?? spec.provider ?? prev.provider ?? ''),
         reasoningEffort: String(srv.reasoningEffort ?? spec.reasoningEffort ?? prev.reasoningEffort ?? '') as AgentNode['reasoningEffort'],
+        avatarId: String(srv.avatarId ?? spec.avatarId ?? prev.avatarId ?? ''),
+        avatarColor: String(srv.avatarColor ?? spec.avatarColor ?? prev.avatarColor ?? ''),
         approvalMode: (srv.approvalMode as AgentNode['approvalMode']) || spec.approvalMode || 'ask',
         executionProfile: (srv.executionProfile as AgentNode['executionProfile']) || spec.executionProfile || 'trusted-project',
         capabilities: Array.isArray(srv.capabilities) ? srv.capabilities.map(String) : spec.capabilities,

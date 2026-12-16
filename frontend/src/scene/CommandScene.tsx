@@ -14,74 +14,49 @@ import { CentralCore } from './CentralCore';
 import { AgentPod } from './AgentPod';
 import { DataConduits } from './DataConduits';
 import { OperationsComplex } from './OperationsComplex';
-import { PlacementSlots } from './PlacementSlots';
 import { CameraRig } from './CameraRig';
 import { getProceduralSurfaces } from './textures';
+import { ENVIRONMENT_THEMES, type EnvironmentThemeConfig } from './themes';
 
-function ObsidianFloor() {
+function ArchitecturalFloor({ theme }: { theme: EnvironmentThemeConfig }) {
   const surfaces = useMemo(() => getProceduralSurfaces(), []);
-  const radialSpokes = useMemo(() => {
-    const angles: number[] = [];
-    for (let i = 0; i < 12; i++) angles.push((i / 12) * Math.PI * 2);
-    return angles;
-  }, []);
 
   return (
     <group>
-      {/* Brushed obsidian deck with procedural architectural tile & roughness map */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.005, 0]} receiveShadow>
-        <circleGeometry args={[30, 96]} />
+      {/* Clean tiled architectural studio floor (zero spiderweb lines) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]} receiveShadow>
+        <planeGeometry args={[26.2, 26.2]} />
         <meshStandardMaterial
-          map={surfaces.floorColorMap}
+          map={theme.isLight ? undefined : surfaces.floorColorMap}
           roughnessMap={surfaces.floorRoughnessMap}
-          color="#cbd5e1"
-          metalness={0.84}
-          roughness={0.92}
+          color={theme.floorTint}
+          metalness={theme.floorMetalness}
+          roughness={theme.floorRoughness}
         />
       </mesh>
 
-      {/* Subtle etched titanium concentric circuit rings */}
-      {[2.35, AGENT_RING_RADIUS - 0.9, AGENT_RING_RADIUS, AGENT_RING_RADIUS + 0.9, PERIPHERAL_RING_RADIUS, 13.4].map(
-        (r, i) => (
-          <mesh key={r} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, 0]}>
-            <ringGeometry args={[r - (i % 2 === 0 ? 0.032 : 0.016), r + (i % 2 === 0 ? 0.032 : 0.016), 96]} />
-            <meshStandardMaterial
-              color={i === 2 || i === 4 ? '#334155' : '#1e293b'}
-              metalness={0.92}
-              roughness={0.22}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        )
-      )}
-
-      {/* Radial floor circuit spokes & compass ticks */}
-      {radialSpokes.map((angle, idx) => (
-        <group key={idx} rotation={[0, angle, 0]}>
-          <mesh position={[6.8, 0.007, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[8.8, 0.022]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.9} roughness={0.28} />
-          </mesh>
-          <mesh position={[13.85, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.55, 0.05]} />
-            <meshStandardMaterial
-              color="#38bdf8"
-              emissive="#0ea5e9"
-              emissiveIntensity={0.45}
-              toneMapped={false}
-            />
-          </mesh>
-        </group>
+      {/* Subtle architectural concentric ring markers around Core and Agent Ring */}
+      {[2.35, AGENT_RING_RADIUS, PERIPHERAL_RING_RADIUS].map((r) => (
+        <mesh key={r} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
+          <ringGeometry args={[r - 0.022, r + 0.022, 96]} />
+          <meshStandardMaterial
+            color={theme.ringColor}
+            metalness={theme.isLight ? 0.35 : 0.85}
+            roughness={0.35}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
       ))}
 
-      {/* Subtle architectural micro-grid */}
-      <gridHelper args={[44, 44, '#1e293b', '#0d1422']} position={[0, 0.003, 0]} />
+      {/* Subtle architectural tile grid */}
+      <gridHelper args={[26, 26, theme.gridPrimary, theme.gridSecondary]} position={[0, 0.003, 0]} />
     </group>
   );
 }
 
 export function CommandScene() {
   const store = useCommandStore();
+  const theme = ENVIRONMENT_THEMES[store.environmentTheme] || ENVIRONMENT_THEMES['midnight-slate'];
 
   const agentList = useMemo(
     () =>
@@ -106,85 +81,85 @@ export function CommandScene() {
         shadows
         dpr={[1, 2]}
         camera={{ position: [-14, 17, 22], fov: 42, near: 0.1, far: 140 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.06 }}
+        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: theme.exposure }}
       >
-        <color attach="background" args={['#06090f']} />
-        <fog attach="fog" args={['#06090f', 20, 48]} />
+        <color attach="background" args={[theme.background]} />
+        <fog attach="fog" args={[theme.fogColor, theme.fogNear, theme.fogFar]} />
 
-        {/* Procedural studio environment for crisp specular titanium & glass reflections */}
+        {/* Studio HDRI-free procedural Lightformer environment */}
         <Environment resolution={256} frames={1}>
-          {/* Overhead cool-white architectural light strip */}
           <Lightformer
             form="rect"
-            intensity={2.4}
-            color="#e2f1ff"
-            scale={[18, 2.5, 1]}
+            intensity={theme.isLight ? 2.8 : 2.2}
+            color={theme.isLight ? '#ffffff' : '#e2f1ff'}
+            scale={[20, 4, 1]}
             position={[0, 12, 0]}
             rotation={[Math.PI / 2, 0, 0]}
           />
-          {/* Left cyan-titanium rim strip */}
           <Lightformer
             form="rect"
-            intensity={1.8}
-            color="#38bdf8"
-            scale={[14, 2, 1]}
+            intensity={theme.isLight ? 1.4 : 1.8}
+            color={theme.rimLeftColor}
+            scale={[14, 2.2, 1]}
             position={[-14, 6, -4]}
             rotation={[0, Math.PI / 2, 0]}
           />
-          {/* Right silver-indigo rim strip */}
           <Lightformer
             form="rect"
-            intensity={1.5}
-            color="#a5b4fc"
-            scale={[14, 2, 1]}
+            intensity={theme.isLight ? 1.2 : 1.5}
+            color={theme.rimRightColor}
+            scale={[14, 2.2, 1]}
             position={[14, 6, -4]}
             rotation={[0, -Math.PI / 2, 0]}
           />
-          {/* Warm amber workstation bounce strip */}
-          <Lightformer
-            form="rect"
-            intensity={1.25}
-            color="#f59e0b"
-            scale={[10, 1.5, 1]}
-            position={[0, 4.5, 14]}
-            rotation={[0, Math.PI, 0]}
-          />
-          {/* Back horizon accent bar */}
           <Lightformer
             form="ring"
             intensity={1.1}
-            color="#cbd5e1"
+            color={theme.isLight ? '#f8fafc' : '#cbd5e1'}
             scale={10}
             position={[0, 7, -15]}
           />
         </Environment>
 
-        {/* Studio key + dual-tone cyan/amber architectural rim lighting */}
-        <ambientLight intensity={0.26} color="#94a3b8" />
+        {/* Studio hemisphere sky/ground + directional sun + dual-tone rim lighting */}
+        <ambientLight intensity={theme.ambientIntensity} color={theme.ambientColor} />
+        <hemisphereLight args={[theme.hemiSky, theme.hemiGround, theme.hemiIntensity]} />
         <directionalLight
-          position={[9, 18, 11]}
-          intensity={1.55}
-          color="#f1f5f9"
+          position={[10, 19, 12]}
+          intensity={theme.keyIntensity}
+          color={theme.keyColor}
           castShadow
           shadow-mapSize={[1024, 1024]}
+          shadow-camera-left={-18}
+          shadow-camera-right={18}
+          shadow-camera-top={18}
+          shadow-camera-bottom={-18}
           shadow-bias={-0.0004}
         />
-        <directionalLight position={[-13, 9, -11]} intensity={0.95} color="#38bdf8" />
-        <directionalLight position={[12, 6, 10]} intensity={0.68} color="#f59e0b" />
-        <pointLight position={[0, 5.5, 0]} intensity={0.72} color="#bae6fd" distance={16} />
+        <directionalLight position={[-13, 9, -11]} intensity={theme.rimLeftIntensity} color={theme.rimLeftColor} />
+        <directionalLight position={[12, 6, 10]} intensity={theme.rimRightIntensity} color={theme.rimRightColor} />
+        <pointLight position={[0, 5.5, 0]} intensity={theme.isLight ? 0.35 : 0.72} color={theme.accentPrimary} distance={16} />
 
-        <ObsidianFloor />
-        <OperationsComplex agentPositions={agentPositions} peripheralPositions={peripheralPositions} />
-        <PlacementSlots />
+        <ArchitecturalFloor theme={theme} />
+        <OperationsComplex
+          theme={theme}
+          items={store.furnitureItems}
+          buildMode={store.placementMode}
+          buildToolMode={store.buildToolMode}
+          buildSelectedKind={store.buildSelectedKind}
+          buildRotation={store.buildRotation}
+          onPlaceAt={(x, z) => commandActions.placeFurnitureAt(x, z)}
+          onRemoveItem={(id) => commandActions.removeFurnitureItem(id)}
+        />
 
         <ContactShadows
           position={[0, 0.012, 0]}
-          opacity={0.62}
+          opacity={theme.contactShadowOpacity}
           scale={30}
           blur={2.1}
           far={6}
           resolution={512}
-          color="#02040a"
+          color={theme.isLight ? '#334155' : '#02040a'}
         />
 
         <CentralCore
@@ -216,13 +191,20 @@ export function CommandScene() {
           peripheralPositions={peripheralPositions}
           tools={store.tools}
           pulses={store.pulses}
+          isLightTheme={theme.isLight}
         />
 
         <CameraRig preset={store.cameraPreset} selectedAgentPos={selectedPos} />
 
         <EffectComposer multisampling={0}>
-          <Bloom mipmapBlur luminanceThreshold={1.08} luminanceSmoothing={0.22} intensity={0.48} radius={0.52} />
-          <Vignette eskil={false} offset={0.24} darkness={0.52} />
+          <Bloom
+            mipmapBlur
+            luminanceThreshold={theme.bloomThreshold}
+            luminanceSmoothing={0.22}
+            intensity={theme.bloomIntensity}
+            radius={0.5}
+          />
+          <Vignette eskil={false} offset={0.24} darkness={theme.vignetteDarkness} />
         </EffectComposer>
       </Canvas>
     </div>

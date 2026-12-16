@@ -3,6 +3,7 @@ import { AnimatePresence } from 'motion/react';
 import { CommandScene } from './scene/CommandScene';
 import { TopBar } from './components/TopBar';
 import { ApprovalBanner } from './components/ApprovalBanner';
+import { BuildModeDrawer } from './components/BuildModeDrawer';
 import { CrewRail } from './components/CrewRail';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { CommandBar } from './components/CommandBar';
@@ -43,10 +44,13 @@ export function App() {
       if (e.key === '1') commandActions.setCameraPreset('overview');
       else if (e.key === '2') commandActions.setCameraPreset('focus');
       else if (e.key === '3') commandActions.setCameraPreset('topdown');
+      else if ((e.key === 'r' || e.key === 'R') && store.placementMode) {
+        commandActions.rotateBuildSelection();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [store.placementMode]);
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#06090f]">
@@ -56,7 +60,8 @@ export function App() {
 
       {store.viewMode === '3d' && (
         <>
-          <CrewRail />
+          {!store.placementMode && <CrewRail />}
+          <BuildModeDrawer />
           <InspectorDrawer />
           <QuickStartBar />
         </>

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Activity,
@@ -6,8 +7,9 @@ import {
   CalendarClock,
   Camera,
   GitBranch,
+  Hammer,
   Inbox,
-  Layers,
+  Palette,
   Plug,
   Radio,
   RefreshCw,
@@ -17,6 +19,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
+import { ENVIRONMENT_THEMES, THEME_LIST } from '../scene/themes';
 import type { CameraPreset, ViewMode } from '../types/cerberus';
 
 const PRESETS: Array<{ id: CameraPreset; key: string; label: string }> = [
@@ -32,6 +35,8 @@ const VIEW_MODES: Array<{ id: ViewMode; label: string; icon: '3d' | 'graph' }> =
 
 export function TopBar() {
   const store = useCommandStore();
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const currentTheme = ENVIRONMENT_THEMES[store.environmentTheme] || ENVIRONMENT_THEMES['midnight-slate'];
 
   const sseColor =
     store.sseStatus === 'live'
@@ -188,18 +193,68 @@ export function TopBar() {
         </button>
 
         {store.viewMode === '3d' && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setThemeMenuOpen((v) => !v)}
+              title="Switch 3D Environment Studio Theme"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
+            >
+              <span
+                className="h-2 w-2 rounded-full border border-white/30"
+                style={{ backgroundColor: currentTheme.swatch }}
+              />
+              <Palette className="h-3 w-3 text-cyan-400" />
+              <span className="hidden xl:inline">{currentTheme.shortLabel}</span>
+            </button>
+
+            {themeMenuOpen && (
+              <div className="absolute right-0 top-9 z-50 w-48 overflow-hidden rounded-xl border border-slate-700/80 bg-[#0b1019]/95 p-1.5 shadow-2xl backdrop-blur-xl">
+                <div className="px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">
+                  Environment Theme
+                </div>
+                {THEME_LIST.map((t) => {
+                  const active = t.id === store.environmentTheme;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        commandActions.setEnvironmentTheme(t.id);
+                        setThemeMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left font-mono text-[10.5px] transition ${
+                        active
+                          ? 'bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-400/40'
+                          : 'text-slate-300 hover:bg-slate-800/80 hover:text-slate-100'
+                      }`}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/30"
+                        style={{ backgroundColor: t.swatch }}
+                      />
+                      <span className="truncate">{t.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {store.viewMode === '3d' && (
           <button
             type="button"
             onClick={() => commandActions.togglePlacementMode()}
-            title="Place new Agent Bay or Capability Module onto 3D floor slots"
+            title="Open Snap-to-Grid Build Mode & 1-Click Workspace Presets"
             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
               store.placementMode
                 ? 'border-amber-400/70 bg-amber-950/50 text-amber-200'
                 : 'border-slate-700/70 bg-slate-900/70 text-slate-300 hover:border-cyan-400/50'
             }`}
           >
-            <Layers className="h-3 w-3" />
-            <span className="hidden xl:inline">{store.placementMode ? 'Placing…' : 'Place Bay'}</span>
+            <Hammer className="h-3 w-3" />
+            <span className="hidden xl:inline">{store.placementMode ? 'Building…' : 'Build'}</span>
           </button>
         )}
 
