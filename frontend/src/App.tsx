@@ -17,6 +17,8 @@ import { OutboxModal } from './components/OutboxModal';
 import { DecisionStageModal } from './components/DecisionStageModal';
 import { MissionHomeModal } from './components/MissionHomeModal';
 import { StartupSplash } from './components/StartupSplash';
+import { NewProjectWizardModal } from './components/NewProjectWizardModal';
+import { ContextHandoffModal } from './components/ContextHandoffModal';
 import { ExecutionGraphView } from './components/ExecutionGraphView';
 import {
   commandActions,
@@ -78,6 +80,8 @@ export function App() {
       <StartupSplash />
       <DecisionStageModal />
       <MissionHomeModal />
+      <NewProjectWizardModal />
+      <ContextHandoffModal />
       <ProviderModal />
       <ErpWorkflowsModal />
       <CrewBuilderModal />

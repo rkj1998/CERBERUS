@@ -2,7 +2,14 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
+import { commandActions, useCommandStore } from '../store/commandStore';
 import type { AgentNode, AgentTransit, AgentVisualState } from '../types/cerberus';
+
+function formatCtxCompact(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
 import { resolveAvatarArchetype } from './avatarCatalog';
 import { CrewAvatar } from './CrewAvatar';
 import { getProceduralSurfaces } from './textures';
@@ -41,6 +48,7 @@ const STATE_COLOR: Record<AgentVisualState, string> = {
 const _scaleTarget = new THREE.Vector3();
 
 export function AgentPod({ agent, position, selected, isLightTheme = false, transit, transitTargetPos, onSelect }: AgentPodProps) {
+  const store = useCommandStore();
   const coreRef = useRef<THREE.Mesh>(null);
   const ringRef = useRef<THREE.Mesh>(null);
   const holoOuterRef = useRef<THREE.Mesh>(null);
@@ -302,6 +310,11 @@ export function AgentPod({ agent, position, selected, isLightTheme = false, tran
           const rolePill = (agent.role ? agent.role.split(/\s+/)[0] : arch.label).toUpperCase();
           const modelLabel = shortModelName(agent.model);
           const runsLabel = `${agent.turns || 0} ${agent.turns === 1 ? 'run' : 'runs'}`;
+          const ctx = store.agentContexts[agent.agentId];
+          const ctxUsed = ctx?.contextTokensUsed ?? agent.contextTokensUsed ?? 0;
+          const ctxMax = ctx?.modelMaxContext ?? agent.modelMaxContext ?? 128000;
+          const ctxPct = ctxMax > 0 ? Math.min(100, Number(((ctxUsed / ctxMax) * 100).toFixed(1))) : 0;
+          const ctxBarColor = ctxPct >= 85 ? 'bg-rose-500' : ctxPct >= 65 ? 'bg-amber-400' : 'bg-cyan-400';
           return (
             <div
               onClick={(e) => {
@@ -343,6 +356,30 @@ export function AgentPod({ agent, position, selected, isLightTheme = false, tran
                 <span className="max-w-[96px] truncate">{modelLabel}</span>
                 <span>·</span>
                 <span>{runsLabel}</span>
+              </div>
+              {/* Live Context Window Micro-Meter */}
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  commandActions.openContextHandoff(agent.agentId);
+                }}
+                title="Click to compact or reset agent context window"
+                className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-[8px] text-slate-400 hover:text-cyan-200"
+              >
+                <div className="h-1 flex-1 overflow-hidden rounded-full bg-slate-800/90">
+                  <div
+                    className={`h-full rounded-full ${ctxBarColor}`}
+                    style={{ width: `${Math.max(ctxUsed > 0 ? 5 : 0, ctxPct)}%` }}
+                  />
+                </div>
+                <span>
+                  {formatCtxCompact(ctxUsed)}/{formatCtxCompact(ctxMax)}
+                </span>
+                {ctxPct >= 85 && (
+                  <span className="rounded bg-rose-500/25 px-1 text-[7.5px] font-semibold text-rose-200">
+                    RESET
+                  </span>
+                )}
               </div>
             </div>
           );

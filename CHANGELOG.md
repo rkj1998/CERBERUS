@@ -4,6 +4,18 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone F — Multi-Project Workspaces, Guided Overseer Onboarding & Per-Agent Context Window Handoffs (2026-12-16)
+- **Isolated Multi-Project & Multi-Session Storage (`sidecar/project-manager.js`, `sidecar/index.js`, `sidecar/agent-cache.js`, `shared/events.js`, `sidecar/observer.js`):**
+  - Implemented isolated per-project workspaces under `~/.cerberus/projects/<projectId>/` (or `<CERBERUS_WORKSPACES>/projects/<projectId>/` when overridden) where every project maintains its own `workspace/`, `OUTBOX/`, `roster.json`, `workspace-layout.json`, `agent-cache.json`, and `sessions/` transcripts, spend/savings ledger, and context snapshots.
+  - Added REST routes: `GET /api/projects`, `POST /api/projects` (provision from blueprint or custom goal), `POST /api/projects/:projectId/activate` (hot-switches active project, roster, 3D layout, and cache, broadcasting `project.switched`), `GET /api/projects/:projectId/sessions`, `POST /api/projects/:projectId/sessions`, `POST /api/projects/:projectId/sessions/:sessionId/activate`, `GET /api/agents/:agentId/context`, and `POST /api/agents/:agentId/context/reset`.
+- **Guided Overseer New-Project Wizard & Single-Row Project Switcher (`frontend/src/components/NewProjectWizardModal.tsx`, `TopBar.tsx`, `commandStore.ts`, `api.ts`):**
+  - Added a **Project & Session Switcher** dropdown in `TopBar.tsx` with 1-click project hot-switching, session thread switching, `+ New Session`, and `+ New Project`, while keeping TopBar cleanly single-row across laptop and desktop viewports.
+  - Built `NewProjectWizardModal.tsx` with 5 one-click guided blueprints (**AP & Invoice Audit**, **Legal & Contract Review**, **Engineering & QA Sprint**, **Research & Intel Desk**, **Custom — Ask Overseer**), live crew/theme/layout/starter-file previews, optional engine/model override, and 1-click **Create & Provision Workspace**.
+- **Per-Agent Context Window Meters & Smart Handoff Compaction (`frontend/src/components/ContextHandoffModal.tsx`, `CrewRail.tsx`, `AgentPod.tsx`, `App.tsx`):**
+  - Tracked `contextTokensUsed`, `modelMaxContext` (resolved from `provider-catalog.js`), and `recommendedContextLimit` (`75%`) per agent in the active session, broadcasting live `agent.context.updated` events.
+  - Rendered live color-coded Context Window Progress Bars (`cyan < 65%`, `amber 65–85%`, `rose > 85%` with `Reset Recommended` badge) on every agent card in the left Active Crew rail and on every 3D Workstation Nameplate.
+  - Built `ContextHandoffModal.tsx` letting operators review/edit the generated structured **Handoff Directive** and run **Compact & Continue (~2% ctx)** (pinning the directive for subsequent runs and archiving prior transcript snapshots) or **Blank Reset (0% ctx)**.
+
 ### Milestone E — Per-Agent Smart Token Cache & Live Dollar/Token Savings Meter (2026-12-16)
 - **Per-Agent Cache Engine & File-Fingerprint Invalidation (`sidecar/agent-cache.js`, `sidecar/index.js`, `shared/events.js`, `sidecar/observer.js`, `sidecar/tools/builtin/overseer-provisioning.js`):**
   - Added `sidecar/agent-cache.js` persisting per-agent responses, touched file paths/fingerprints (`mtimeMs` + `size`), token counts, cost, and latency to `<workspace>/.cerberus/agent-cache.json`. Any edit to a workspace file touched during the original run automatically invalidates the stale cache entry.

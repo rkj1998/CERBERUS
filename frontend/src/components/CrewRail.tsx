@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronLeft, ChevronRight, Cpu, Users, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Cpu, Gauge, Users, Zap } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import type { AgentVisualState } from '../types/cerberus';
 
@@ -7,6 +7,12 @@ function formatCompactTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M tok`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k tok`;
   return `${n} tok`;
+}
+
+function formatCtxShort(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
 }
 
 const LED_CLASS: Record<AgentVisualState, string> = {
@@ -137,6 +143,58 @@ export function CrewRail() {
                         );
                       }
                       return null;
+                    })()}
+
+                    {(() => {
+                      const ctx = store.agentContexts[a.agentId];
+                      const used = ctx?.contextTokensUsed ?? a.contextTokensUsed ?? 0;
+                      const maxCtx = ctx?.modelMaxContext ?? a.modelMaxContext ?? 128000;
+                      const pct = maxCtx > 0 ? Math.min(100, Number(((used / maxCtx) * 100).toFixed(1))) : 0;
+                      const fillCls =
+                        pct >= 85
+                          ? 'bg-rose-500'
+                          : pct >= 65
+                            ? 'bg-amber-400'
+                            : 'bg-cyan-400';
+                      return (
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            commandActions.openContextHandoff(a.agentId);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              commandActions.openContextHandoff(a.agentId);
+                            }
+                          }}
+                          title="Click to inspect Context Window or run Smart Handoff Compaction"
+                          className="mt-2 rounded-lg border border-slate-800/90 bg-slate-950/70 px-2 py-1 font-mono transition hover:border-cyan-400/50"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[8.5px]">
+                            <span className="inline-flex items-center gap-1 text-slate-400">
+                              <Gauge className="h-2.5 w-2.5 text-cyan-400" />
+                              {formatCtxShort(used)} / {formatCtxShort(maxCtx)} ctx
+                            </span>
+                            {pct >= 85 ? (
+                              <span className="rounded bg-rose-500/25 px-1 text-[8px] font-semibold text-rose-200">
+                                Reset Rec.
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">{pct}%</span>
+                            )}
+                          </div>
+                          <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div
+                              className={`h-full rounded-full transition-all ${fillCls}`}
+                              style={{ width: `${Math.max(used > 0 ? 4 : 0, pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
                     })()}
 
                     {a.lastError && (
