@@ -104,6 +104,16 @@ function observerView(name, payload, ctx) {
         itemsCount: num(p.itemsCount),
       });
     }
+    case 'cache.hit': {
+      return Object.assign(base, {
+        tokensSaved: num(p.tokensSaved),
+        usdSaved: num(p.usdSaved),
+        timeSavedMs: num(p.timeSavedMs),
+        hitCount: num(p.hitCount),
+        model: str(p.model),
+        cacheKey: str(p.cacheKey),
+      });
+    }
     default: return null;
   }
 }

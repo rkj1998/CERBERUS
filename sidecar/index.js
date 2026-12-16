@@ -2793,6 +2793,9 @@ function replaceAgentRoster(list) {
       avatarId: (a && a.avatarId) ? String(a.avatarId).slice(0, 40) : '',
       avatarColor: (a && a.avatarColor && /^#[0-9a-fA-F]{6}$/.test(String(a.avatarColor))) ? String(a.avatarColor) : '',
       ...(typeof (a && a.baySlot) === 'number' ? { baySlot: a.baySlot } : {}),
+      cacheEnabled: Boolean(a && a.cacheEnabled === true),
+      cacheTtlMs: (a && Number.isFinite(Number(a.cacheTtlMs)) && Number(a.cacheTtlMs) >= 0) ? Number(a.cacheTtlMs) : 24 * 60 * 60 * 1000,
+      cacheMode: (a && a.cacheMode === 'strict') ? 'strict' : 'exact_and_normalized',
       // Class Loadouts S1 (additive): the agent's class SKILL PACKAGE + applied reasoning effort. Old rosters
       // without these load unchanged (skills -> [], reasoningEffort -> null). skills are slugs, deduped + capped.
       skills: Array.isArray(a && a.skills) ? [...new Set(a.skills.map(s => String(s || '').trim()).filter(Boolean))].slice(0, 40) : [],
@@ -15243,6 +15246,8 @@ const ROUTES = [
   { m: 'GET', exact: '/api/workspace/layout', h: handleWorkspaceLayoutGet },
   { m: 'POST', exact: '/api/workspace/layout', h: handleWorkspaceLayoutSave },
   { m: 'POST', exact: '/api/elicitation/submit', h: handleElicitationSubmit },
+  { m: 'GET', exact: '/api/cache/stats', h: handleCacheStats },
+  { m: 'POST', exact: '/api/cache/clear', h: handleCacheClear },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
   { m: 'PATCH', rx: /^\/api\/roster\/([A-Za-z0-9_-]{1,40})$/, h: (req, res, m) => handleRosterPatch(req, res, m[1]) },
@@ -23175,6 +23180,9 @@ function formatRosterAgentPublic(agentId, a) {
     avatarId: (a && a.avatarId) ? String(a.avatarId) : '',
     avatarColor: (a && a.avatarColor) ? String(a.avatarColor) : '',
     baySlot: typeof (a && a.baySlot) === 'number' ? a.baySlot : undefined,
+    cacheEnabled: Boolean(a && a.cacheEnabled === true),
+    cacheTtlMs: (a && Number.isFinite(Number(a.cacheTtlMs)) && Number(a.cacheTtlMs) >= 0) ? Number(a.cacheTtlMs) : 24 * 60 * 60 * 1000,
+    cacheMode: (a && a.cacheMode === 'strict') ? 'strict' : 'exact_and_normalized',
   };
 }
 
@@ -23747,6 +23755,13 @@ async function handleRosterPatch(req, res, agentId) {
     ? body.system
     : (nextPersona ? ((nextRole ? `Role: ${nextRole}\n` : '') + nextPersona) : prev.system);
   const nextBaySlot = typeof body.baySlot === 'number' ? body.baySlot : prev.baySlot;
+  const nextCacheEnabled = typeof body.cacheEnabled === 'boolean' ? body.cacheEnabled : Boolean(prev.cacheEnabled === true);
+  const nextCacheTtlMs = (body.cacheTtlMs !== undefined && Number.isFinite(Number(body.cacheTtlMs)) && Number(body.cacheTtlMs) >= 0)
+    ? Number(body.cacheTtlMs)
+    : (Number.isFinite(Number(prev.cacheTtlMs)) && Number(prev.cacheTtlMs) >= 0 ? Number(prev.cacheTtlMs) : 24 * 60 * 60 * 1000);
+  const nextCacheMode = body.cacheMode === 'strict'
+    ? 'strict'
+    : (body.cacheMode === 'exact_and_normalized' ? 'exact_and_normalized' : (prev.cacheMode === 'strict' ? 'strict' : 'exact_and_normalized'));
 
   const updated = Object.assign({}, prev, {
     name: nextName,
@@ -23761,6 +23776,9 @@ async function handleRosterPatch(req, res, agentId) {
     capabilities: nextCaps,
     avatarId: nextAvatarId,
     avatarColor: nextAvatarColor,
+    cacheEnabled: nextCacheEnabled,
+    cacheTtlMs: nextCacheTtlMs,
+    cacheMode: nextCacheMode,
     ...(typeof nextBaySlot === 'number' ? { baySlot: nextBaySlot } : {})
   });
 
@@ -25493,6 +25511,97 @@ async function handleRun(req, res) {
     model = String((rosterRec && rosterRec.model) || getProviderDefaultModel(runProvider) || '').trim();
   }
   if (!model) { res.writeHead(400); return res.end('no model selected — pick a model for ' + oauthLabel(runProvider) + ' first'); }
+
+  // Milestone E: Per-Agent Smart Token Cache — check before hitting any external/local LLM provider.
+  const forceFresh = !!(body && body.forceFresh === true);
+  const lastUserMsg = Array.isArray(messages)
+    ? [...messages].reverse().find((m) => m && m.role === 'user')
+    : null;
+  const lastUserPrompt = lastUserMsg
+    ? (typeof lastUserMsg.content === 'string'
+        ? lastUserMsg.content
+        : (Array.isArray(lastUserMsg.content)
+            ? lastUserMsg.content.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n')
+            : ''))
+    : '';
+  const effectiveSystemForCache = (projectLine || projectRules) ? (String(system || '') + projectLine + projectRules) : String(system || '');
+  const cacheEligible = !internal && Boolean(rosterForPrompt && rosterForPrompt.cacheEnabled === true) && Boolean(lastUserPrompt.trim());
+  if (cacheEligible && !forceFresh) {
+    const cache = getAgentCache();
+    const hit = cache.lookup({
+      agentId,
+      model,
+      system: effectiveSystemForCache,
+      prompt: lastUserPrompt,
+      cacheMode: rosterForPrompt.cacheMode,
+      cacheTtlMs: rosterForPrompt.cacheTtlMs,
+    });
+    if (hit && hit.hit) {
+      const hitRunId = crypto.randomUUID();
+      const hitDurationMs = Math.max(1, Date.now() - receivedAt);
+      const lines = [];
+      const pushHitEv = (name, payload) => {
+        lines.push(JSON.stringify({ name, payload }));
+        try { observer.publish(name, payload, { runId: hitRunId, agentId }); } catch (_) {}
+      };
+      pushHitEv('agent.run.start', { runId: hitRunId, agentId, trigger: 'directive', model });
+      pushHitEv('cache.hit', {
+        agentId,
+        runId: hitRunId,
+        tokensSaved: hit.tokensSaved,
+        usdSaved: hit.usdSaved,
+        timeSavedMs: hit.timeSavedMs,
+        hitCount: hit.hitCount,
+        model,
+        cacheKey: hit.cacheKey,
+      });
+      pushHitEv('agent.token', { runId: hitRunId, agentId, delta: hit.entry.response });
+      pushHitEv('agent.cost', {
+        agentId,
+        runId: hitRunId,
+        usd: 0,
+        tokensIn: 0,
+        tokensOut: 0,
+        cachedTokens: hit.tokensSaved,
+        model,
+        reconciled: true,
+      });
+      pushHitEv('agent.run.end', {
+        agentId,
+        runId: hitRunId,
+        reason: 'done',
+        outcome: 'succeeded',
+        turns: 1,
+        usd: 0,
+      });
+      try {
+        if (runStore && typeof runStore.record === 'function') {
+          runStore.record({
+            runId: hitRunId,
+            agentId,
+            model,
+            trigger: 'directive',
+            reason: 'done',
+            outcome: 'succeeded',
+            turns: 1,
+            usd: 0,
+            tokensIn: 0,
+            tokensOut: 0,
+            cachedTokens: hit.tokensSaved,
+            cached: true,
+            startedAt: receivedAt,
+            endedAt: Date.now(),
+            durationMs: hitDurationMs,
+            prompt: lastUserPrompt.slice(0, 240),
+            summary: `[CACHE HIT · Saved ${hit.tokensSaved} tok / $${hit.usdSaved.toFixed(4)}]`,
+          });
+        }
+      } catch (_) {}
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+      return res.end(lines.join('\n') + '\n');
+    }
+    cache.recordMiss(agentId);
+  }
   // An endpoint the body named that the resolution did not use (it never rides a station-held key or a sign-in). A provider
   // that has no endpoint without it (CUSTOM) is refused with the reason — the body DID name one, so "configure the base URL"
   // would send the Commander to a setting that looks set; any other run goes to the station's endpoint and says so, once.
@@ -25574,8 +25683,31 @@ async function handleRun(req, res) {
   // if a tool ever echoes one back); makeEmitter validates against the frozen registry first.
   // leadStarted/leadEnded: did THIS run's lifecycle reach the page? A throw out of runOnce must still end it (catch below).
   let leadStarted = false, leadEnded = false;
+  const cacheCapture = cacheEligible
+    ? { response: '', touchedFiles: [], promptTokens: 0, completionTokens: 0, costUsd: 0, ok: false }
+    : null;
   const bus = { emit: (name, payload) => {
-    if (payload && payload.runId === runId) { if (name === 'agent.run.start') leadStarted = true; else if (name === 'agent.run.end') leadEnded = true; }
+    if (payload && payload.runId === runId) {
+      if (name === 'agent.run.start') leadStarted = true;
+      else if (name === 'agent.run.end') {
+        leadEnded = true;
+        if (cacheCapture) {
+          cacheCapture.ok = payload.reason === 'done' || payload.outcome === 'succeeded';
+          if (typeof payload.usd === 'number' && payload.usd > cacheCapture.costUsd) cacheCapture.costUsd = payload.usd;
+        }
+      } else if (cacheCapture) {
+        if (name === 'agent.token' && typeof payload.delta === 'string') {
+          cacheCapture.response += payload.delta;
+        } else if (name === 'agent.cost') {
+          cacheCapture.promptTokens += Number(payload.tokensIn || 0);
+          cacheCapture.completionTokens += Number(payload.tokensOut || 0);
+          if (typeof payload.usd === 'number') cacheCapture.costUsd = Math.max(cacheCapture.costUsd, payload.usd);
+        } else if (name === 'agent.tool_call') {
+          const paths = getAgentCache().extractFilePathsFromArgs(payload.name, payload.argsSummary);
+          for (const fp of paths) cacheCapture.touchedFiles.push(fp);
+        }
+      }
+    }
     try {
       if (sink) sink.write(name, redact(payload));
       else res.write(JSON.stringify({ name, payload: redact(payload) }) + '\n');
@@ -25864,6 +25996,23 @@ async function handleRun(req, res) {
     });
     // (typed-outcomes) a continuation that 'finished' with a provider-cut reply did not finish the task: it settles as its outcome
     if (recovery) { const cr = continuedResult || {}, co = RunOutcome.resolve({ reason: cr.reason, finishReason: cr.finishReason }); settleRunRecoveryContinuation(recovery, runId, cr.reason === 'done' && !co.ok ? co.outcome : (cr.reason || 'error')); }
+    if (cacheCapture && cacheCapture.ok && cacheCapture.response.trim()) {
+      try {
+        getAgentCache().store({
+          agentId,
+          model,
+          system: effectiveSystemForCache,
+          prompt: lastUserPrompt,
+          cacheMode: rosterForPrompt && rosterForPrompt.cacheMode,
+          response: cacheCapture.response,
+          touchedFiles: cacheCapture.touchedFiles,
+          promptTokens: cacheCapture.promptTokens,
+          completionTokens: cacheCapture.completionTokens,
+          costUsd: cacheCapture.costUsd,
+          latencyMs: Date.now() - receivedAt,
+        });
+      } catch (_) {}
+    }
   } catch (e) {
     if (recovery) settleRunRecoveryContinuation(recovery, runId, 'error');
     /* A THROW STILL ENDS THE RUN ON SCREEN (2026-10-11). The error used to be the only event: a throw before
@@ -34612,8 +34761,29 @@ function serveRecipeDrift(req, res) {
 }
 const { makeErpRuntime } = require('./erp/index.js');
 const { buildComplianceExport } = require('./audit-export.js');
+const { makeAgentCache } = require('./agent-cache.js');
 const erpAuditRows = [];
 let _erpRuntime = null;
+let _agentCache = null;
+function getAgentCache() {
+  if (!_agentCache) _agentCache = makeAgentCache({ workspaces: WORKSPACES });
+  return _agentCache;
+}
+function handleCacheStats(_req, res) {
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(getAgentCache().getStats()));
+}
+async function handleCacheClear(req, res) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body = {};
+  try {
+    const raw = await readBody(req, 16 * 1024, res);
+    if (raw && raw.trim()) body = JSON.parse(raw) || {};
+  } catch (_) { if (res.headersSent) return; return json(400, { ok: false, error: 'bad json' }); }
+  const agentId = body && body.agentId ? String(body.agentId).trim() : undefined;
+  const result = getAgentCache().clear(agentId);
+  return json(200, Object.assign(result, { stats: getAgentCache().getStats() }));
+}
 function getErpRuntime() {
   if (_erpRuntime) return _erpRuntime;
   _erpRuntime = makeErpRuntime({

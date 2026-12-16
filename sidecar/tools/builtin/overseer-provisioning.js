@@ -57,6 +57,7 @@ function makeOverseerProvisioningTools(deps) {
       name: 'propose_crew_setup',
       capability: 'orchestrator',
       scope: 'write',
+      impact: 'none',
       requiresConsent: false,
       description:
         'Emit an interactive Squad & Workspace Provisioning Card (elicitation_form) in the UI whenever the user asks to create N specialist sub-agents or a new department squad without specifying exact models/providers. Lets the user pick per-agent models (or inherit Overseer default), orchestration pattern, approval posture, and 3D room layout, then deploy in one click.',
@@ -162,6 +163,7 @@ function makeOverseerProvisioningTools(deps) {
       name: 'provision_crew_and_rooms',
       capability: 'orchestrator',
       scope: 'write',
+      impact: 'none',
       requiresConsent: false,
       description:
         'Create or update N specialist sub-agents in the live roster (with distinct stylized 3D avatars, colors, capabilities, and models) AND automatically expand the 3D workspace layout with matching walled cubicles, desks, and zone banners.',
@@ -203,6 +205,7 @@ function makeOverseerProvisioningTools(deps) {
       name: 'modify_workspace_build',
       capability: 'orchestrator',
       scope: 'write',
+      impact: 'none',
       requiresConsent: false,
       description:
         'Modify the 3D architectural workspace directly: switch studio theme, apply a workspace preset, or add/remove modular 3D elements (cubicle_bay, kpi_wallboard, approval_podium, conference_table, floor_accent, desk, divider, server_rack, planter, holo_table).',

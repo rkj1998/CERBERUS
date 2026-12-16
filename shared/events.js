@@ -337,6 +337,10 @@
     }),
     'chat': obj(['from', 'txt'], { from: str, txt: str }),
     'deliverable': obj(['id'], { id: str, agentId: str, room: str, kind: str, title: str }),
+    'cache.hit': obj(['agentId', 'runId', 'tokensSaved', 'usdSaved'], {
+      agentId: str, runId: str, tokensSaved: int, usdSaved: num,
+      timeSavedMs: num, hitCount: int, model: str, cacheKey: str
+    }),
     'notify': str,                                  // payload is a bare string
     'stats': any, 'level': any, 'objectives': any,  // listeners read a snapshot the telemetry layer maintains
 
