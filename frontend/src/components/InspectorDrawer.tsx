@@ -18,6 +18,7 @@ import {
   AssistantDecisionCard,
   ToolCallCard,
 } from './TranscriptCards';
+import { SquadSetupCard } from './SquadSetupCard';
 
 export function InspectorDrawer() {
   const store = useCommandStore();
@@ -155,6 +156,11 @@ export function InspectorDrawer() {
             <div ref={scrollRef} className="flex-1 space-y-2.5 overflow-y-auto p-3">
               {store.inspectorTab === 'transcript' && (
                 <>
+                  {/* Interactive Overseer Squad & Workspace Provisioning Cards (elicitation_form) */}
+                  {store.elicitationForms.map((form) => (
+                    <SquadSetupCard key={form.formId} form={form} />
+                  ))}
+
                   {/* Interactive Task Brief multiple-choice cards */}
                   {store.taskBriefs.map((tb) => (
                     <div

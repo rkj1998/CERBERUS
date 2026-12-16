@@ -35,6 +35,7 @@ import {
   speakStationText,
   steerAgentRun,
   streamAgentRun,
+  submitElicitationForm,
   triggerNightShiftBeat,
   updateCronJob,
   upsertConnector,
@@ -60,6 +61,7 @@ import type {
   ConduitPulse,
   ConnectorRecord,
   CronJobRecord,
+  ElicitationForm,
   EnvironmentThemeId,
   ErpGovernanceTier,
   ErpPolicies,
@@ -159,6 +161,7 @@ export interface CommandState {
   autonomyPosture: AutonomyPosture;
   outboxItems: OutboxItem[];
   taskBriefs: TaskBriefCard[];
+  elicitationForms: ElicitationForm[];
   placedModules: PlacedCapabilityModule[];
   transits: AgentTransit[];
   sseLog: SseEventLogEntry[];
@@ -269,6 +272,7 @@ let state: CommandState = {
   autonomyPosture: { initiative: 'suggest', reach: 'workspace', leashPerDay: 5 },
   outboxItems: [],
   taskBriefs: [],
+  elicitationForms: [],
   placedModules: [],
   transits: [],
   sseLog: [],
@@ -502,6 +506,58 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
           inspectorTab: 'transcript',
         });
       }
+      break;
+    }
+    case 'elicitation_form': {
+      const formId = String(p.formId || nextId('elic'));
+      const rawAgents = Array.isArray(p.agents) ? (p.agents as Array<Record<string, unknown>>) : [];
+      if (rawAgents.length) {
+        const form: ElicitationForm = {
+          formId,
+          runId,
+          agentId,
+          kind: String(p.kind || 'crew_setup'),
+          title: String(p.title || `Deploy ${rawAgents.length} Specialist Sub-Agents`),
+          summary: String(p.summary || 'Configure models, orchestration pattern, and 3D room layout before deploying.'),
+          orchestrationPattern: (['supervisor', 'parallel', 'sequential'].includes(String(p.orchestrationPattern))
+            ? String(p.orchestrationPattern)
+            : 'supervisor') as ElicitationForm['orchestrationPattern'],
+          roomLayout: (['department-cubicles', 'executive-suite', 'high-density-ops', 'minimalist-zen'].includes(String(p.roomLayout))
+            ? String(p.roomLayout)
+            : 'department-cubicles') as WorkspacePresetId,
+          approvalMode: (['ask', 'auto', 'full'].includes(String(p.approvalMode))
+            ? String(p.approvalMode)
+            : 'ask') as ElicitationForm['approvalMode'],
+          defaultProvider: String(p.defaultProvider || 'openrouter'),
+          defaultModel: String(p.defaultModel || 'google/gemini-4-hydrogen'),
+          availableProviders: Array.isArray(p.availableProviders)
+            ? (p.availableProviders as ElicitationForm['availableProviders'])
+            : [],
+          agents: rawAgents.map((a, idx) => ({
+            callsign: String(a.callsign || `SPEC-${idx + 1}`).toUpperCase(),
+            role: String(a.role || 'Specialist Agent'),
+            persona: String(a.persona || ''),
+            suggestedAvatarId: String(a.suggestedAvatarId || 'specialist'),
+            suggestedColor: String(a.suggestedColor || '#38bdf8'),
+            capabilities: Array.isArray(a.capabilities) ? a.capabilities.map(String) : ['cabinet', 'mcp', 'outbox', 'delegation'],
+            provider: String(a.provider || ''),
+            model: String(a.model || ''),
+          })),
+          createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
+        };
+        const deduped = [form, ...state.elicitationForms.filter((f) => f.formId !== formId)].slice(0, 6);
+        setState({
+          elicitationForms: deduped,
+          inspectorOpen: true,
+          inspectorTab: 'transcript',
+        });
+        playApprovalChime();
+      }
+      break;
+    }
+    case 'workspace.updated': {
+      void pollRoster();
+      void pollWorkspaceStatus();
       break;
     }
     case 'agent.run.error': {
@@ -1422,6 +1478,47 @@ export const commandActions = {
       }
     }
     await commandActions.sendPrompt(optionText);
+  },
+  dismissElicitation(formId: string) {
+    setState({ elicitationForms: state.elicitationForms.filter((f) => f.formId !== formId) });
+  },
+  async submitElicitation(payload: {
+    formId: string;
+    orchestrationPattern: 'supervisor' | 'parallel' | 'sequential';
+    roomLayout: WorkspacePresetId;
+    approvalMode: 'ask' | 'auto' | 'full';
+    agents: Array<{
+      callsign: string;
+      role: string;
+      persona?: string;
+      avatarId?: string;
+      avatarColor?: string;
+      provider?: string;
+      model?: string;
+      approvalMode?: 'ask' | 'auto' | 'full';
+      capabilities?: string[];
+    }>;
+  }) {
+    const res = await submitElicitationForm({
+      ...payload,
+      theme: state.environmentTheme,
+    });
+    if (res.ok) {
+      setState({
+        elicitationForms: state.elicitationForms.filter((f) => f.formId !== payload.formId),
+        cameraPreset: 'overview',
+      });
+      const names = payload.agents.map((a) => a.callsign).join(', ');
+      appendTranscript({
+        agentId: 'agent',
+        runId: '',
+        role: 'system',
+        text: `Deployed ${payload.agents.length} specialists (${names}) into new 3D cubicles [${payload.orchestrationPattern.toUpperCase()} · ${payload.roomLayout}].`,
+      });
+      playRunEndChime();
+      await Promise.all([pollRoster(), pollWorkspaceStatus()]);
+    }
+    return res;
   },
   refreshOutbox() {
     void pollOutbox();

@@ -629,6 +629,54 @@ export async function steerAgentRun(runId: string, text: string): Promise<boolea
   return res.ok;
 }
 
+// ---- Milestone C.3: Overseer Squad & Workspace Provisioning Elicitation ----
+export async function submitElicitationForm(payload: {
+  formId: string;
+  orchestrationPattern: 'supervisor' | 'parallel' | 'sequential';
+  roomLayout: string;
+  approvalMode: 'ask' | 'auto' | 'full';
+  theme?: string;
+  agents: Array<{
+    callsign: string;
+    role: string;
+    persona?: string;
+    avatarId?: string;
+    avatarColor?: string;
+    provider?: string;
+    model?: string;
+    approvalMode?: 'ask' | 'auto' | 'full';
+    capabilities?: string[];
+  }>;
+}): Promise<{
+  ok: boolean;
+  formId?: string;
+  orchestrationPattern?: string;
+  provisioned?: Array<Record<string, unknown>>;
+  layout?: Record<string, unknown>;
+  error?: string;
+}> {
+  const res = await apiFetch('/api/elicitation/submit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    formId?: string;
+    orchestrationPattern?: string;
+    provisioned?: Array<Record<string, unknown>>;
+    layout?: Record<string, unknown>;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    formId: data.formId,
+    orchestrationPattern: data.orchestrationPattern,
+    provisioned: Array.isArray(data.provisioned) ? data.provisioned : undefined,
+    layout: data.layout,
+    error: data.error,
+  };
+}
+
 // ---- Phase 6: Outbox & Deliverables ----
 export async function fetchOutbox(): Promise<Array<Record<string, unknown>>> {
   const res = await apiFetch('/api/outbox');

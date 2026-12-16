@@ -31,7 +31,12 @@ export type FurnitureKind =
   | 'planter'
   | 'holo_table'
   | 'erp_gateway'
-  | 'outbox_terminal';
+  | 'outbox_terminal'
+  | 'cubicle_bay'
+  | 'kpi_wallboard'
+  | 'approval_podium'
+  | 'conference_table'
+  | 'floor_accent';
 
 export interface FurnitureItem {
   id: string;
@@ -210,6 +215,42 @@ export interface TaskBriefCard {
   deliverable?: string;
   assumptions: string[];
   options: string[];
+  createdAt: number;
+}
+
+export interface ElicitationAgentDraft {
+  callsign: string;
+  role: string;
+  persona: string;
+  suggestedAvatarId: string;
+  suggestedColor: string;
+  capabilities: string[];
+  provider: string;
+  model: string;
+}
+
+export interface ElicitationProviderOption {
+  id: string;
+  label: string;
+  configured: boolean;
+  defaultModel: string;
+  models: string[];
+}
+
+export interface ElicitationForm {
+  formId: string;
+  runId: string;
+  agentId: string;
+  kind: 'crew_setup' | string;
+  title: string;
+  summary: string;
+  orchestrationPattern: 'supervisor' | 'parallel' | 'sequential';
+  roomLayout: WorkspacePresetId;
+  approvalMode: 'ask' | 'auto' | 'full';
+  defaultProvider: string;
+  defaultModel: string;
+  availableProviders: ElicitationProviderOption[];
+  agents: ElicitationAgentDraft[];
   createdAt: number;
 }
 
