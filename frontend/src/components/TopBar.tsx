@@ -6,10 +6,15 @@ import {
   Building2,
   CalendarClock,
   Camera,
+  Check,
+  ChevronDown,
+  FolderKanban,
+  FolderPlus,
   GitBranch,
   Hammer,
   Inbox,
   LayoutDashboard,
+  MessageSquarePlus,
   Palette,
   Plug,
   Radio,
@@ -38,7 +43,10 @@ const VIEW_MODES: Array<{ id: ViewMode; label: string; icon: '3d' | 'graph' }> =
 export function TopBar() {
   const store = useCommandStore();
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const currentTheme = ENVIRONMENT_THEMES[store.environmentTheme] || ENVIRONMENT_THEMES['midnight-slate'];
+  const activeProject = store.projects.find((p) => p.id === store.activeProjectId) || store.projects[0];
+  const activeSession = store.sessions.find((s) => s.id === store.activeSessionId) || store.sessions[0];
 
   const sseColor =
     store.sseStatus === 'live'
@@ -63,20 +71,133 @@ export function TopBar() {
       : store.policies.workspaceTitle;
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-      {/* Brand + live telemetry */}
-      <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-700/50 bg-[#0b0f17]/82 px-3 py-1.5 shadow-lg backdrop-blur-xl">
-        <div className="flex items-center gap-2">
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex flex-nowrap items-center justify-between gap-2 px-3 py-2.5">
+      {/* Brand + Project/Session Switcher + live telemetry */}
+      <div className="pointer-events-auto relative z-40 flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-700/50 bg-[#0b0f17]/84 px-2.5 py-1.5 shadow-lg backdrop-blur-xl">
+        <div className="flex shrink-0 items-center gap-1.5">
           <img
             src="/brand/cereberus-mark.png"
             alt="CEREBERUS"
-            className="h-6 w-6 shrink-0 object-contain drop-shadow-[0_0_8px_rgba(56,189,248,0.65)]"
+            className="h-5 w-5 shrink-0 object-contain drop-shadow-[0_0_8px_rgba(56,189,248,0.65)]"
           />
           <span
-            className={`bg-gradient-to-r ${brandAccent} bg-clip-text font-mono text-xs font-extrabold tracking-[0.22em] text-transparent`}
+            className={`bg-gradient-to-r ${brandAccent} bg-clip-text font-mono text-[11px] font-extrabold tracking-[0.2em] text-transparent`}
           >
             {displayTitle}
           </span>
+        </div>
+        <span className="h-3.5 w-px shrink-0 bg-slate-700/70" />
+
+        {/* Project & Session Switcher Dropdown */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setProjectMenuOpen((v) => !v)}
+            title="Switch isolated project workspace or session thread"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-100"
+          >
+            <FolderKanban className="h-3 w-3 shrink-0 text-cyan-400" />
+            <span className="max-w-[8rem] truncate font-semibold">
+              {activeProject?.name || 'Default Workspace'}
+            </span>
+            {activeSession && (
+              <span className="hidden rounded bg-slate-800 px-1 py-0.2 text-[9px] text-slate-400 xl:inline">
+                {activeSession.title}
+              </span>
+            )}
+            <ChevronDown className="h-3 w-3 shrink-0 text-slate-400" />
+          </button>
+
+          {projectMenuOpen && (
+            <div className="absolute left-0 top-9 z-[60] w-72 overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0b1019]/98 p-2 font-mono shadow-2xl backdrop-blur-2xl">
+              <div className="flex items-center justify-between px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
+                <span>Projects ({store.projects.length || 1})</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectMenuOpen(false);
+                    commandActions.setNewProjectWizardOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-cyan-400/45 bg-cyan-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                >
+                  <FolderPlus className="h-2.5 w-2.5" />
+                  + New Project
+                </button>
+              </div>
+
+              <div className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+                {(store.projects.length
+                  ? store.projects
+                  : [{ id: 'default', name: 'Default Command Workspace', agentsCount: Object.keys(store.agents).length }]
+                ).map((proj) => {
+                  const isActive = proj.id === store.activeProjectId;
+                  return (
+                    <button
+                      key={proj.id}
+                      type="button"
+                      onClick={() => {
+                        setProjectMenuOpen(false);
+                        if (!isActive) void commandActions.activateProject(proj.id);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[10.5px] transition ${
+                        isActive
+                          ? 'bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-400/40'
+                          : 'text-slate-300 hover:bg-slate-800/80 hover:text-slate-100'
+                      }`}
+                    >
+                      <span className="truncate font-semibold">{proj.name}</span>
+                      <span className="flex shrink-0 items-center gap-1 text-[9px] text-slate-400">
+                        {proj.agentsCount ? `${proj.agentsCount} crew` : ''}
+                        {isActive && <Check className="h-3 w-3 text-cyan-300" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-2 border-t border-slate-800 pt-2">
+                <div className="flex items-center justify-between px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
+                  <span>Sessions ({store.sessions.length || 1})</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProjectMenuOpen(false);
+                      void commandActions.createSession();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    <MessageSquarePlus className="h-2.5 w-2.5" />
+                    + New Session
+                  </button>
+                </div>
+                <div className="mt-1 max-h-32 space-y-1 overflow-y-auto">
+                  {store.sessions.map((sess) => {
+                    const isActive = sess.id === store.activeSessionId;
+                    return (
+                      <button
+                        key={sess.id}
+                        type="button"
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          if (!isActive) void commandActions.activateSession(sess.id);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-left text-[10px] transition ${
+                          isActive
+                            ? 'bg-emerald-500/15 text-emerald-200'
+                            : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+                        }`}
+                      >
+                        <span className="truncate">{sess.title}</span>
+                        <span className="shrink-0 text-[9px] opacity-75">
+                          {sess.messageCount || 0} msg
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
         <span className="h-3.5 w-px bg-slate-700/70" />
         <span
@@ -86,7 +207,7 @@ export function TopBar() {
           SSE {store.sseStatus.toUpperCase()}
         </span>
         <span
-          className={`hidden items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] sm:inline-flex ${
+          className={`hidden items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] 2xl:inline-flex ${
             store.healthOk
               ? 'border-slate-700/70 bg-slate-900/60 text-slate-300'
               : 'border-rose-500/40 bg-rose-950/40 text-rose-300'
@@ -142,7 +263,7 @@ export function TopBar() {
         </div>
 
         {store.viewMode === '3d' && (
-          <div className="hidden items-center gap-1 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 p-1 shadow-lg backdrop-blur-xl lg:flex">
+          <div className="hidden items-center gap-1 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 p-1 shadow-lg backdrop-blur-xl xl:flex">
             <Camera className="mx-1.5 h-3.5 w-3.5 text-slate-400" />
             {PRESETS.map((p) => {
               const active = store.cameraPreset === p.id;
@@ -169,7 +290,7 @@ export function TopBar() {
       </div>
 
       {/* Right: Operations Modals + Placement + Audio + Refresh */}
-      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 px-2.5 py-1.5 shadow-lg backdrop-blur-xl">
+      <div className="pointer-events-auto flex shrink-0 flex-nowrap items-center gap-1 rounded-xl border border-slate-700/50 bg-[#0b0f17]/84 px-2 py-1.5 shadow-lg backdrop-blur-xl">
         <button
           type="button"
           onClick={() => commandActions.setMissionHomeOpen(true)}
@@ -205,28 +326,31 @@ export function TopBar() {
         <button
           type="button"
           onClick={() => commandActions.setConnectorsModalOpen(true)}
+          title="MCP Connectors & Messaging Channels"
           className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
         >
           <Plug className="h-3 w-3 text-indigo-400" />
-          <span className="hidden sm:inline">MCP</span>
+          <span className="hidden 2xl:inline">MCP</span>
         </button>
 
         <button
           type="button"
           onClick={() => commandActions.setSchedulesModalOpen(true)}
+          title="Cron Schedules & Night Shift"
           className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
         >
           <CalendarClock className="h-3 w-3 text-sky-400" />
-          <span className="hidden sm:inline">Cron</span>
+          <span className="hidden 2xl:inline">Cron</span>
         </button>
 
         <button
           type="button"
           onClick={() => commandActions.setOutboxModalOpen(true)}
+          title="Outbox & Deliverables"
           className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-emerald-400/50 hover:text-emerald-100"
         >
           <Inbox className="h-3 w-3 text-emerald-400" />
-          <span className="hidden sm:inline">Outbox</span>
+          <span className="hidden 2xl:inline">Outbox</span>
           {store.outboxItems.length > 0 && (
             <span className="rounded bg-emerald-500/20 px-1 text-[9px] text-emerald-300">
               {store.outboxItems.length}

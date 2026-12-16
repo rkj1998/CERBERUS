@@ -732,6 +732,68 @@ export async function clearAgentCache(agentId?: string): Promise<{
   };
 }
 
+// ---- Milestone F: Multi-Project Workspaces, Sessions & Per-Agent Context Handoffs ----
+export async function fetchProjects(): Promise<Record<string, unknown> | null> {
+  const res = await apiFetch('/api/projects');
+  if (!res.ok) return null;
+  return (await res.json().catch(() => null)) as Record<string, unknown> | null;
+}
+
+export async function createProjectApi(input: {
+  name: string;
+  goal?: string;
+  blueprintId: string;
+  provider?: string;
+  model?: string;
+}): Promise<Record<string, unknown>> {
+  const res = await apiFetch('/api/projects', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
+}
+
+export async function activateProjectApi(projectId: string): Promise<Record<string, unknown>> {
+  const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/activate`, {
+    method: 'POST',
+    body: '{}',
+  });
+  return (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
+}
+
+export async function createSessionApi(projectId: string, title?: string): Promise<Record<string, unknown>> {
+  const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/sessions`, {
+    method: 'POST',
+    body: JSON.stringify(title ? { title } : {}),
+  });
+  return (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
+}
+
+export async function activateSessionApi(projectId: string, sessionId: string): Promise<Record<string, unknown>> {
+  const res = await apiFetch(
+    `/api/projects/${encodeURIComponent(projectId)}/sessions/${encodeURIComponent(sessionId)}/activate`,
+    { method: 'POST', body: '{}' }
+  );
+  return (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
+}
+
+export async function fetchAgentContextPreview(agentId: string): Promise<Record<string, unknown> | null> {
+  const res = await apiFetch(`/api/agents/${encodeURIComponent(agentId)}/context`);
+  if (!res.ok) return null;
+  return (await res.json().catch(() => null)) as Record<string, unknown> | null;
+}
+
+export async function resetAgentContextApi(
+  agentId: string,
+  payload: { mode: 'handoff' | 'blank' | 'preview'; handoffDirective?: string }
+): Promise<Record<string, unknown>> {
+  const res = await apiFetch(`/api/agents/${encodeURIComponent(agentId)}/context/reset`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
+}
+
 // ---- Phase 6: Outbox & Deliverables ----
 export async function fetchOutbox(): Promise<Array<Record<string, unknown>>> {
   const res = await apiFetch('/api/outbox');

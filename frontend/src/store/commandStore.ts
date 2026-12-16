@@ -1,11 +1,15 @@
 import { useSyncExternalStore } from 'react';
 import {
   ackConsent,
+  activateProjectApi,
+  activateSessionApi,
   apiFetch,
   cancelRun,
   clearAgentCache,
   connectChannel,
   createCronJob,
+  createProjectApi,
+  createSessionApi,
   deleteRosterAgent,
   disconnectChannel,
   fetchAutonomyPosture,
@@ -18,6 +22,7 @@ import {
   fetchHealth,
   fetchNightShiftStatus,
   fetchOutbox,
+  fetchProjects,
   fetchProviderModels,
   fetchProviders,
   fetchRoster,
@@ -30,6 +35,7 @@ import {
   pushRoster,
   removeConnector,
   removeCronJob,
+  resetAgentContextApi,
   runCronJobNow,
   saveAutonomyPosture,
   saveErpPolicies,
@@ -52,6 +58,7 @@ import {
 import { buildSseUrl, getApiToken } from '../lib/tickets';
 import type {
   AgentCacheMode,
+  AgentContextMeter,
   AgentNode,
   AgentTransit,
   AgentVisualState,
@@ -79,8 +86,11 @@ import type {
   PendingApproval,
   PermissionsSnapshot,
   PlacedCapabilityModule,
+  ProjectBlueprint,
+  ProjectSummary,
   ProviderInfo,
   RunRecord,
+  SessionSummary,
   SseEventLogEntry,
   SseStatus,
   TaskBriefCard,
@@ -145,6 +155,14 @@ export interface CommandState {
   decisionStageMinimized: boolean;
   decisionStageTab: 'summary' | 'deliverables';
   missionHomeOpen: boolean;
+  newProjectWizardOpen: boolean;
+  contextHandoffAgentId: string | null;
+  projects: ProjectSummary[];
+  activeProjectId: string;
+  blueprints: ProjectBlueprint[];
+  sessions: SessionSummary[];
+  activeSessionId: string;
+  agentContexts: Record<string, AgentContextMeter>;
   providersModalOpen: boolean;
   erpModalOpen: boolean;
   crewModalOpen: boolean;
@@ -255,6 +273,14 @@ let state: CommandState = {
   decisionStageMinimized: false,
   decisionStageTab: 'summary',
   missionHomeOpen: false,
+  newProjectWizardOpen: false,
+  contextHandoffAgentId: null,
+  projects: [],
+  activeProjectId: 'default',
+  blueprints: [],
+  sessions: [],
+  activeSessionId: '',
+  agentContexts: {},
   providersModalOpen: false,
   erpModalOpen: false,
   crewModalOpen: false,
@@ -872,6 +898,51 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       }
       break;
     }
+    case 'project.switched': {
+      void pollProjects();
+      void pollRoster(true);
+      void pollWorkspaceStatus();
+      void pollCacheStats();
+      break;
+    }
+    case 'agent.context.updated': {
+      const aid = String(p.agentId || agentId || 'agent');
+      const meter: AgentContextMeter = {
+        agentId: aid,
+        projectId: String(p.projectId || state.activeProjectId || 'default'),
+        sessionId: String(p.sessionId || state.activeSessionId || ''),
+        contextTokensUsed: Number(p.contextTokensUsed || 0),
+        modelMaxContext: Number(p.modelMaxContext || 128000),
+        recommendedContextLimit: Number(p.recommendedContextLimit || 96000),
+        utilizationPct: Number(p.utilizationPct || 0),
+        resetRecommended: Boolean(p.resetRecommended),
+        turnsCount: Number(p.turnsCount || 0),
+        filesTouched: Array.isArray(p.filesTouched) ? p.filesTouched.map(String) : [],
+        handoffDirective: String(p.handoffDirective || ''),
+        lastResetAt: Number(p.lastResetAt || 0),
+      };
+      const existing = state.agents[aid];
+      setState({
+        agentContexts: { ...state.agentContexts, [aid]: meter },
+        ...(existing
+          ? {
+              agents: {
+                ...state.agents,
+                [aid]: {
+                  ...existing,
+                  contextTokensUsed: meter.contextTokensUsed,
+                  modelMaxContext: meter.modelMaxContext,
+                  recommendedContextLimit: meter.recommendedContextLimit,
+                  utilizationPct: meter.utilizationPct,
+                  resetRecommended: meter.resetRecommended,
+                  handoffDirective: meter.handoffDirective,
+                },
+              },
+            }
+          : {}),
+      });
+      break;
+    }
     default:
       break;
   }
@@ -1108,34 +1179,70 @@ async function pollErpSkills(): Promise<void> {
   }
 }
 
-async function pollRoster(): Promise<void> {
+function mapRawRosterAgents(raw: Array<Record<string, unknown>>, replaceAll: boolean): Record<string, AgentNode> {
+  const nextAgents: Record<string, AgentNode> = replaceAll ? {} : { ...state.agents };
+  for (const r of raw) {
+    const id = String(r.agentId || 'agent');
+    const prev = state.agents[id] || { ...DEFAULT_OVERSEER, agentId: id, label: String(r.name || id).toUpperCase() };
+    nextAgents[id] = {
+      ...prev,
+      agentId: id,
+      label: String(r.name || prev.label || id).toUpperCase(),
+      persona: r.persona !== undefined ? String(r.persona) : prev.persona,
+      role: r.role !== undefined ? String(r.role) : prev.role,
+      model: r.model !== undefined ? String(r.model) : prev.model,
+      provider: r.provider !== undefined ? String(r.provider) : prev.provider,
+      reasoningEffort: (r.reasoningEffort ? String(r.reasoningEffort) : prev.reasoningEffort || '') as AgentNode['reasoningEffort'],
+      approvalMode: (r.approvalMode as AgentNode['approvalMode']) || prev.approvalMode,
+      executionProfile: (r.executionProfile as AgentNode['executionProfile']) || prev.executionProfile,
+      capabilities: Array.isArray(r.capabilities) ? r.capabilities.map(String) : prev.capabilities,
+      avatarId: r.avatarId ? String(r.avatarId) : prev.avatarId,
+      avatarColor: r.avatarColor ? String(r.avatarColor) : prev.avatarColor,
+      baySlot: typeof r.baySlot === 'number' ? r.baySlot : (replaceAll ? undefined : prev.baySlot),
+      cacheEnabled: typeof r.cacheEnabled === 'boolean' ? r.cacheEnabled : Boolean(prev.cacheEnabled),
+      cacheTtlMs: typeof r.cacheTtlMs === 'number' ? r.cacheTtlMs : (prev.cacheTtlMs ?? 86400000),
+      cacheMode: (r.cacheMode === 'strict' ? 'strict' : (r.cacheMode === 'exact_and_normalized' ? 'exact_and_normalized' : (prev.cacheMode || 'exact_and_normalized'))) as AgentCacheMode,
+      contextTokensUsed: typeof r.contextTokensUsed === 'number' ? r.contextTokensUsed : prev.contextTokensUsed,
+      modelMaxContext: typeof r.modelMaxContext === 'number' ? r.modelMaxContext : prev.modelMaxContext,
+      recommendedContextLimit: typeof r.recommendedContextLimit === 'number' ? r.recommendedContextLimit : prev.recommendedContextLimit,
+      utilizationPct: typeof r.utilizationPct === 'number' ? r.utilizationPct : prev.utilizationPct,
+      resetRecommended: typeof r.resetRecommended === 'boolean' ? r.resetRecommended : prev.resetRecommended,
+      handoffDirective: typeof r.handoffDirective === 'string' ? r.handoffDirective : prev.handoffDirective,
+    };
+  }
+  return nextAgents;
+}
+
+async function pollRoster(replaceAll = false): Promise<void> {
   try {
     const raw = await fetchRoster();
     if (!raw.length) return;
-    const nextAgents = { ...state.agents };
-    for (const r of raw) {
-      const id = String(r.agentId || 'agent');
-      const prev = nextAgents[id] || { ...DEFAULT_OVERSEER, agentId: id, label: String(r.name || id).toUpperCase() };
-      nextAgents[id] = {
-        ...prev,
-        label: String(r.name || prev.label || id).toUpperCase(),
-        persona: r.persona ? String(r.persona) : prev.persona,
-        role: r.role ? String(r.role) : prev.role,
-        model: r.model ? String(r.model) : prev.model,
-        provider: r.provider ? String(r.provider) : prev.provider,
-        reasoningEffort: (r.reasoningEffort ? String(r.reasoningEffort) : prev.reasoningEffort || '') as AgentNode['reasoningEffort'],
-        approvalMode: (r.approvalMode as AgentNode['approvalMode']) || prev.approvalMode,
-        executionProfile: (r.executionProfile as AgentNode['executionProfile']) || prev.executionProfile,
-        capabilities: Array.isArray(r.capabilities) ? r.capabilities.map(String) : prev.capabilities,
-        avatarId: r.avatarId ? String(r.avatarId) : prev.avatarId,
-        avatarColor: r.avatarColor ? String(r.avatarColor) : prev.avatarColor,
-        baySlot: typeof r.baySlot === 'number' ? r.baySlot : prev.baySlot,
-        cacheEnabled: typeof r.cacheEnabled === 'boolean' ? r.cacheEnabled : Boolean(prev.cacheEnabled),
-        cacheTtlMs: typeof r.cacheTtlMs === 'number' ? r.cacheTtlMs : (prev.cacheTtlMs ?? 86400000),
-        cacheMode: (r.cacheMode === 'strict' ? 'strict' : (r.cacheMode === 'exact_and_normalized' ? 'exact_and_normalized' : (prev.cacheMode || 'exact_and_normalized'))) as AgentCacheMode,
-      };
+    const nextAgents = mapRawRosterAgents(raw, replaceAll);
+    const nextSelected = nextAgents[state.selectedAgentId] ? state.selectedAgentId : (Object.keys(nextAgents)[0] || 'agent');
+    setState({ agents: nextAgents, selectedAgentId: nextSelected });
+  } catch {
+    // non-fatal
+  }
+}
+
+async function pollProjects(): Promise<void> {
+  try {
+    const res = await fetchProjects();
+    if (!res || res.ok === false) return;
+    const patch: Partial<CommandState> = {};
+    if (Array.isArray(res.projects)) patch.projects = res.projects as ProjectSummary[];
+    if (typeof res.activeProjectId === 'string') patch.activeProjectId = res.activeProjectId;
+    if (Array.isArray(res.blueprints)) patch.blueprints = res.blueprints as ProjectBlueprint[];
+    if (Array.isArray(res.sessions)) patch.sessions = res.sessions as SessionSummary[];
+    if (typeof res.activeSessionId === 'string') patch.activeSessionId = res.activeSessionId;
+    if (res.agentContexts && typeof res.agentContexts === 'object') {
+      patch.agentContexts = res.agentContexts as Record<string, AgentContextMeter>;
     }
-    setState({ agents: nextAgents });
+    if (res.cacheStats && typeof res.cacheStats === 'object') {
+      const cs = res.cacheStats as CacheStatsSnapshot;
+      if (cs.global) patch.cacheStats = cs;
+    }
+    setState(patch);
   } catch {
     // non-fatal
   }
@@ -1281,7 +1388,8 @@ export function startCommandStore(): void {
   void pollWorkspaceStatus();
   void pollProviders(true);
   void pollErpSkills();
-  void pollRoster();
+  void pollProjects();
+  void pollRoster(true);
   void pollCacheStats();
   void pollConnectorsAndChannels();
   void pollSchedules();
@@ -1748,7 +1856,182 @@ export const commandActions = {
       void pollRuns();
       void pollOutbox();
       void pollCacheStats();
+      void pollProjects();
     }
+  },
+  setNewProjectWizardOpen(open: boolean) {
+    setState({ newProjectWizardOpen: open });
+    if (open) {
+      void pollProjects();
+      void pollProviders(false);
+    }
+  },
+  openContextHandoff(agentId: string | null) {
+    setState({ contextHandoffAgentId: agentId });
+  },
+  async createProject(input: {
+    name: string;
+    goal?: string;
+    blueprintId: string;
+    provider?: string;
+    model?: string;
+  }) {
+    const res = await createProjectApi(input);
+    if (res.ok) {
+      const rawAgents = Array.isArray(res.agents) ? (res.agents as Array<Record<string, unknown>>) : [];
+      const nextAgents = rawAgents.length ? mapRawRosterAgents(rawAgents, true) : state.agents;
+      const layout = (res.layout || {}) as { theme?: EnvironmentThemeId; preset?: WorkspacePresetId; items?: FurnitureItem[] | null };
+      const preset = layout.preset || 'department-cubicles';
+      const items = Array.isArray(layout.items)
+        ? layout.items
+        : (WORKSPACE_PRESETS[preset]?.items.map((it) => ({ ...it })) || []);
+      const session = (res.session || {}) as { id?: string; transcript?: TranscriptEntry[] };
+      const starterNames = Array.isArray(res.starterFiles) ? res.starterFiles.map(String) : [];
+      setState({
+        newProjectWizardOpen: false,
+        projects: Array.isArray(res.projects) ? (res.projects as ProjectSummary[]) : state.projects,
+        activeProjectId: String(res.activeProjectId || ''),
+        sessions: Array.isArray(res.sessions) ? (res.sessions as SessionSummary[]) : [],
+        activeSessionId: String(res.activeSessionId || session.id || ''),
+        agents: nextAgents,
+        selectedAgentId: 'agent',
+        environmentTheme: layout.theme || 'midnight-slate',
+        workspacePreset: preset,
+        furnitureItems: items,
+        agentContexts: (res.agentContexts as Record<string, AgentContextMeter>) || {},
+        cacheStats: (res.cacheStats as CacheStatsSnapshot) || state.cacheStats,
+        cameraPreset: 'overview',
+        transcript: [
+          {
+            id: nextId('tx'),
+            ts: Date.now(),
+            agentId: 'agent',
+            runId: '',
+            role: 'system',
+            text: `Provisioned isolated project "${input.name}" (${Object.keys(nextAgents).length} stationed crew${starterNames.length ? ` · starter files: ${starterNames.join(', ')}` : ''}).`,
+          },
+        ],
+      });
+      playRunEndChime();
+    }
+    return { ok: Boolean(res.ok), error: res.error ? String(res.error) : undefined };
+  },
+  async activateProject(projectId: string) {
+    const res = await activateProjectApi(projectId);
+    if (res.ok) {
+      const rawAgents = Array.isArray(res.agents) ? (res.agents as Array<Record<string, unknown>>) : [];
+      const nextAgents = rawAgents.length ? mapRawRosterAgents(rawAgents, true) : state.agents;
+      const layout = (res.layout || {}) as { theme?: EnvironmentThemeId; preset?: WorkspacePresetId; items?: FurnitureItem[] | null };
+      const preset = layout.preset || 'department-cubicles';
+      const items = Array.isArray(layout.items)
+        ? layout.items
+        : (WORKSPACE_PRESETS[preset]?.items.map((it) => ({ ...it })) || []);
+      const activeSession = (res.activeSession || {}) as { transcript?: TranscriptEntry[] };
+      setState({
+        projects: Array.isArray(res.projects) ? (res.projects as ProjectSummary[]) : state.projects,
+        activeProjectId: String(res.activeProjectId || projectId),
+        sessions: Array.isArray(res.sessions) ? (res.sessions as SessionSummary[]) : [],
+        activeSessionId: String(res.activeSessionId || ''),
+        agents: nextAgents,
+        selectedAgentId: 'agent',
+        environmentTheme: layout.theme || 'midnight-slate',
+        workspacePreset: preset,
+        furnitureItems: items,
+        agentContexts: (res.agentContexts as Record<string, AgentContextMeter>) || {},
+        cacheStats: (res.cacheStats as CacheStatsSnapshot) || state.cacheStats,
+        transcript: Array.isArray(activeSession.transcript) ? activeSession.transcript : [],
+        approvals: [],
+        elicitationForms: [],
+        decisionStageOpen: false,
+        decisionStageMinimized: false,
+        cameraPreset: 'overview',
+      });
+      void pollOutbox();
+    }
+    return { ok: Boolean(res.ok), error: res.error ? String(res.error) : undefined };
+  },
+  async createSession(title?: string) {
+    const pid = state.activeProjectId || 'default';
+    const res = await createSessionApi(pid, title);
+    if (res.ok) {
+      const session = (res.session || {}) as { id?: string; title?: string; transcript?: TranscriptEntry[] };
+      setState({
+        sessions: Array.isArray(res.sessions) ? (res.sessions as SessionSummary[]) : state.sessions,
+        activeSessionId: String(res.activeSessionId || session.id || ''),
+        agentContexts: (res.agentContexts as Record<string, AgentContextMeter>) || {},
+        transcript: [
+          {
+            id: nextId('tx'),
+            ts: Date.now(),
+            agentId: state.selectedAgentId || 'agent',
+            runId: '',
+            role: 'system',
+            text: `Started new session thread: ${session.title || 'New Session'}.`,
+          },
+        ],
+      });
+    }
+    return { ok: Boolean(res.ok), error: res.error ? String(res.error) : undefined };
+  },
+  async activateSession(sessionId: string) {
+    const pid = state.activeProjectId || 'default';
+    const res = await activateSessionApi(pid, sessionId);
+    if (res.ok) {
+      const session = (res.session || {}) as { transcript?: TranscriptEntry[] };
+      setState({
+        sessions: Array.isArray(res.sessions) ? (res.sessions as SessionSummary[]) : state.sessions,
+        activeSessionId: String(res.activeSessionId || sessionId),
+        agentContexts: (res.agentContexts as Record<string, AgentContextMeter>) || {},
+        transcript: Array.isArray(session.transcript) ? session.transcript : [],
+      });
+    }
+    return { ok: Boolean(res.ok), error: res.error ? String(res.error) : undefined };
+  },
+  async resetAgentContext(agentId: string, mode: 'handoff' | 'blank', handoffDirective?: string) {
+    const res = await resetAgentContextApi(agentId, { mode, handoffDirective });
+    if (res.ok && res.context) {
+      const meter = res.context as AgentContextMeter;
+      const existing = state.agents[agentId];
+      const nextTranscript =
+        mode === 'blank'
+          ? state.transcript.filter((t) => t.agentId !== agentId)
+          : [
+              ...state.transcript.filter((t) => t.agentId !== agentId),
+              {
+                id: nextId('tx'),
+                ts: Date.now(),
+                agentId,
+                runId: '',
+                role: 'system' as const,
+                text: `[Pinned Handoff Directive — Context compacted to ${meter.utilizationPct}%]\n${String(res.handoffDirective || '')}`,
+              },
+            ];
+      setState({
+        contextHandoffAgentId: null,
+        agentContexts: { ...state.agentContexts, [agentId]: meter },
+        ...(existing
+          ? {
+              agents: {
+                ...state.agents,
+                [agentId]: {
+                  ...existing,
+                  contextTokensUsed: meter.contextTokensUsed,
+                  modelMaxContext: meter.modelMaxContext,
+                  recommendedContextLimit: meter.recommendedContextLimit,
+                  utilizationPct: meter.utilizationPct,
+                  resetRecommended: meter.resetRecommended,
+                  handoffDirective: meter.handoffDirective,
+                },
+              },
+            }
+          : {}),
+        transcript: nextTranscript,
+        inspectorOpen: true,
+        inspectorTab: 'transcript',
+      });
+      playRunEndChime();
+    }
+    return { ok: Boolean(res.ok), error: res.error ? String(res.error) : undefined };
   },
   refresh() {
     void pollSnapshots();

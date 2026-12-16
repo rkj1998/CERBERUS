@@ -202,6 +202,56 @@ export interface CacheStatsSnapshot {
   agents: Record<string, AgentCacheStats>;
 }
 
+export interface AgentContextMeter {
+  agentId: string;
+  projectId: string;
+  sessionId: string;
+  contextTokensUsed: number;
+  modelMaxContext: number;
+  recommendedContextLimit: number;
+  utilizationPct: number;
+  resetRecommended: boolean;
+  turnsCount: number;
+  filesTouched: string[];
+  handoffDirective: string;
+  lastResetAt: number;
+}
+
+export interface ProjectBlueprint {
+  id: string;
+  name: string;
+  tagline: string;
+  theme: EnvironmentThemeId;
+  preset: WorkspacePresetId;
+  accent: string;
+  crewPreview: Array<{ name: string; role: string; avatarId: string; avatarColor: string }>;
+  starterFiles: string[];
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  goal: string;
+  blueprintId: string;
+  theme: EnvironmentThemeId;
+  preset: WorkspacePresetId;
+  activeSessionId: string;
+  createdAt: number;
+  updatedAt: number;
+  sessionsCount?: number;
+  agentsCount?: number;
+}
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messageCount: number;
+  spendUsd: number;
+  tokensSaved: number;
+}
+
 export interface AgentNode {
   agentId: string;
   label: string;
@@ -219,6 +269,12 @@ export interface AgentNode {
   cacheEnabled?: boolean;
   cacheTtlMs?: number;
   cacheMode?: AgentCacheMode;
+  contextTokensUsed?: number;
+  modelMaxContext?: number;
+  recommendedContextLimit?: number;
+  utilizationPct?: number;
+  resetRecommended?: boolean;
+  handoffDirective?: string;
   runId: string;
   status: string;
   visualState: AgentVisualState;
