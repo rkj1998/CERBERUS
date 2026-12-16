@@ -100,6 +100,11 @@ export const WORKSPACE_PRESETS: Record<WorkspacePresetId, WorkspacePresetMeta> =
       { id: 'cub-se-term', kind: 'outbox_terminal', x: 11, z: 11, rotation: 2, label: 'Outbox Vault Terminal' },
       { id: 'cub-se-desk', kind: 'desk', x: 9, z: 11, rotation: 2, label: 'Outbox Review Desk' },
       { id: 'cub-se-plant', kind: 'planter', x: 12, z: 8, rotation: 0, label: 'Vault Planter' },
+
+      // NORTH COMMAND WALL — Live KPI Wallboard + Floor Accent Channels
+      { id: 'cub-kpi-main', kind: 'kpi_wallboard', x: 0, z: -12, rotation: 0, label: 'LIVE OPS KPI BOARD' },
+      { id: 'cub-accent-w', kind: 'floor_accent', x: -5, z: 0, rotation: 0, label: 'West Floor Channel' },
+      { id: 'cub-accent-e', kind: 'floor_accent', x: 5, z: 0, rotation: 0, label: 'East Floor Channel' },
     ],
   },
   'executive-suite': {
@@ -119,7 +124,9 @@ export const WORKSPACE_PRESETS: Record<WorkspacePresetId, WorkspacePresetMeta> =
       },
     ],
     items: [
-      { id: 'exec-table-1', kind: 'strategy_table', x: 9, z: -9, rotation: 0, label: 'Strategy Table' },
+      { id: 'exec-table-1', kind: 'conference_table', x: 9, z: -9, rotation: 0, label: 'Executive Boardroom Table' },
+      { id: 'exec-kpi-1', kind: 'kpi_wallboard', x: 0, z: -12, rotation: 0, label: 'LIVE OPS KPI BOARD' },
+      { id: 'exec-podium-1', kind: 'approval_podium', x: -4, z: -10, rotation: 0, label: 'Governance Podium' },
       { id: 'exec-div-1', kind: 'divider', x: -6, z: -10, rotation: 1, label: 'West Glass Partition' },
       { id: 'exec-div-2', kind: 'divider', x: 6, z: -10, rotation: 1, label: 'East Glass Partition' },
       { id: 'exec-desk-1', kind: 'desk', x: -9, z: -8, rotation: 1, label: 'Exec Desk W1' },

@@ -1,11 +1,15 @@
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Activity,
   Box,
+  Building2,
   Hammer,
   LayoutGrid,
+  Minus,
   Monitor,
   RotateCw,
   Server,
+  ShieldCheck,
   Sparkles,
   SquareSplitHorizontal,
   Trash2,
@@ -23,8 +27,12 @@ const FURNITURE_PALETTE: Array<{
   desc: string;
   Icon: typeof Monitor;
 }> = [
+  { kind: 'cubicle_bay', label: 'Cubicle Bay', desc: '3-sided glass pod + desk', Icon: Building2 },
+  { kind: 'kpi_wallboard', label: 'KPI Wallboard', desc: 'Live crew & spend display', Icon: Activity },
+  { kind: 'approval_podium', label: 'Approval Podium', desc: 'Zero-trust governance lectern', Icon: ShieldCheck },
+  { kind: 'conference_table', label: 'Conference Table', desc: '6-seat boardroom table', Icon: LayoutGrid },
+  { kind: 'floor_accent', label: 'Floor Accent', desc: 'Recessed glowing floor strip', Icon: Minus },
   { kind: 'desk', label: 'Dual-Monitor Desk', desc: 'Ergonomic workstation + chair', Icon: Monitor },
-  { kind: 'strategy_table', label: 'Strategy Table', desc: 'Executive conference table', Icon: LayoutGrid },
   { kind: 'divider', label: 'Glass Divider', desc: 'Architectural room partition', Icon: SquareSplitHorizontal },
   { kind: 'server_rack', label: 'Server Rack', desc: 'Data vault telemetry cabinet', Icon: Server },
   { kind: 'planter', label: 'Indoor Planter', desc: 'Sculpted greenery accent', Icon: Trees },

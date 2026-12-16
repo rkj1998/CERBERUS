@@ -15,7 +15,7 @@ export function PlacementSlots({ isLightTheme = false }: { isLightTheme?: boolea
 
   return (
     <group>
-      {CUBICLE_BAY_SLOTS.map((slot) => {
+      {CUBICLE_BAY_SLOTS.filter((slot) => slot.slotId <= 4).map((slot) => {
         // Hide open-workstation nameplate once an agent is stationed in this cubicle
         if (occupiedSlots.has(slot.slotId)) return null;
         const isHovered = hoveredSlot === slot.slotId;

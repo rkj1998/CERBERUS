@@ -77,7 +77,18 @@ export function CommandScene() {
 
   const peripheralPositions = useMemo(() => getPeripheralPositions(), []);
   const selectedPos = agentPositions[store.selectedAgentId] || [0, 0, 0];
-  const hasActiveRuns = agentList.some((a) => a.visualState === 'streaming');
+  const activeCrewCount = agentList.filter((a) => a.visualState === 'streaming').length;
+  const hasActiveRuns = activeCrewCount > 0;
+  const kpiMetrics = useMemo(
+    () => ({
+      activeCrew: activeCrewCount,
+      totalCrew: agentList.length,
+      spentTodayUsd: store.budget.spentTodayUsd,
+      pendingApprovals: store.approvals.length,
+      healthOk: store.healthOk,
+    }),
+    [activeCrewCount, agentList.length, store.budget.spentTodayUsd, store.approvals.length, store.healthOk]
+  );
 
   return (
     <div className="fixed inset-0 h-full w-full">
@@ -149,6 +160,7 @@ export function CommandScene() {
           theme={theme}
           zones={presetZones}
           items={store.furnitureItems}
+          kpiMetrics={kpiMetrics}
           buildMode={store.placementMode}
           buildToolMode={store.buildToolMode}
           buildSelectedKind={store.buildSelectedKind}

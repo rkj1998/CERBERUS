@@ -285,16 +285,275 @@ function TerminalModuleMesh({ accent }: { accent: string }) {
   );
 }
 
+export interface KpiWallboardMetrics {
+  activeCrew: number;
+  totalCrew: number;
+  spentTodayUsd: number;
+  pendingApprovals: number;
+  healthOk: boolean;
+}
+
+function CubicleBayMesh({ isLight, accent }: { isLight: boolean; accent: string }) {
+  const frameColor = isLight ? '#64748b' : '#334155';
+  const backWallColor = isLight ? '#cbd5e1' : '#162033';
+  const w = 3.55;
+  const d = 3.25;
+  return (
+    <group>
+      {/* Subtle architectural cubicle floor pad */}
+      <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w, d]} />
+        <meshStandardMaterial
+          color={accent}
+          transparent
+          opacity={isLight ? 0.08 : 0.07}
+          depthWrite={false}
+        />
+      </mesh>
+      {/* Back partition wall */}
+      <mesh position={[0, 0.96, -d / 2]} castShadow receiveShadow>
+        <boxGeometry args={[w, 1.92, 0.14]} />
+        <meshStandardMaterial color={backWallColor} metalness={isLight ? 0.18 : 0.72} roughness={0.5} />
+      </mesh>
+      {/* Overhead zone banner light bar on back wall */}
+      <mesh position={[0, 1.84, -d / 2 + 0.09]}>
+        <boxGeometry args={[w - 0.3, 0.12, 0.06]} />
+        <meshStandardMaterial color={frameColor} metalness={0.88} roughness={0.25} />
+      </mesh>
+      <mesh position={[0, 1.84, -d / 2 + 0.13]}>
+        <planeGeometry args={[w - 0.55, 0.045]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.65} toneMapped={false} />
+      </mesh>
+
+      {/* Left & Right smoked-glass-and-titanium side partitions */}
+      {[-w / 2 + 0.06, w / 2 - 0.06].map((sx, idx) => (
+        <group key={idx} position={[sx, 0, -0.25]}>
+          <mesh position={[0, 0.14, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.12, 0.28, d - 0.5]} />
+            <meshStandardMaterial color={frameColor} metalness={0.85} roughness={0.28} />
+          </mesh>
+          <mesh position={[0, 1.02, 0]}>
+            <boxGeometry args={[0.04, 1.5, d - 0.64]} />
+            <meshPhysicalMaterial
+              color={isLight ? '#e0f2fe' : '#12263f'}
+              metalness={0.06}
+              roughness={0.08}
+              transmission={0.74}
+              thickness={0.14}
+              ior={1.45}
+              transparent
+              opacity={0.34}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh position={[0, 1.8, 0]}>
+            <boxGeometry args={[0.09, 0.06, d - 0.5]} />
+            <meshStandardMaterial color={frameColor} metalness={0.9} roughness={0.22} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Inward-facing dual-monitor ergonomic desk tucked cleanly against back wall */}
+      <group position={[0, 0, -0.96]}>
+        <ErgonomicDeskMesh isLight={isLight} accent={accent} />
+      </group>
+    </group>
+  );
+}
+
+function KpiWallboardMesh({
+  isLight,
+  accent,
+  metrics,
+}: {
+  isLight: boolean;
+  accent: string;
+  metrics?: KpiWallboardMetrics;
+}) {
+  const m = metrics || {
+    activeCrew: 0,
+    totalCrew: 1,
+    spentTodayUsd: 0,
+    pendingApprovals: 0,
+    healthOk: true,
+  };
+  const frameColor = isLight ? '#475569' : '#1e293b';
+  return (
+    <group>
+      {/* Twin architectural floor stanchions */}
+      {[-1.7, 1.7].map((px, i) => (
+        <mesh key={i} position={[px, 1.05, -0.08]} castShadow receiveShadow>
+          <boxGeometry args={[0.16, 2.1, 0.24]} />
+          <meshStandardMaterial color={frameColor} metalness={0.86} roughness={0.26} />
+        </mesh>
+      ))}
+      {/* Main obsidian display bezel */}
+      <mesh position={[0, 1.62, 0]} castShadow receiveShadow>
+        <boxGeometry args={[4.4, 1.65, 0.14]} />
+        <meshStandardMaterial color="#0b111d" metalness={0.82} roughness={0.24} />
+      </mesh>
+      {/* Top & bottom cyan telemetry glow rails */}
+      <mesh position={[0, 2.41, 0.08]}>
+        <planeGeometry args={[4.15, 0.04]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.6} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 0.83, 0.08]}>
+        <planeGeometry args={[4.15, 0.03]} />
+        <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.2} toneMapped={false} />
+      </mesh>
+      {/* Subtle screen glass backplate */}
+      <mesh position={[0, 1.62, 0.075]}>
+        <planeGeometry args={[4.12, 1.44]} />
+        <meshStandardMaterial color="#060b14" emissive="#0c1b30" emissiveIntensity={0.65} roughness={0.18} />
+      </mesh>
+
+      {/* Crisp Live KPI Wallboard Telemetry Readout */}
+      <Html position={[0, 1.68, 0.14]} center distanceFactor={18} zIndexRange={[5, 0]}>
+        <div className="pointer-events-none select-none whitespace-nowrap rounded-xl border border-cyan-400/45 bg-[#060c16]/94 px-3.5 py-2 font-mono shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between gap-5 border-b border-slate-800/90 pb-1 text-[8.5px] font-bold tracking-[0.16em] text-cyan-300">
+            <span>CERBERUS LIVE OPS WALLBOARD</span>
+            <span className={m.healthOk ? 'text-emerald-400' : 'text-rose-400'}>
+              ● {m.healthOk ? 'NOMINAL' : 'OFFLINE'}
+            </span>
+          </div>
+          <div className="mt-1 grid grid-cols-4 gap-3 text-center">
+            <div>
+              <div className="text-[7.5px] uppercase text-slate-400">Crew</div>
+              <div className="text-[11px] font-bold text-slate-100">{m.totalCrew}</div>
+            </div>
+            <div>
+              <div className="text-[7.5px] uppercase text-slate-400">Active</div>
+              <div className="text-[11px] font-bold text-cyan-300">{m.activeCrew}</div>
+            </div>
+            <div>
+              <div className="text-[7.5px] uppercase text-slate-400">Spend</div>
+              <div className="text-[11px] font-bold text-emerald-300">${m.spentTodayUsd.toFixed(3)}</div>
+            </div>
+            <div>
+              <div className="text-[7.5px] uppercase text-slate-400">Gates</div>
+              <div className={`text-[11px] font-bold ${m.pendingApprovals > 0 ? 'text-amber-300' : 'text-slate-300'}`}>
+                {m.pendingApprovals}
+              </div>
+            </div>
+          </div>
+        </div>
+      </Html>
+    </group>
+  );
+}
+
+function ApprovalPodiumMesh({ isLight }: { isLight: boolean }) {
+  const bodyColor = isLight ? '#475569' : '#182235';
+  return (
+    <group>
+      {/* Amber governance floor halo */}
+      <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.62, 0.72, 24]} />
+        <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.5} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+      {/* Tiered architectural base */}
+      <mesh position={[0, 0.1, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.52, 0.6, 0.2, 8]} />
+        <meshStandardMaterial color={bodyColor} metalness={0.86} roughness={0.28} />
+      </mesh>
+      {/* Pedestal column */}
+      <mesh position={[0, 0.64, 0]} castShadow>
+        <boxGeometry args={[0.38, 0.92, 0.34]} />
+        <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.24} />
+      </mesh>
+      {/* Angled governance console top */}
+      <mesh position={[0, 1.16, 0.04]} rotation={[0.34, 0, 0]} castShadow>
+        <boxGeometry args={[0.88, 0.08, 0.62]} />
+        <meshStandardMaterial color="#273449" metalness={0.88} roughness={0.22} />
+      </mesh>
+      {/* Glowing amber approval screen */}
+      <mesh position={[0, 1.21, 0.05]} rotation={[-Math.PI / 2 + 0.34, 0, 0]}>
+        <planeGeometry args={[0.72, 0.44]} />
+        <meshStandardMaterial color="#f59e0b" emissive="#f59e0b" emissiveIntensity={1.45} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+function ConferenceTableMesh({ isLight, accent }: { isLight: boolean; accent: string }) {
+  const topColor = isLight ? '#c9b393' : '#26211e';
+  const chairPositions: Array<[number, number, number]> = [
+    [-1.25, -1.05, 0],
+    [0, -1.05, 0],
+    [1.25, -1.05, 0],
+    [-1.25, 1.05, Math.PI],
+    [0, 1.05, Math.PI],
+    [1.25, 1.05, Math.PI],
+  ];
+  return (
+    <group>
+      {[-1.35, 1.35].map((px, i) => (
+        <mesh key={i} position={[px, 0.38, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.28, 0.38, 0.76, 12]} />
+          <meshStandardMaterial color={isLight ? '#475569' : '#1f2937'} metalness={0.86} roughness={0.28} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.78, 0]} castShadow receiveShadow>
+        <boxGeometry args={[4.1, 0.1, 1.72]} />
+        <meshStandardMaterial color={topColor} roughness={0.36} metalness={0.18} />
+      </mesh>
+      <mesh position={[0, 0.836, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[3.1, 0.16]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.25} toneMapped={false} />
+      </mesh>
+      {chairPositions.map(([cx, cz, ry], idx) => (
+        <group key={idx} position={[cx, 0, cz]} rotation={[0, ry, 0]}>
+          <mesh position={[0, 0.42, 0]} castShadow>
+            <boxGeometry args={[0.46, 0.07, 0.44]} />
+            <meshStandardMaterial color="#1f2937" roughness={0.65} />
+          </mesh>
+          <mesh position={[0, 0.74, -0.18]} castShadow>
+            <boxGeometry args={[0.44, 0.58, 0.06]} />
+            <meshStandardMaterial color="#1f2937" roughness={0.65} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function FloorAccentMesh({ isLight, accent }: { isLight: boolean; accent: string }) {
+  return (
+    <group>
+      <mesh position={[0, 0.01, 0]} receiveShadow>
+        <boxGeometry args={[3.1, 0.02, 0.28]} />
+        <meshStandardMaterial color={isLight ? '#64748b' : '#1e293b'} metalness={0.86} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[2.9, 0.085]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={isLight ? 0.9 : 1.7} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
 export function FurnitureModel({
   kind,
   isLight,
   accent,
+  kpiMetrics,
 }: {
   kind: FurnitureKind;
   isLight: boolean;
   accent: string;
+  kpiMetrics?: KpiWallboardMetrics;
 }) {
   switch (kind) {
+    case 'cubicle_bay':
+      return <CubicleBayMesh isLight={isLight} accent={accent} />;
+    case 'kpi_wallboard':
+      return <KpiWallboardMesh isLight={isLight} accent={accent} metrics={kpiMetrics} />;
+    case 'approval_podium':
+      return <ApprovalPodiumMesh isLight={isLight} />;
+    case 'conference_table':
+      return <ConferenceTableMesh isLight={isLight} accent={accent} />;
+    case 'floor_accent':
+      return <FloorAccentMesh isLight={isLight} accent={accent} />;
     case 'desk':
       return <ErgonomicDeskMesh isLight={isLight} accent={accent} />;
     case 'strategy_table':
@@ -376,6 +635,7 @@ export function OperationsComplex({
   theme,
   zones,
   items,
+  kpiMetrics,
   buildMode,
   buildToolMode,
   buildSelectedKind,
@@ -386,6 +646,7 @@ export function OperationsComplex({
   theme: EnvironmentThemeConfig;
   zones: FloorZoneDef[];
   items: FurnitureItem[];
+  kpiMetrics?: KpiWallboardMetrics;
   buildMode: boolean;
   buildToolMode: BuildToolMode;
   buildSelectedKind: FurnitureKind;
@@ -521,7 +782,7 @@ export function OperationsComplex({
               setHoveredItemId(null);
             }}
           >
-            <FurnitureModel kind={item.kind} isLight={theme.isLight} accent={theme.accentPrimary} />
+            <FurnitureModel kind={item.kind} isLight={theme.isLight} accent={theme.accentPrimary} kpiMetrics={kpiMetrics} />
             {isRemovableHover && (
               <mesh position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
                 <ringGeometry args={[0.85, 1.05, 24]} />
@@ -554,7 +815,7 @@ export function OperationsComplex({
                 <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.8} side={THREE.DoubleSide} toneMapped={false} />
               </mesh>
               <group scale={[0.98, 0.98, 0.98]}>
-                <FurnitureModel kind={buildSelectedKind} isLight={theme.isLight} accent="#38bdf8" />
+                <FurnitureModel kind={buildSelectedKind} isLight={theme.isLight} accent="#38bdf8" kpiMetrics={kpiMetrics} />
               </group>
             </group>
           )}

@@ -47,6 +47,38 @@ export const CUBICLE_BAY_SLOTS: CubicleBaySlot[] = [
     suggestedAvatarId: 'operator',
     position: [8.6, 0, 8.4],
   },
+  {
+    slotId: 5,
+    zoneId: 'west-bay-05',
+    label: 'WEST BAY 05',
+    suggestedRole: 'Vendor Comms & Outreach',
+    suggestedAvatarId: 'diplomat',
+    position: [-9.2, 0, -2.0],
+  },
+  {
+    slotId: 6,
+    zoneId: 'east-bay-06',
+    label: 'EAST BAY 06',
+    suggestedRole: 'Treasury & GL Analyst',
+    suggestedAvatarId: 'strategist',
+    position: [9.2, 0, -2.0],
+  },
+  {
+    slotId: 7,
+    zoneId: 'west-bay-07',
+    label: 'WEST BAY 07',
+    suggestedRole: 'Security & KYC Sentinel',
+    suggestedAvatarId: 'sentinel',
+    position: [-9.2, 0, 3.0],
+  },
+  {
+    slotId: 8,
+    zoneId: 'east-bay-08',
+    label: 'EAST BAY 08',
+    suggestedRole: 'Logistics & Fulfillment Ops',
+    suggestedAvatarId: 'scout',
+    position: [9.2, 0, 3.0],
+  },
 ];
 
 export function getAgentPositions(
