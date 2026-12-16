@@ -19,12 +19,14 @@ import {
   Loader2,
   Maximize2,
   MessageSquareWarning,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Terminal,
   Wrench,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import type { TranscriptEntry } from '../types/cerberus';
 
@@ -630,6 +632,7 @@ export function AssistantDecisionCard({
   onApproveContinue,
   onRequestChanges,
   onOpenStage,
+  onRerunFresh,
 }: {
   item: TranscriptEntry;
   isLatestAssistant: boolean;
@@ -638,6 +641,7 @@ export function AssistantDecisionCard({
   onApproveContinue: () => void;
   onRequestChanges: () => void;
   onOpenStage?: () => void;
+  onRerunFresh?: (prompt: string) => void;
 }) {
   const kpis = useMemo(() => extractKpis(item.text), [item.text]);
   const blocks = useMemo(() => parseMarkdownBlocks(item.text), [item.text]);
@@ -654,11 +658,38 @@ export function AssistantDecisionCard({
   return (
     <div
       className={`overflow-hidden rounded-2xl border transition ${
-        showDecisionActions
-          ? 'border-cyan-400/40 bg-gradient-to-b from-[#0e1625]/92 to-[#0a101b]/95 shadow-[0_10px_28px_rgba(8,145,178,0.14)]'
-          : 'border-slate-800/80 bg-slate-900/55'
+        item.cached
+          ? 'border-emerald-400/45 bg-gradient-to-b from-[#0b1c19]/92 to-[#09121a]/95 shadow-[0_8px_24px_rgba(16,185,129,0.12)]'
+          : showDecisionActions
+            ? 'border-cyan-400/40 bg-gradient-to-b from-[#0e1625]/92 to-[#0a101b]/95 shadow-[0_10px_28px_rgba(8,145,178,0.14)]'
+            : 'border-slate-800/80 bg-slate-900/55'
       }`}
     >
+      {/* Smart Cache Hit Banner */}
+      {item.cached && item.cacheMeta && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/30 bg-emerald-950/40 px-3 py-1.5 font-mono text-[10px]">
+          <div className="flex items-center gap-1.5 text-emerald-200">
+            <Zap className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            <span className="font-bold tracking-wide text-emerald-100">CACHE HIT</span>
+            <span className="text-emerald-300/90">
+              — Saved ${item.cacheMeta.usdSaved.toFixed(4)} ({item.cacheMeta.tokensSaved.toLocaleString()} tokens)
+            </span>
+          </div>
+          {onRerunFresh && item.cacheMeta.prompt && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onRerunFresh(item.cacheMeta!.prompt!)}
+              title="Bypass cache and execute a fresh LLM turn"
+              className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-slate-950/75 px-2 py-0.5 text-[9.5px] font-medium text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-45"
+            >
+              <RefreshCw className="h-2.5 w-2.5" />
+              Re-run Fresh
+            </button>
+          )}
+        </div>
+      )}
+
       {/* KPI Summary Strip */}
       {kpis.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800/80 bg-slate-950/60 px-3 py-2">

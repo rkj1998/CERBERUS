@@ -238,6 +238,7 @@ export function InspectorDrawer() {
                             onApproveContinue={() => void commandActions.approveDecisionCard()}
                             onRequestChanges={() => void commandActions.requestChangesDecisionCard()}
                             onOpenStage={() => commandActions.openDecisionStage('summary')}
+                            onRerunFresh={(promptText) => void commandActions.rerunFresh(promptText, item.agentId)}
                           />
                         );
                       }

@@ -1,7 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronLeft, ChevronRight, Cpu, Users } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Cpu, Users, Zap } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import type { AgentVisualState } from '../types/cerberus';
+
+function formatCompactTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M tok`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k tok`;
+  return `${n} tok`;
+}
 
 const LED_CLASS: Record<AgentVisualState, string> = {
   idle: 'bg-slate-500',
@@ -18,6 +24,9 @@ export function CrewRail() {
 
   const totalUsd = agents.reduce((acc, a) => acc + (a.usd || 0), 0);
   const totalTokens = agents.reduce((acc, a) => acc + (a.tokensIn || 0) + (a.tokensOut || 0), 0);
+  const globalSavedUsd = store.cacheStats.global.totalUsdSaved || 0;
+  const globalSavedTok = store.cacheStats.global.totalTokensSaved || 0;
+  const globalHits = store.cacheStats.global.totalHits || 0;
 
   return (
     <div className="pointer-events-none fixed left-4 top-18 bottom-24 z-20 flex items-start gap-2">
@@ -51,15 +60,27 @@ export function CrewRail() {
               </button>
             </div>
 
-            {/* Live burn rate strip */}
-            <div className="grid grid-cols-2 gap-2 border-b border-slate-800/70 bg-slate-950/40 px-3.5 py-2 font-mono text-[10px]">
-              <div>
-                <div className="text-slate-500">BURN RATE</div>
-                <div className="text-slate-200">${totalUsd.toFixed(4)}</div>
+            {/* Live burn rate & smart cache savings strip */}
+            <div className="border-b border-slate-800/70 bg-slate-950/40 px-3.5 py-2 font-mono text-[10px]">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-slate-500">BURN RATE</div>
+                  <div className="text-slate-200">${totalUsd.toFixed(4)}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">TOKENS</div>
+                  <div className="text-slate-200">{totalTokens.toLocaleString()}</div>
+                </div>
               </div>
-              <div>
-                <div className="text-slate-500">TOKENS</div>
-                <div className="text-slate-200">{totalTokens.toLocaleString()}</div>
+              <div className="mt-2 flex items-center justify-between gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-950/25 px-2 py-1 text-[9.5px] text-emerald-200">
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <Zap className="h-3 w-3 text-emerald-400" />
+                  Saved: ${globalSavedUsd.toFixed(4)}
+                </span>
+                <span className="text-cyan-200">
+                  {formatCompactTokens(globalSavedTok)}
+                  {globalHits > 0 ? ` (${globalHits})` : ''}
+                </span>
               </div>
             </div>
 
@@ -96,6 +117,27 @@ export function CrewRail() {
                       </span>
                       <span className="shrink-0 text-slate-300">${a.usd.toFixed(4)}</span>
                     </div>
+
+                    {(() => {
+                      const cs = store.cacheStats.agents[a.agentId];
+                      if (cs && (cs.tokensSaved > 0 || cs.hits > 0)) {
+                        return (
+                          <div className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-950/35 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
+                            <Zap className="h-2.5 w-2.5 text-emerald-400" />
+                            Saved ${cs.usdSaved.toFixed(4)} · {formatCompactTokens(cs.tokensSaved)}
+                          </div>
+                        );
+                      }
+                      if (a.cacheEnabled) {
+                        return (
+                          <div className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-cyan-500/25 bg-cyan-950/25 px-1.5 py-0.5 font-mono text-[8.5px] text-cyan-300/90">
+                            <Zap className="h-2.5 w-2.5 text-cyan-400" />
+                            Smart Cache Armed
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
 
                     {a.lastError && (
                       <div className="mt-1 truncate font-mono text-[10px] text-rose-400">

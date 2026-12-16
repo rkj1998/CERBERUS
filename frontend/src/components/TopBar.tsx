@@ -18,6 +18,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import { ENVIRONMENT_THEMES, THEME_LIST } from '../scene/themes';
@@ -94,6 +95,18 @@ export function TopBar() {
           <Activity className="h-3 w-3" />
           {store.healthText}
         </span>
+        {(store.cacheStats.global.totalTokensSaved > 0 || store.cacheStats.global.totalHits > 0) && (
+          <span
+            title={`Smart Cache Efficiency: ${store.cacheStats.global.totalHits} hit(s), ${store.cacheStats.global.hitRatePct}% hit rate`}
+            className="hidden items-center gap-1 rounded-md border border-emerald-400/40 bg-emerald-950/40 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200 xl:inline-flex"
+          >
+            <Zap className="h-3 w-3 text-emerald-400" />
+            Saved: ${store.cacheStats.global.totalUsdSaved.toFixed(4)} ·{' '}
+            {store.cacheStats.global.totalTokensSaved >= 1000
+              ? `${(store.cacheStats.global.totalTokensSaved / 1000).toFixed(1)}k tok`
+              : `${store.cacheStats.global.totalTokensSaved} tok`}
+          </span>
+        )}
       </div>
 
       {/* Center: View Mode Switcher (motion layoutId) + Camera Presets */}

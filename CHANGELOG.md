@@ -4,6 +4,18 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone E — Per-Agent Smart Token Cache & Live Dollar/Token Savings Meter (2026-12-16)
+- **Per-Agent Cache Engine & File-Fingerprint Invalidation (`sidecar/agent-cache.js`, `sidecar/index.js`, `shared/events.js`, `sidecar/observer.js`, `sidecar/tools/builtin/overseer-provisioning.js`):**
+  - Added `sidecar/agent-cache.js` persisting per-agent responses, touched file paths/fingerprints (`mtimeMs` + `size`), token counts, cost, and latency to `<workspace>/.cerberus/agent-cache.json`. Any edit to a workspace file touched during the original run automatically invalidates the stale cache entry.
+  - Added per-agent cache settings (`cacheEnabled`, `cacheTtlMs` defaulting to 24h with `0` for "Until Files Change", `cacheMode`: `exact_and_normalized` | `strict`) persisted via `POST /api/roster` and `PATCH /api/roster/:agentId`.
+  - Wired `handleRun` to check the agent's cache prior to calling any LLM provider (unless `forceFresh: true`), streaming hits in `<20ms` (`1ms` verified live vs `55.9s` cold local LLM run), emitting `cache.hit` (`tokensSaved`, `usdSaved`, `timeSavedMs`, `hitCount`) over NDJSON + SSE, and exposing `GET /api/cache/stats` and `POST /api/cache/clear`.
+  - Declared `impact: 'none'` on the three Overseer host provisioning tools (`propose_crew_setup`, `provision_crew_and_rooms`, `modify_workspace_build`) so live LLM tool turns register cleanly.
+- **Crew Builder Smart Cache Controls (`frontend/src/components/CrewBuilderModal.tsx`):**
+  - Added a per-agent **Save Tokens (Smart Cache)** toggle switch, **Cache TTL** selector (`1 Hour`, `24 Hours`, `7 Days`, `Until Files Change`), **Prompt Matching** mode (`Exact & Normalized` / `Strict Match`), live per-agent savings readout (`$ Saved`, `Tokens`, `Hits`, `Cached Entries`), and one-click **Clear Cache** button.
+- **Live Savings Meters & Cache Hit Transcript Banner (`CrewRail.tsx`, `TopBar.tsx`, `TranscriptCards.tsx`, `InspectorDrawer.tsx`, `MissionHomeModal.tsx`, `commandStore.ts`, `api.ts`, `types/cerberus.ts`):**
+  - Added live green/cyan **`Saved: $X.XXXX · Xk tok`** efficiency meters in the left Active Crew rail, per-agent Crew cards (`Smart Cache Armed` / `Saved $... · ... tok`), and TopBar.
+  - Rendered **`⚡ CACHE HIT — Saved $X.XXXX (X,XXX tokens)`** headers with a one-click **`Re-run Fresh`** (`forceFresh: true`) button on cached transcript responses, plus a live **Cache Savings** executive KPI card (`hitRatePct`, total tokens saved, total USD saved) inside `MissionHomeModal.tsx`.
+
 ### Custom Brand Identity Integration — CEREBERUS Neon Hound Emblem & Startup Splash (2026-12-16)
 - **Automated Brand Asset & Tauri Icon Pipeline (`scripts/build-brand-assets.mjs`, `frontend/public/brand/`, `src-tauri/icons/`):**
   - Added reproducible Sharp-based asset builder (`scripts/build-brand-assets.mjs`) that keys the pure-black background of `frontend/public/cereberus-logo-raw.jpeg` to clean luminance/chroma alpha transparency with un-premultiplied cyan-to-violet neon glow.

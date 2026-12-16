@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import { runErpWorkflow } from '../lib/api';
 import { commandActions, useCommandStore } from '../store/commandStore';
@@ -169,7 +170,7 @@ export function MissionHomeModal() {
             {/* Body */}
             <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
               {/* 4 Executive KPI Cards */}
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                 <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/20 p-4 font-mono">
                   <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-cyan-300/80">
                     <span>Active Crew</span>
@@ -188,7 +189,7 @@ export function MissionHomeModal() {
 
                 <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-4 font-mono">
                   <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-emerald-300/80">
-                    <span>Spend & Token Burn</span>
+                    <span>Spend & Burn</span>
                     <Coins className="h-3.5 w-3.5" />
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-2">
@@ -199,6 +200,24 @@ export function MissionHomeModal() {
                   </div>
                   <div className="mt-1 text-[10px] text-slate-400">
                     Global ${store.budget.globalSpentUsd.toFixed(4)} · {totalTokens.toLocaleString()} tok
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-teal-400/35 bg-gradient-to-br from-emerald-950/35 to-cyan-950/25 p-4 font-mono">
+                  <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-emerald-300">
+                    <span>Cache Savings</span>
+                    <Zap className="h-3.5 w-3.5 text-emerald-400" />
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-2">
+                    <span className="text-2xl font-bold text-emerald-200">
+                      ${store.cacheStats.global.totalUsdSaved.toFixed(4)}
+                    </span>
+                    <span className="text-[10px] text-cyan-300">
+                      {store.cacheStats.global.hitRatePct}% hit
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[10px] text-slate-300">
+                    {store.cacheStats.global.totalTokensSaved.toLocaleString()} tok · {store.cacheStats.global.totalHits} hit{store.cacheStats.global.totalHits === 1 ? '' : 's'}
                   </div>
                 </div>
 
