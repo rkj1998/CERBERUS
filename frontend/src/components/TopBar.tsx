@@ -9,6 +9,7 @@ import {
   GitBranch,
   Hammer,
   Inbox,
+  LayoutDashboard,
   Palette,
   Plug,
   Radio,
@@ -142,6 +143,20 @@ export function TopBar() {
 
       {/* Right: Operations Modals + Placement + Audio + Refresh */}
       <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 px-2.5 py-1.5 shadow-lg backdrop-blur-xl">
+        <button
+          type="button"
+          onClick={() => commandActions.setMissionHomeOpen(true)}
+          title="Open Executive Mission Control Overview"
+          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+            store.missionHomeOpen
+              ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-100'
+              : 'border-slate-700/70 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50 hover:text-cyan-100'
+          }`}
+        >
+          <LayoutDashboard className="h-3 w-3 text-cyan-400" />
+          <span>Overview</span>
+        </button>
+
         <button
           type="button"
           onClick={() => commandActions.setCrewModalOpen(true)}

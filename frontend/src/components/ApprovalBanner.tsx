@@ -28,7 +28,7 @@ function formatArgsPreview(raw: string): { label: string; detail: string } {
 
 export function ApprovalBanner() {
   const store = useCommandStore();
-  const top = store.approvals[0];
+  const top = (store.decisionStageOpen || store.decisionStageMinimized) ? null : store.approvals[0];
 
   return (
     <AnimatePresence>
@@ -106,8 +106,8 @@ export function ApprovalBanner() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => commandActions.setInspectorTab('approvals')}
-                    title="Inspect full approval queue"
+                    onClick={() => commandActions.openDecisionStage('summary')}
+                    title="Open Center Decision Stage"
                     className="rounded-xl border border-slate-700/70 bg-slate-900/80 p-1.5 text-slate-300 transition hover:border-amber-400/50 hover:text-amber-200"
                   >
                     <Eye className="h-3.5 w-3.5" />

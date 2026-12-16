@@ -14,6 +14,8 @@ import { CrewBuilderModal } from './components/CrewBuilderModal';
 import { ConnectorsChannelsModal } from './components/ConnectorsChannelsModal';
 import { SchedulesModal } from './components/SchedulesModal';
 import { OutboxModal } from './components/OutboxModal';
+import { DecisionStageModal } from './components/DecisionStageModal';
+import { MissionHomeModal } from './components/MissionHomeModal';
 import { ExecutionGraphView } from './components/ExecutionGraphView';
 import {
   commandActions,
@@ -72,6 +74,8 @@ export function App() {
       </AnimatePresence>
 
       <CommandBar />
+      <DecisionStageModal />
+      <MissionHomeModal />
       <ProviderModal />
       <ErpWorkflowsModal />
       <CrewBuilderModal />
