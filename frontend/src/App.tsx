@@ -16,6 +16,7 @@ import { SchedulesModal } from './components/SchedulesModal';
 import { OutboxModal } from './components/OutboxModal';
 import { DecisionStageModal } from './components/DecisionStageModal';
 import { MissionHomeModal } from './components/MissionHomeModal';
+import { StartupSplash } from './components/StartupSplash';
 import { ExecutionGraphView } from './components/ExecutionGraphView';
 import {
   commandActions,
@@ -74,6 +75,7 @@ export function App() {
       </AnimatePresence>
 
       <CommandBar />
+      <StartupSplash />
       <DecisionStageModal />
       <MissionHomeModal />
       <ProviderModal />

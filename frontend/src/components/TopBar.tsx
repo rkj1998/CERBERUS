@@ -51,18 +51,32 @@ export function TopBar() {
 
   const brandAccent =
     store.policies.themePreset === 'emerald-ops'
-      ? 'text-emerald-300'
+      ? 'from-emerald-300 via-cyan-200 to-teal-300'
       : store.policies.themePreset === 'titanium-amber'
-        ? 'text-amber-300'
-        : 'text-slate-100';
+        ? 'from-amber-200 via-amber-300 to-orange-300'
+        : 'from-cyan-300 via-sky-200 to-violet-400';
+
+  const displayTitle =
+    !store.policies.workspaceTitle || store.policies.workspaceTitle.toUpperCase() === 'CERBERUS'
+      ? 'CEREBERUS'
+      : store.policies.workspaceTitle;
 
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex flex-wrap items-center justify-between gap-2 px-4 py-3">
       {/* Brand + live telemetry */}
-      <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 px-3 py-1.5 shadow-lg backdrop-blur-xl">
-        <span className={`font-mono text-xs font-bold tracking-[0.22em] ${brandAccent}`}>
-          {store.policies.workspaceTitle || 'CERBERUS'}
-        </span>
+      <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-700/50 bg-[#0b0f17]/82 px-3 py-1.5 shadow-lg backdrop-blur-xl">
+        <div className="flex items-center gap-2">
+          <img
+            src="/brand/cereberus-mark.png"
+            alt="CEREBERUS"
+            className="h-6 w-6 shrink-0 object-contain drop-shadow-[0_0_8px_rgba(56,189,248,0.65)]"
+          />
+          <span
+            className={`bg-gradient-to-r ${brandAccent} bg-clip-text font-mono text-xs font-extrabold tracking-[0.22em] text-transparent`}
+          >
+            {displayTitle}
+          </span>
+        </div>
         <span className="h-3.5 w-px bg-slate-700/70" />
         <span
           className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] ${sseColor}`}

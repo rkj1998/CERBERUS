@@ -118,12 +118,25 @@ export function MissionHomeModal() {
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-800/90 bg-slate-950/60 px-6 py-4">
               <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-2xl border border-cyan-400/45 bg-cyan-500/15 text-cyan-300">
-                  <LayoutDashboard className="h-5 w-5" />
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-cyan-400/40 bg-gradient-to-br from-cyan-500/15 to-violet-500/15 p-1.5 shadow-[0_0_16px_rgba(56,189,248,0.22)]">
+                  <img
+                    src="/brand/cereberus-mark.png"
+                    alt="CEREBERUS"
+                    className="h-full w-full object-contain drop-shadow-[0_0_6px_rgba(56,189,248,0.75)]"
+                  />
                 </span>
                 <div>
-                  <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-cyan-300">
-                    {store.policies.workspaceTitle || 'CERBERUS'} · Executive Mission Control
+                  <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em]">
+                    <span className="bg-gradient-to-r from-cyan-300 via-sky-200 to-violet-400 bg-clip-text text-transparent">
+                      {!store.policies.workspaceTitle || store.policies.workspaceTitle.toUpperCase() === 'CERBERUS'
+                        ? 'CEREBERUS'
+                        : store.policies.workspaceTitle}
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span className="inline-flex items-center gap-1 text-cyan-300">
+                      <LayoutDashboard className="h-3 w-3" />
+                      Executive Mission Control
+                    </span>
                   </div>
                   <h2 className="text-base font-semibold text-slate-100">
                     Fleet Telemetry, Spend Ledger & 1-Click ERP Operations
