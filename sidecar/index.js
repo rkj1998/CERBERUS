@@ -15262,6 +15262,10 @@ const ROUTES = [
   { m: 'DELETE', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions\/([A-Za-z0-9_-]{1,64})(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionDelete(req, res, m[1], m[2]) },
   { m: 'GET', rx: /^\/api\/agents\/([A-Za-z0-9_-]{1,40})\/context(?:\?.*)?$/, h: (req, res, m) => handleAgentContextGet(req, res, m[1]) },
   { m: 'POST', rx: /^\/api\/agents\/([A-Za-z0-9_-]{1,40})\/context\/reset(?:\?.*)?$/, h: (req, res, m) => handleAgentContextReset(req, res, m[1]) },
+  { m: 'GET', exact: '/api/captures', h: handleCapturesList },
+  { m: 'POST', qsplit: '/api/captures', h: handleCaptureSave },
+  { m: 'GET', qsplit: '/api/captures/file', h: handleCaptureFile },
+  { m: 'POST', exact: '/api/captures/open-folder', h: handleCapturesOpenFolder },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
   { m: 'PATCH', rx: /^\/api\/roster\/([A-Za-z0-9_-]{1,40})$/, h: (req, res, m) => handleRosterPatch(req, res, m[1]) },
@@ -35123,6 +35127,275 @@ async function handleAgentContextReset(req, res, agentId) {
     } catch (_) {}
   }
   return respondJson(res, 200, result);
+}
+
+// ---- Milestone G: Built-In Screen Recorder & HD Screenshot Capture Storage ----
+let _ffmpegChecked = false;
+let _ffmpegAvailable = false;
+function checkFfmpegAvailable() {
+  if (_ffmpegChecked) return _ffmpegAvailable;
+  _ffmpegChecked = true;
+  try {
+    const r = stationChildProcess.spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 2500 });
+    _ffmpegAvailable = r && r.status === 0;
+  } catch (_) {
+    _ffmpegAvailable = false;
+  }
+  return _ffmpegAvailable;
+}
+
+function getCapturesDir() {
+  const pm = getProjectManager();
+  const paths = pm.getProjectPaths();
+  const dir = path.join(paths.outboxDir, 'captures');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function readCapturesIndex(dir) {
+  const idxFile = path.join(dir, 'captures-index.json');
+  try {
+    if (fs.existsSync(idxFile)) {
+      const parsed = JSON.parse(fs.readFileSync(idxFile, 'utf8'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (_) {}
+  return [];
+}
+
+function writeCapturesIndex(dir, list) {
+  const idxFile = path.join(dir, 'captures-index.json');
+  fs.writeFileSync(idxFile, JSON.stringify(list.slice(0, 120), null, 2) + '\n', 'utf8');
+}
+
+function readBinaryBuffer(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    let settled = false;
+    req.on('data', (chunk) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        settled = true;
+        reject(Object.assign(new Error('capture payload too large'), { statusCode: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
+
+function formatCaptureTimestamp(ts) {
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
+
+function handleCapturesList(_req, res) {
+  try {
+    const dir = getCapturesDir();
+    const manifest = readCapturesIndex(dir);
+    // Keep only entries whose primary file still exists on disk
+    const existing = manifest.filter((c) => c && c.filename && fs.existsSync(path.join(dir, path.basename(c.filename))));
+    return respondJson(res, 200, {
+      ok: true,
+      folderPath: dir,
+      ffmpegAvailable: checkFfmpegAvailable(),
+      captures: existing,
+    });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+async function handleCaptureSave(req, res) {
+  try {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
+    const rawBuf = await readBinaryBuffer(req, 150 * 1024 * 1024);
+
+    let kind = String(u.searchParams.get('kind') || '').toLowerCase();
+    let mode = String(u.searchParams.get('mode') || 'stage').toLowerCase();
+    let durationMs = Math.max(0, Number(u.searchParams.get('durationMs') || 0) || 0);
+    let width = Math.max(0, Number(u.searchParams.get('width') || 0) || 0);
+    let height = Math.max(0, Number(u.searchParams.get('height') || 0) || 0);
+    let mediaBuf = rawBuf;
+    let ext = '.png';
+    let mimeType = 'image/png';
+
+    if (ct.includes('application/json')) {
+      const body = JSON.parse(rawBuf.toString('utf8')) || {};
+      kind = String(body.kind || kind || 'screenshot').toLowerCase();
+      mode = String(body.mode || mode || 'stage').toLowerCase();
+      durationMs = Math.max(0, Number(body.durationMs || durationMs) || 0);
+      width = Math.max(0, Number(body.width || width) || 0);
+      height = Math.max(0, Number(body.height || height) || 0);
+      const dataUrl = String(body.dataUrl || '');
+      const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      if (!m) return respondJson(res, 400, { ok: false, error: 'Missing valid base64 dataUrl' });
+      mimeType = m[1].toLowerCase();
+      mediaBuf = Buffer.from(m[2], 'base64');
+      ext = mimeType.includes('webm') ? '.webm' : (mimeType.includes('mp4') ? '.mp4' : '.png');
+    } else if (ct.includes('video/webm') || kind === 'video') {
+      kind = 'video';
+      ext = ct.includes('mp4') ? '.mp4' : '.webm';
+      mimeType = ext === '.mp4' ? 'video/mp4' : 'video/webm';
+    } else {
+      kind = 'screenshot';
+      ext = '.png';
+      mimeType = 'image/png';
+    }
+
+    if (!mediaBuf || mediaBuf.length === 0) {
+      return respondJson(res, 400, { ok: false, error: 'Empty capture payload' });
+    }
+
+    mode = mode === 'workspace' ? 'workspace' : 'stage';
+    const now = Date.now();
+    const pm = getProjectManager();
+    const activeProj = pm.getActiveProject();
+    const sessIndex = pm.getSessionsIndex(activeProj.id);
+    const activeSess = sessIndex.sessions.find((s) => s.id === sessIndex.activeSessionId) || sessIndex.sessions[0];
+
+    const dir = getCapturesDir();
+    const stamp = formatCaptureTimestamp(now);
+    const id = 'cap_' + crypto.randomBytes(4).toString('hex');
+    const filename = `cereberus-${kind}-${mode}-${stamp}-${id.slice(4)}${ext}`;
+    const absPath = path.join(dir, filename);
+    fs.writeFileSync(absPath, mediaBuf);
+
+    // Automatically transcode .webm -> .mp4 when ffmpeg is available on PATH
+    let mp4Filename = null;
+    if (kind === 'video' && ext === '.webm' && checkFfmpegAvailable()) {
+      const targetMp4 = filename.replace(/\.webm$/i, '.mp4');
+      const absMp4 = path.join(dir, targetMp4);
+      try {
+        await new Promise((resolve, reject) => {
+          stationChildProcess.execFile(
+            'ffmpeg',
+            ['-y', '-i', absPath, '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', absMp4],
+            { timeout: 60000 },
+            (err) => (err ? reject(err) : resolve())
+          );
+        });
+        if (fs.existsSync(absMp4) && fs.statSync(absMp4).size > 0) {
+          mp4Filename = targetMp4;
+        }
+      } catch (_) {
+        mp4Filename = null;
+      }
+    }
+
+    const record = {
+      id,
+      filename,
+      mp4Filename,
+      kind,
+      mode,
+      mimeType,
+      bytes: mediaBuf.length,
+      durationMs,
+      width,
+      height,
+      projectId: activeProj.id,
+      projectName: activeProj.name,
+      sessionId: activeSess ? activeSess.id : '',
+      sessionTitle: activeSess ? activeSess.title : 'Session #1',
+      createdAt: now,
+    };
+
+    const manifest = readCapturesIndex(dir);
+    manifest.unshift(record);
+    writeCapturesIndex(dir, manifest);
+
+    try {
+      chanEmit('workitem.placed', {
+        workitemId: id,
+        queueId: 'outbox',
+        agentId: 'agent',
+        box: `captures/${mp4Filename || filename}`,
+        ts: now,
+      });
+    } catch (_) {}
+
+    return respondJson(res, 200, {
+      ok: true,
+      capture: record,
+      folderPath: dir,
+      ffmpegAvailable: checkFfmpegAvailable(),
+      captures: manifest,
+    });
+  } catch (e) {
+    const code = (e && e.statusCode) || 500;
+    return respondJson(res, code, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+function handleCaptureFile(req, res) {
+  try {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const raw = String(u.searchParams.get('name') || '').trim();
+    const safe = path.basename(raw);
+    if (!safe || safe !== raw || safe.includes('..')) {
+      return respondJson(res, 400, { ok: false, error: 'invalid capture filename' });
+    }
+    const dir = path.resolve(getCapturesDir());
+    const abs = path.resolve(dir, safe);
+    if (abs.indexOf(dir + path.sep) !== 0 || !fs.existsSync(abs)) {
+      return respondJson(res, 404, { ok: false, error: 'capture file not found' });
+    }
+    const ext = path.extname(safe).toLowerCase();
+    const mime =
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.mp4'
+          ? 'video/mp4'
+          : ext === '.webm'
+            ? 'video/webm'
+            : 'application/octet-stream';
+    const stat = fs.statSync(abs);
+    const dl = u.searchParams.get('download') === '1';
+    const headers = {
+      'Content-Type': mime,
+      'Content-Length': stat.size,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (dl) headers['Content-Disposition'] = `attachment; filename="${safe.replace(/"/g, '')}"`;
+    res.writeHead(200, headers);
+    return fs.createReadStream(abs).pipe(res);
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+function handleCapturesOpenFolder(_req, res) {
+  try {
+    const dir = getCapturesDir();
+    if (process.platform === 'win32') {
+      stationChildProcess.spawn('explorer', [dir], { detached: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'darwin') {
+      stationChildProcess.spawn('open', [dir], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      stationChildProcess.spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
+    }
+    return respondJson(res, 200, { ok: true, folderPath: dir });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
 }
 function handleCacheStats(_req, res) {
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
