@@ -104,6 +104,7 @@ const { makePluginAuthorTools } = require('./tools/builtin/plugin-author.js');  
 const { makeApps } = require('./apps.js');                        // APPS: describe it -> a real app window, refreshed on a schedule
 const { makeAppTools } = require('./tools/builtin/apps.js');       // the crew builds / changes / fills apps
 const { makeFsTools } = require('./tools/builtin/fs.js');
+const { makeRenderPdfTool } = require('./tools/builtin/render-pdf.js');
 // fs.read extracts .docx / .xlsx / .ipynb to readable text. inflateRawSync is injected so the extractor stays
 // pure + headless-testable, and so the OOXML path needs no dependency beyond what Node already ships.
 const docExtract = require('./tools/builtin/docextract.js').makeDocExtract({ inflateRaw: require('node:zlib').inflateRawSync });
@@ -27464,6 +27465,23 @@ async function runOnceCore(o) {
         const ev = { projectId: snap.projectId, filename: String(filename || ''), itemsCount: snap.items.length, items: snap.items };
         try { observer.publish('outbox.updated', ev, { runId, agentId }); } catch (_) {}
         try { emit('outbox.updated', ev); } catch (_) {}
+      } catch (_) {}
+    },
+  }).register(registry);
+  makeRenderPdfTool({
+    getOutboxDir: () => {
+      try { return getProjectManager().getProjectPaths().outboxDir; } catch (_) { return path.join(WORKSPACES, 'OUTBOX'); }
+    },
+    getWorkspaceDir: () => {
+      try { return getProjectManager().getProjectPaths().workspaceDir; } catch (_) { return WORKSPACES; }
+    },
+    onOutboxWrite: ({ filename }) => {
+      try {
+        const snap = listActiveProjectOutbox();
+        const ev = { projectId: snap.projectId, filename: String(filename || ''), itemsCount: snap.items.length, items: snap.items };
+        try { observer.publish('outbox.updated', ev, { runId, agentId }); } catch (_) {}
+        try { emit('outbox.updated', ev); } catch (_) {}
+        try { emit('deliverable', { id: 'pdf_' + Date.now(), agentId, room: 'outbox', kind: 'pdf', title: String(filename || '') }); } catch (_) {}
       } catch (_) {}
     },
   }).register(registry);

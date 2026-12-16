@@ -115,7 +115,8 @@
       { capId: 'cabinet', tool: 'fs.write', scope: 'write', requiresConsent: true, network: false },
       { capId: 'cabinet', tool: 'fs.append', scope: 'write', requiresConsent: true, network: false },
       { capId: 'cabinet', tool: 'fs.edit', scope: 'write', requiresConsent: true, network: false },
-      { capId: 'cabinet', tool: 'fs.patch', scope: 'write', requiresConsent: true, network: false }
+      { capId: 'cabinet', tool: 'fs.patch', scope: 'write', requiresConsent: true, network: false },
+      { capId: 'cabinet', tool: 'render_pdf', scope: 'write', requiresConsent: true, network: false }
     ],
     dish: [
       { capId: 'web', tool: 'web_search', scope: 'read', requiresConsent: false, network: true },
