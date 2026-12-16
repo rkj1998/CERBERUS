@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Cerberus",
+  "productName": "CEREBERUS",
   "version": "0.15.5",
   "identifier": "ai.cerberus.harness",
   "build": {
