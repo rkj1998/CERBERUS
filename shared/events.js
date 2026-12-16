@@ -206,6 +206,15 @@
     'outbox.updated': obj(['projectId'], {
       projectId: str, filename: str, itemsCount: int, items: { type: 'array' }
     }),
+    'agent.thinking': obj(['agentId', 'runId'], {
+      agentId: str, runId: str, parentRunId: str, delta: str, phase: str
+    }),
+    'team.dispatch': obj(['dispatchId', 'targetAgent'], {
+      phase: str, dispatchId: str, parentRunId: str, fromAgent: str,
+      targetAgent: str, targetLabel: str, model: str, assignedTask: str,
+      thinkingTrace: str, toolCallsSummary: { type: 'array' }, findings: str,
+      tokens: int, costUsd: num, durationMs: int, status: str, ts: num
+    }),
     'object.place': obj(['room', 'objectType', 'instanceId'], { room: str, objectType: str, instanceId: str }),
     'object.reclaim': obj(['room', 'objectType', 'instanceId'], { room: str, objectType: str, instanceId: str }),
     'budget.threshold': obj(['scope', 'usd', 'cap'], { scope: { enum: ['run', 'day', 'global'] }, usd: num, cap: num }),

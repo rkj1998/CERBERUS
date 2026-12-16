@@ -3025,6 +3025,51 @@
           if (localBusyResent) req.localBusyResent = true;            // this rung is a busy local server's one re-send
           // W2.7: what this request carries and when it goes out, kept once its stream has run to its end (lastSent)
           const sending = foldFromPrefix ? Object.assign(HistoryEdit.sentMark(req.messages, tools), { at: hasClock ? waitClock() : null, provider, model }) : null;
+          let inThinkTag = false;
+          let thinkCarry = '';
+          const splitThinkChunk = (chunk) => {
+            let buf = thinkCarry + String(chunk || '');
+            thinkCarry = '';
+            let visibleOut = '';
+            let thinkingOut = '';
+            while (buf.length > 0) {
+              if (!inThinkTag) {
+                const openIdx = buf.search(/<think>/i);
+                if (openIdx >= 0) {
+                  visibleOut += buf.slice(0, openIdx);
+                  buf = buf.slice(openIdx + 7);
+                  inThinkTag = true;
+                } else {
+                  // Hold up to 6 trailing chars in case '<think>' splits across chunks
+                  const tailMatch = buf.match(/<t?h?i?n?k?$/i);
+                  if (tailMatch && tailMatch[0].length < 7) {
+                    visibleOut += buf.slice(0, buf.length - tailMatch[0].length);
+                    thinkCarry = tailMatch[0];
+                  } else {
+                    visibleOut += buf;
+                  }
+                  break;
+                }
+              } else {
+                const closeIdx = buf.search(/<\/think>/i);
+                if (closeIdx >= 0) {
+                  thinkingOut += buf.slice(0, closeIdx);
+                  buf = buf.slice(closeIdx + 8);
+                  inThinkTag = false;
+                } else {
+                  const tailMatch = buf.match(/<\/?t?h?i?n?k?$/i);
+                  if (tailMatch && tailMatch[0].length < 8) {
+                    thinkingOut += buf.slice(0, buf.length - tailMatch[0].length);
+                    thinkCarry = tailMatch[0];
+                  } else {
+                    thinkingOut += buf;
+                  }
+                  break;
+                }
+              }
+            }
+            return { visibleOut, thinkingOut };
+          };
           for await (const ev of provider.stream(req)) {
             if (signal.aborted) break;
             // a runaway call was aborted: drain what the adapter already holds (its next read sees the abort, cancels the
@@ -3038,24 +3083,30 @@
             if (ev.type === 'billing') { if (ev.perCall === false) billedPerCall = false; continue; }   // the adapter's billing fact for this call, not stream output (80de2a75)
             if (!sawStreamEvent) { sawStreamEvent = true; waiting.phase('streaming'); }
             if (ev.type === 'text') {
-              const delta = String(ev.delta == null ? '' : ev.delta);
-              // the wait is over the moment the Commander SEES output. Reasoning, usage and streaming tool arguments
-              // show nothing (agent.tool_call fires only after the stream), and a retry's deduped re-stream is
-              // buffered — the heartbeat keeps beating 'streaming' through all of those. PAUSED, not stopped: a tool
-              // call streaming after the text re-arms it (below), or a worker writing a long file after one sentence
-              // went silent for minutes and the liveness sweep (subagents.checkStalls) marked it stale.
-              if (delta && dedupeAgainst == null) waiting.pause();
-              acc.text += delta;
-              if (dedupeAgainst == null && quietRepair) quietBuf += delta;   // held until this turn's calls are known
-              else if (dedupeAgainst == null) {
-                let shown = delta;
-                if (turnBreakPending && shown) { shown = '\n\n' + shown; turnBreakPending = false; }
-                if (shown) spokeSinceReset = true;
-                emit('agent.token', { agentId, runId, delta: shown });
+              const rawDelta = String(ev.delta == null ? '' : ev.delta);
+              const { visibleOut: delta, thinkingOut } = splitThinkChunk(rawDelta);
+              if (thinkingOut && dedupeAgainst == null) {
+                emit('agent.thinking', { agentId, runId, delta: thinkingOut });
               }
-              else streamedTextChunks.push(delta);
+              if (delta) {
+                if (dedupeAgainst == null) waiting.pause();
+                acc.text += delta;
+                if (dedupeAgainst == null && quietRepair) quietBuf += delta;   // held until this turn's calls are known
+                else if (dedupeAgainst == null) {
+                  let shown = delta;
+                  if (turnBreakPending && shown) { shown = '\n\n' + shown; turnBreakPending = false; }
+                  if (shown) spokeSinceReset = true;
+                  emit('agent.token', { agentId, runId, delta: shown });
+                }
+                else streamedTextChunks.push(delta);
+              }
             }
-            else if (ev.type === 'reasoning') { if (ev.block) acc.reasoning.push(ev.block); }
+            else if (ev.type === 'reasoning') {
+              if (ev.block) acc.reasoning.push(ev.block);
+              if (typeof ev.delta === 'string' && ev.delta && dedupeAgainst == null) {
+                emit('agent.thinking', { agentId, runId, delta: ev.delta });
+              }
+            }
             else if (ev.type === 'tool_start') {
               acc.toolCalls[ev.index] = { id: ev.id, name: ev.name, args: '' }; waiting.resume('streaming');
               argsStream.set(ev.index, { name: String(ev.name || 'tool'), chars: 0, startedAt: hasClock ? waitClock() : null, noted: 0, local: localEndpoint() });
@@ -3086,6 +3137,15 @@
             else if (ev.type === 'usage') { usage = ev.usage; noteGeneration(usage && usage.generation_id); if (cost) emit('cost.estimate', Object.assign({ agentId, runId }, cost.estimate(usage, model))); }
             else if (ev.type === 'done') { lastFinishReason = ev.finishReason; sawTruncation = !!ev.truncated; if (ev.bindingDropped) unboundDrop = ev.bindingDropped; }   // A3: remember WHY the turn stopped
             else if (ev.type === 'tool_done') argsStream.delete(ev.index);   // its arguments are whole: no longer streaming
+          }
+          if (thinkCarry) {
+            if (inThinkTag) {
+              if (dedupeAgainst == null) emit('agent.thinking', { agentId, runId, delta: thinkCarry });
+            } else {
+              acc.text += thinkCarry;
+              if (dedupeAgainst == null && !quietRepair) emit('agent.token', { agentId, runId, delta: thinkCarry });
+            }
+            thinkCarry = '';
           }
           streamClosed = !signal.aborted;
           if (sending && streamClosed && sawStreamEvent) lastSent = sending;   // the provider answered it: its prefix is what the cache holds

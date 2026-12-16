@@ -1051,12 +1051,25 @@
         if (!choice) return;
         const d = choice.delta || choice.message || {};
         if (replayReasoning && typeof d.reasoning_content === 'string' && d.reasoning_content) reasoningText += d.reasoning_content;
-        /* REASONING IS STREAM OUTPUT (80de2a75 review). A reasoning model (deepseek-reasoner, OpenRouter's reasoning
-           models, Ollama thinking) streams reasoning (billed output) for seconds or minutes before any answer text, and
-           nothing here showed it: a Stop in that phase looked like a Stop before the first byte, a known $0 run. The
-           first reasoning chunk says so once as a blockless { type:'reasoning' } (the loop parks only a block). */
-        if (!reasoningSeen && ((typeof d.reasoning_content === 'string' && d.reasoning_content) || (typeof d.reasoning === 'string' && d.reasoning)
-          || (Array.isArray(d.reasoning_details) && d.reasoning_details.length))) { reasoningSeen = true; yield { type: 'reasoning' }; }
+        /* REASONING IS STREAM OUTPUT (80de2a75 + Milestone H). Extract streamed reasoning chunks from
+           reasoning_content, reasoning, or reasoning_details (OpenRouter, DeepSeek, Ollama thinking)
+           and forward delta so the UI can stream live thinking traces cleanly. */
+        let reasoningDelta = '';
+        if (typeof d.reasoning_content === 'string' && d.reasoning_content) reasoningDelta = d.reasoning_content;
+        else if (typeof d.reasoning === 'string' && d.reasoning) reasoningDelta = d.reasoning;
+        else if (Array.isArray(d.reasoning_details) && d.reasoning_details.length) {
+          reasoningDelta = d.reasoning_details
+            .map((rd) => (rd && typeof rd === 'object' ? String(rd.text || rd.summary || rd.content || '') : ''))
+            .filter(Boolean)
+            .join('');
+        }
+        if (reasoningDelta) {
+          reasoningSeen = true;
+          yield { type: 'reasoning', delta: reasoningDelta };
+        } else if (!reasoningSeen && Array.isArray(d.reasoning_details) && d.reasoning_details.length) {
+          reasoningSeen = true;
+          yield { type: 'reasoning' };
+        }
         if (typeof d.content === 'string' && d.content) yield { type: 'text', delta: d.content };
         if (Array.isArray(d.tool_calls)) {
           for (const tc of d.tool_calls) {

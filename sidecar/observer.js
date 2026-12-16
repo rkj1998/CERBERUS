@@ -131,6 +131,34 @@ function observerView(name, payload, ctx) {
       if (Array.isArray(p.items)) v.items = p.items;
       return v;
     }
+    case 'agent.thinking': {
+      const v = Object.assign(base, {
+        delta: typeof p.delta === 'string' ? p.delta.slice(0, 4000) : '',
+      });
+      if (p.parentRunId) v.parentRunId = str(p.parentRunId);
+      if (p.phase) v.phase = str(p.phase);
+      return v;
+    }
+    case 'team.dispatch': {
+      const v = Object.assign(base, {
+        phase: str(p.phase || 'start'),
+        dispatchId: str(p.dispatchId),
+        fromAgent: str(p.fromAgent || 'agent'),
+        targetAgent: str(p.targetAgent),
+        targetLabel: str(p.targetLabel || p.targetAgent),
+        model: str(p.model),
+        assignedTask: typeof p.assignedTask === 'string' ? p.assignedTask.slice(0, 4000) : '',
+        status: str(p.status || ''),
+      });
+      if (p.parentRunId) v.parentRunId = str(p.parentRunId);
+      if (typeof p.thinkingTrace === 'string' && p.thinkingTrace) v.thinkingTrace = p.thinkingTrace.slice(0, 24000);
+      if (Array.isArray(p.toolCallsSummary)) v.toolCallsSummary = p.toolCallsSummary.slice(0, 30);
+      if (typeof p.findings === 'string' && p.findings) v.findings = p.findings.slice(0, 24000);
+      if (typeof p.tokens === 'number' && isFinite(p.tokens)) v.tokens = Math.max(0, Math.round(p.tokens));
+      if (typeof p.costUsd === 'number' && isFinite(p.costUsd)) v.costUsd = p.costUsd;
+      if (typeof p.durationMs === 'number' && isFinite(p.durationMs)) v.durationMs = Math.max(0, Math.round(p.durationMs));
+      return v;
+    }
     case 'cache.hit': {
       return Object.assign(base, {
         tokensSaved: num(p.tokensSaved),

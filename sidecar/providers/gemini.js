@@ -431,7 +431,7 @@
                safe posture is to filter at the READER rather than trust the request. Emitted as `reasoning`
                (the loop parks it, never concatenating it into the answer) so nothing is lost either. */
             if (part.thought === true) {
-              if (typeof part.text === 'string' && part.text) yield { type: 'reasoning', block: { type: 'gemini_thought', text: part.text } };
+              if (typeof part.text === 'string' && part.text) yield { type: 'reasoning', delta: part.text, block: { type: 'gemini_thought', text: part.text } };
               continue;
             }
             if (typeof part.text === 'string' && part.text) yield { type: 'text', delta: part.text };

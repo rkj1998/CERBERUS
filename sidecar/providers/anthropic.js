@@ -1061,8 +1061,10 @@
             if (d.type === 'thinking_delta' || d.type === 'signature_delta') {
               const acc = thinkingAt.get(ev.index);
               if (acc && acc.type === 'thinking') {
-                if (d.type === 'thinking_delta' && typeof d.thinking === 'string') acc.thinking += d.thinking;
-                else if (typeof d.signature === 'string' && d.signature) acc.signature += d.signature;
+                if (d.type === 'thinking_delta' && typeof d.thinking === 'string') {
+                  acc.thinking += d.thinking;
+                  if (d.thinking) yield { type: 'reasoning', delta: d.thinking };
+                } else if (typeof d.signature === 'string' && d.signature) acc.signature += d.signature;
               }
               return;
             }

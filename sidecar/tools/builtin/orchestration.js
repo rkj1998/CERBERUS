@@ -69,7 +69,7 @@
   // 'deliverable' forwards too (2026-07-07 escape): a worker's saved image/file was INVISIBLE — no COMMS card,
   // no crate, no notify — because the event died here. The payload already carries the OWNING agentId and its
   // jail-relative path, and the frontend card opens /api/file?agent=<owner>, so forwarding is the whole fix.
-  const FORWARD = { 'agent.run.start': 1, 'agent.run.end': 1, 'agent.run.error': 1, 'agent.cost': 1, 'deliverable': 1 };
+  const FORWARD = { 'agent.run.start': 1, 'agent.run.end': 1, 'agent.run.error': 1, 'agent.cost': 1, 'deliverable': 1, 'agent.thinking': 1, 'team.dispatch': 1 };
   /* A worker's TOOL STEPS reach the lead's stream too (SUMMON LINES, 2026-10-19) — the floor's activity tag, the CREW
      card's step and the DELEGATED row read them — but ONLY as the additive crew.tool_step event (2026-10-26 fix), never
      under agent.tool_call/tool_result: every lead-side sink (CLI tracker + receipt, /api/observe, Telegram/routine/
@@ -80,7 +80,13 @@
     const names = new Map();   // callId -> tool name, so a result step carries the name its call had
     return (name, payload) => {
       if (!ctx || typeof ctx.emit !== 'function') return;
-      if (FORWARD[name]) { try { ctx.emit(name, payload); } catch (_) {} return; }
+      if (FORWARD[name]) {
+        const fwd = (name === 'agent.thinking' && payload && typeof payload === 'object' && ctx && ctx.runId && !payload.parentRunId)
+          ? Object.assign({ parentRunId: String(ctx.runId) }, payload)
+          : payload;
+        try { ctx.emit(name, fwd); } catch (_) {}
+        return;
+      }
       if (name !== 'agent.tool_call' && name !== 'agent.tool_result') return;
       const p = payload || {}, callId = String(p.callId == null ? '' : p.callId);
       const step = { agentId: String(p.agentId || ''), runId: String(p.runId || ''), parentRunId: String(ctx.runId || ''), callId, phase: name === 'agent.tool_call' ? 'call' : 'result' };
@@ -1199,8 +1205,42 @@
           // minted up front (not inline in the runOnce call) so the row can carry the SAME id the run was filed
           // under — the page's delivery uses it to append the run to the session and to stay idempotent.
           const workerRunId = o2.runId || newId();
+          const workerStartedAt = hasClock ? now() : Date.now();
+          const workerLabel = String((job.ident && job.ident.name) || job.agentId || 'SPECIALIST').toUpperCase();
+          const workerThinkingChunks = [];
+          const workerTools = [];
+          let workerTokens = 0;
           let result;
-          const receipt = watchRefusal(o2.emit || childEmit, workerRunId);   // #177: the host's own reason if it refuses this run
+          const baseChildSink = o2.emit || childEmit;
+          const trackedSink = (name, payload) => {
+            if (payload && typeof payload === 'object') {
+              if (name === 'agent.thinking' && typeof payload.delta === 'string' && payload.delta) {
+                workerThinkingChunks.push(payload.delta);
+              } else if (name === 'agent.tool_call' && payload.name) {
+                workerTools.push(String(payload.name) + (payload.argsSummary ? ': ' + String(payload.argsSummary).slice(0, 80) : ''));
+              } else if (name === 'agent.cost' || name === 'agent.run.end') {
+                const tin = Number(payload.tokensIn || 0);
+                const tout = Number(payload.tokensOut || 0);
+                if (tin + tout > 0) workerTokens += (tin + tout);
+              }
+            }
+            return typeof baseChildSink === 'function' ? baseChildSink(name, payload) : undefined;
+          };
+          const receipt = watchRefusal(trackedSink, workerRunId);   // #177: the host's own reason if it refuses this run
+          const emitDispatchCard = (phase, extra) => {
+            const payload = Object.assign({
+              phase,
+              dispatchId: workerRunId,
+              parentRunId: String((ctx && ctx.runId) || ''),
+              fromAgent: String((ctx && ctx.agentId) || 'agent'),
+              targetAgent: job.agentId,
+              targetLabel: workerLabel,
+              model: String(wire.model || ''),
+              assignedTask: String(job.prompt || '').slice(0, 4000),
+              ts: hasClock ? now() : Date.now(),
+            }, extra || {});
+            try { if (ctx && typeof ctx.emit === 'function') ctx.emit('team.dispatch', payload); } catch (_) {}
+          };
           const finish = async (row, deliver) => {
             // every row says what happened (workerVerdict); a row with host-written text (a throw, a refusal, a failed schema) gives its why
             if (!stamped(row)) stampVerdict(row, result, receipt, row.result);
@@ -1211,6 +1251,16 @@
             const envelope = await finalizeWorkerDelivery(workerRunId, row);
             // The execution loop ending is not completion: validation and any bounded repair finish first.
             noteSessionActivity('station.dispatch_end', job, workerRunId, envelope);
+            const durMs = Math.max(1, (hasClock ? now() : Date.now()) - workerStartedAt);
+            emitDispatchCard('end', {
+              thinkingTrace: workerThinkingChunks.join('').slice(0, 24000),
+              toolCallsSummary: workerTools.slice(0, 30),
+              findings: String((row && row.result) || '').slice(0, 24000),
+              tokens: workerTokens,
+              costUsd: Number((row && row.usd) || 0),
+              durationMs: durMs,
+              status: (row && (row.reason === 'done' || row.reason === 'stop')) ? 'done' : String((row && row.reason) || 'done'),
+            });
             if (deliver) {
               if (job.parentStreamId) {
                 row.session = job.sessionTitle || job.streamId;
@@ -1259,6 +1309,7 @@
           const contractedPrompt = openingMessage(job.prompt, job.context, job.resultSchema, handoff && handoff.text);
           const previousMessages = job.sessionContext && job.sessionContext.messages || [];
           noteSessionActivity('station.dispatch_start', job, workerRunId);
+          emitDispatchCard('start', { status: 'running' });
           // its slice and the dispatch's clocks pause while the run's spend pool holds its call (poolHoldClock); a background
           // worker's stall clock does too (o2.stall: its subagent handle), while the call's own clocks never watch it
           const watched = watchedPool(ctx, o2.background === true ? null : family, slice, o2.stall);

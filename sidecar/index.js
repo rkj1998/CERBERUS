@@ -15658,6 +15658,7 @@ const ROUTES = [
   { m: 'GET', rx: /^\/api\/outbox\/(.+?)(?:\?.*)?$/, h: (req, res, m) => handleOutboxFile(req, res, decodeURIComponent(m[1])) },
   { m: 'GET', exact: '/api/files', h: handleProjectFilesList },
   { m: 'GET', qsplit: '/api/files/raw', h: handleProjectFileRaw },
+  { m: 'POST', exact: '/api/transcripts/export', h: handleTranscriptExport },
   { m: 'GET', qsplit: '/api/recipes/drift', h: serveRecipeDrift },   // qsplit: ?recipeId= narrows
   { m: 'GET', prefix: '/api/autonomy/ledger', h: serveAutonomyLedger },   // NS-0: recent autonomy decisions
   { m: 'GET', prefix: '/api/transcript', h: serveTranscript },
@@ -35738,6 +35739,60 @@ function handleProjectFileRaw(req, res) {
     }
     res.writeHead(200, headers);
     return fs.createReadStream(abs).pipe(res);
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+async function handleTranscriptExport(req, res) {
+  try {
+    let body;
+    try { body = JSON.parse(await readBody(req, 16 * 1024 * 1024, res)) || {}; }
+    catch (_) { if (res.headersSent) return; return respondJson(res, 400, { ok: false, error: 'bad json' }); }
+
+    const format = String(body.format || 'md').toLowerCase() === 'json' ? 'json' : 'md';
+    const content = typeof body.content === 'string'
+      ? body.content
+      : (format === 'json' ? JSON.stringify(body.payload || body, null, 2) : '');
+    if (!content) return respondJson(res, 400, { ok: false, error: 'empty export content' });
+
+    const pm = getProjectManager();
+    const activeProj = pm.getActiveProject();
+    const paths = pm.getProjectPaths(activeProj.id);
+    const transcriptsDir = path.join(paths.outboxDir, 'transcripts');
+    fs.mkdirSync(transcriptsDir, { recursive: true });
+
+    const stamp = formatCaptureTimestamp(Date.now());
+    const rawName = String(body.filename || '').trim();
+    const safeCustom = rawName
+      ? path.basename(rawName).replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 96)
+      : '';
+    const ext = format === 'json' ? '.json' : '.md';
+    const filename = safeCustom && safeCustom.endsWith(ext)
+      ? safeCustom
+      : `cereberus-transcript-${stamp}${ext}`;
+    const absPath = path.join(transcriptsDir, filename);
+    fs.writeFileSync(absPath, content, 'utf8');
+    const relPath = `transcripts/${filename}`;
+
+    try {
+      const snap = listActiveProjectOutbox(activeProj.id);
+      observer.publish('outbox.updated', {
+        projectId: snap.projectId,
+        filename: relPath,
+        itemsCount: snap.items.length,
+        items: snap.items,
+      });
+    } catch (_) {}
+
+    return respondJson(res, 200, {
+      ok: true,
+      projectId: activeProj.id,
+      filename,
+      relPath,
+      folderPath: transcriptsDir,
+      bytes: Buffer.byteLength(content, 'utf8'),
+    });
   } catch (e) {
     return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
   }
