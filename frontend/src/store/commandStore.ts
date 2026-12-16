@@ -837,6 +837,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
             suggestedAvatarId: String(a.suggestedAvatarId || 'specialist'),
             suggestedColor: String(a.suggestedColor || '#38bdf8'),
             capabilities: Array.isArray(a.capabilities) ? a.capabilities.map(String) : ['cabinet', 'mcp', 'outbox', 'delegation'],
+            cacheEnabled: a.cacheEnabled === false ? false : true,
             provider: String(a.provider || ''),
             model: String(a.model || ''),
           })),
@@ -2238,6 +2239,7 @@ export const commandActions = {
       model?: string;
       approvalMode?: 'ask' | 'auto' | 'full';
       capabilities?: string[];
+      cacheEnabled?: boolean;
     }>;
   }) {
     const res = await submitElicitationForm({

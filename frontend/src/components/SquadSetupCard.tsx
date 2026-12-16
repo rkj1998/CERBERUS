@@ -12,6 +12,7 @@ import {
   Sparkles,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import { commandActions } from '../store/commandStore';
 import type {
@@ -50,7 +51,7 @@ function shortModelLabel(model: string): string {
 
 export function SquadSetupCard({ form }: SquadSetupCardProps) {
   const [agents, setAgents] = useState<ElicitationAgentDraft[]>(() =>
-    form.agents.map((a) => ({ ...a }))
+    form.agents.map((a) => ({ ...a, cacheEnabled: a.cacheEnabled !== false }))
   );
   const [orchestrationPattern, setOrchestrationPattern] = useState<
     'supervisor' | 'parallel' | 'sequential'
@@ -110,6 +111,12 @@ export function SquadSetupCard({ form }: SquadSetupCardProps) {
     );
   };
 
+  const toggleAgentCache = (idx: number) => {
+    setAgents((prev) =>
+      prev.map((a, i) => (i === idx ? { ...a, cacheEnabled: a.cacheEnabled === false } : a))
+    );
+  };
+
   const handleDeploy = async () => {
     setBusy(true);
     setError(null);
@@ -129,6 +136,7 @@ export function SquadSetupCard({ form }: SquadSetupCardProps) {
           model: a.model || undefined,
           approvalMode,
           capabilities: a.capabilities,
+          cacheEnabled: a.cacheEnabled !== false,
         })),
       });
       if (!res.ok) {
@@ -215,9 +223,28 @@ export function SquadSetupCard({ form }: SquadSetupCardProps) {
                       className="w-full min-w-0 bg-transparent text-[11px] font-bold tracking-wide text-slate-100 outline-none focus:text-cyan-200"
                     />
                   </div>
-                  <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[9px] uppercase text-slate-400">
-                    {ag.suggestedAvatarId}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleAgentCache(idx)}
+                      title={
+                        ag.cacheEnabled !== false
+                          ? 'Smart Token Cache ON — click to disable caching for this specialist'
+                          : 'Smart Token Cache OFF — click to enable token caching for this specialist'
+                      }
+                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[8.5px] font-semibold transition ${
+                        ag.cacheEnabled !== false
+                          ? 'border border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                          : 'border border-slate-700 bg-slate-900 text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      <Zap className="h-2.5 w-2.5" />
+                      {ag.cacheEnabled !== false ? 'Cache' : 'No Cache'}
+                    </button>
+                    <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[9px] uppercase text-slate-400">
+                      {ag.suggestedAvatarId}
+                    </span>
+                  </div>
                 </div>
                 <div className="mt-0.5 truncate text-[10px] text-slate-400" title={ag.role}>
                   {ag.role}

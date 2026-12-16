@@ -23357,6 +23357,12 @@ function executeProvisionCrewAndRooms(spec, opts) {
       usedSlots.add(slotMeta.slotId);
     }
 
+    const cacheEnabled = a.cacheEnabled === false ? false : true;
+    const cacheTtlMs = (Number.isFinite(Number(a.cacheTtlMs)) && Number(a.cacheTtlMs) >= 0)
+      ? Number(a.cacheTtlMs)
+      : 24 * 60 * 60 * 1000;
+    const cacheMode = a.cacheMode === 'strict' ? 'strict' : 'exact_and_normalized';
+
     const rec = {
       system: `Role: ${role}\n${persona}`,
       persona,
@@ -23370,6 +23376,9 @@ function executeProvisionCrewAndRooms(spec, opts) {
       avatarId,
       avatarColor,
       baySlot: slotMeta.slotId,
+      cacheEnabled,
+      cacheTtlMs,
+      cacheMode,
       skills: [],
       reasoningEffort: normalizeReasoningEffort(a.reasoningEffort) || null,
       track: '',

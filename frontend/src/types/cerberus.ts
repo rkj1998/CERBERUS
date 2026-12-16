@@ -309,6 +309,7 @@ export interface ElicitationAgentDraft {
   suggestedAvatarId: string;
   suggestedColor: string;
   capabilities: string[];
+  cacheEnabled?: boolean;
   provider: string;
   model: string;
 }

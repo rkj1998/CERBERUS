@@ -94,6 +94,10 @@ function makeOverseerProvisioningTools(deps) {
                   type: 'array',
                   items: { type: 'string' },
                   description: 'Runtime capabilities (cabinet, mcp, outbox, dish, workbench, browser, delegation)'
+                },
+                cacheEnabled: {
+                  type: 'boolean',
+                  description: 'Enable Smart Token Cache for this specialist (defaults to true unless explicitly set false).'
                 }
               },
               required: ['callsign', 'role']
@@ -129,6 +133,7 @@ function makeOverseerProvisioningTools(deps) {
             suggestedAvatarId: avatarId,
             suggestedColor: (a && /^#[0-9a-fA-F]{6}$/.test(String(a.suggestedColor || ''))) ? String(a.suggestedColor) : arch.color,
             capabilities: caps,
+            cacheEnabled: a && a.cacheEnabled === false ? false : true,
             provider: '',
             model: '',
           };
@@ -163,7 +168,7 @@ function makeOverseerProvisioningTools(deps) {
           ok: true,
           formId: form.formId,
           proposedCount: normalizedAgents.length,
-          agents: normalizedAgents.map((a) => ({ callsign: a.callsign, role: a.role, suggestedAvatarId: a.suggestedAvatarId })),
+          agents: normalizedAgents.map((a) => ({ callsign: a.callsign, role: a.role, suggestedAvatarId: a.suggestedAvatarId, cacheEnabled: a.cacheEnabled })),
           roomLayout: form.roomLayout,
           message: `Interactive Squad & Workspace Provisioning Card (${form.formId}) displayed to the operator. Awaiting one-click confirmation to deploy ${normalizedAgents.length} agents and build cubicles.`,
         };
@@ -204,7 +209,11 @@ function makeOverseerProvisioningTools(deps) {
                 provider: { type: 'string' },
                 model: { type: 'string' },
                 approvalMode: { type: 'string', enum: ['ask', 'auto', 'full'] },
-                capabilities: { type: 'array', items: { type: 'string' } }
+                capabilities: { type: 'array', items: { type: 'string' } },
+                cacheEnabled: {
+                  type: 'boolean',
+                  description: 'Enable Smart Token Cache for this specialist (defaults to true unless explicitly set false).'
+                }
               },
               required: ['callsign', 'role']
             }
@@ -238,6 +247,7 @@ function makeOverseerProvisioningTools(deps) {
             model: a.model,
             avatarId: a.avatarId,
             baySlot: a.baySlot,
+            cacheEnabled: Boolean(a.cacheEnabled),
           })),
           roster: fullRoster.map((a) => ({
             agentId: a.agentId,
@@ -247,6 +257,7 @@ function makeOverseerProvisioningTools(deps) {
             model: a.model,
             avatarId: a.avatarId,
             baySlot: a.baySlot,
+            cacheEnabled: Boolean(a.cacheEnabled),
           })),
           layout: res.layout
             ? {

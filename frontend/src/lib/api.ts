@@ -648,6 +648,7 @@ export async function submitElicitationForm(payload: {
     model?: string;
     approvalMode?: 'ask' | 'auto' | 'full';
     capabilities?: string[];
+    cacheEnabled?: boolean;
   }>;
 }): Promise<{
   ok: boolean;
