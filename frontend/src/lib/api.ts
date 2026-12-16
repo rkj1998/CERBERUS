@@ -61,6 +61,7 @@ export async function streamAgentRun(
     reasoningEffort?: string;
     placed?: string[];
     isTask?: boolean;
+    forceFresh?: boolean;
     signal?: AbortSignal;
   },
   onEvent: (ev: NdjsonEvent) => void
@@ -73,6 +74,7 @@ export async function streamAgentRun(
     ...(params.provider ? { provider: params.provider } : {}),
     ...(params.reasoningEffort ? { reasoningEffort: params.reasoningEffort } : {}),
     ...(Array.isArray(params.placed) && params.placed.length ? { placed: params.placed } : {}),
+    ...(params.forceFresh ? { forceFresh: true } : {}),
   };
 
   const res = await apiFetch('/api/run', {
@@ -673,6 +675,59 @@ export async function submitElicitationForm(payload: {
     orchestrationPattern: data.orchestrationPattern,
     provisioned: Array.isArray(data.provisioned) ? data.provisioned : undefined,
     layout: data.layout,
+    error: data.error,
+  };
+}
+
+// ---- Milestone E: Per-Agent Smart Token Cache ----
+export async function fetchCacheStats(): Promise<{
+  ok: boolean;
+  global: {
+    totalHits: number;
+    totalMisses: number;
+    hitRatePct: number;
+    totalTokensSaved: number;
+    totalUsdSaved: number;
+    totalTimeSavedMs: number;
+    totalEntries: number;
+  };
+  agents: Record<
+    string,
+    {
+      hits: number;
+      misses: number;
+      hitRatePct: number;
+      tokensSaved: number;
+      usdSaved: number;
+      timeSavedMs: number;
+      entriesCount: number;
+    }
+  >;
+} | null> {
+  const res = await apiFetch('/api/cache/stats');
+  if (!res.ok) return null;
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!data || !data.global) return null;
+  return data as ReturnType<typeof fetchCacheStats> extends Promise<infer T> ? Exclude<T, null> : never;
+}
+
+export async function clearAgentCache(agentId?: string): Promise<{
+  ok: boolean;
+  clearedEntries?: number;
+  error?: string;
+}> {
+  const res = await apiFetch('/api/cache/clear', {
+    method: 'POST',
+    body: JSON.stringify(agentId ? { agentId } : {}),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    clearedEntries?: number;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    clearedEntries: typeof data.clearedEntries === 'number' ? data.clearedEntries : 0,
     error: data.error,
   };
 }

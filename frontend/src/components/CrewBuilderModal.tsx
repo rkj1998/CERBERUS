@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bot, Check, MapPin, Palette, Pencil, Plus, Shield, Trash2, Users, X } from 'lucide-react';
+import { Bot, Check, Eraser, MapPin, Palette, Pencil, Plus, Shield, Trash2, Users, X, Zap } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
-import type { AgentNode, ReasoningEffort } from '../types/cerberus';
+import type { AgentCacheMode, AgentNode, ReasoningEffort } from '../types/cerberus';
 import { AVATAR_ARCHETYPES, AVATAR_SWATCHES, resolveAvatarArchetype } from '../scene/avatarCatalog';
 import { AvatarPreviewCanvas } from '../scene/CrewAvatar';
 import { CUBICLE_BAY_SLOTS } from '../scene/layout';
@@ -32,6 +32,13 @@ const PROVIDER_OPTIONS = [
   { id: 'gemini', label: 'Google Gemini' },
   { id: 'openai', label: 'OpenAI' },
   { id: 'anthropic', label: 'Anthropic' },
+];
+
+const CACHE_TTL_OPTIONS = [
+  { ms: 60 * 60 * 1000, label: '1 Hour' },
+  { ms: 24 * 60 * 60 * 1000, label: '24 Hours' },
+  { ms: 7 * 24 * 60 * 60 * 1000, label: '7 Days' },
+  { ms: 0, label: 'Until Files Change' },
 ];
 
 type ProfileValue = 'safe-cell' | 'trusted-project' | 'this-computer' | 'station-gear';
@@ -66,6 +73,10 @@ export function CrewBuilderModal() {
   const [approvalMode, setApprovalMode] = useState<'ask' | 'auto' | 'full'>('ask');
   const [executionProfile, setExecutionProfile] = useState<ProfileValue>('trusted-project');
   const [capabilities, setCapabilities] = useState<string[]>(['cabinet', 'mcp', 'outbox', 'delegation']);
+  const [cacheEnabled, setCacheEnabled] = useState(false);
+  const [cacheTtlMs, setCacheTtlMs] = useState<number>(24 * 60 * 60 * 1000);
+  const [cacheMode, setCacheMode] = useState<AgentCacheMode>('exact_and_normalized');
+  const [clearingCache, setClearingCache] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -108,6 +119,9 @@ export function CrewBuilderModal() {
     setApprovalMode('ask');
     setExecutionProfile('trusted-project');
     setCapabilities(['cabinet', 'mcp', 'outbox', 'delegation']);
+    setCacheEnabled(false);
+    setCacheTtlMs(24 * 60 * 60 * 1000);
+    setCacheMode('exact_and_normalized');
     setFeedback(null);
   };
 
@@ -125,6 +139,9 @@ export function CrewBuilderModal() {
     setApprovalMode(agent.approvalMode || 'ask');
     setExecutionProfile(normalizeUiProfile(agent.executionProfile));
     setCapabilities(defaultCapsForAgent(agent));
+    setCacheEnabled(Boolean(agent.cacheEnabled));
+    setCacheTtlMs(typeof agent.cacheTtlMs === 'number' ? agent.cacheTtlMs : 24 * 60 * 60 * 1000);
+    setCacheMode(agent.cacheMode === 'strict' ? 'strict' : 'exact_and_normalized');
     setFeedback(null);
   };
 
@@ -148,6 +165,9 @@ export function CrewBuilderModal() {
           approvalMode,
           executionProfile,
           capabilities,
+          cacheEnabled,
+          cacheTtlMs,
+          cacheMode,
         });
         if (r.ok) {
           const toolCount = r.tools?.length || 0;
@@ -175,6 +195,9 @@ export function CrewBuilderModal() {
           approvalMode,
           executionProfile,
           capabilities,
+          cacheEnabled,
+          cacheTtlMs,
+          cacheMode,
         });
         if (r.ok) {
           setName('');
@@ -475,6 +498,118 @@ export function CrewBuilderModal() {
                   </div>
                 </div>
 
+                {/* Per-Agent Smart Token Cache & Savings Panel */}
+                {(() => {
+                  const agentStats = editingAgentId ? store.cacheStats.agents[editingAgentId] : undefined;
+                  return (
+                    <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-3 font-mono">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Zap className="h-3.5 w-3.5 text-emerald-400" />
+                          <div>
+                            <div className="text-[10.5px] font-semibold text-emerald-100">
+                              Save Tokens (Smart Cache)
+                            </div>
+                            <div className="text-[9px] text-slate-400">
+                              Auto-invalidates when touched workspace files change
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={cacheEnabled}
+                          aria-label="Save Tokens (Smart Cache)"
+                          onClick={() => setCacheEnabled((v) => !v)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition ${
+                            cacheEnabled
+                              ? 'border-emerald-400/70 bg-emerald-500/35'
+                              : 'border-slate-700 bg-slate-900'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                              cacheEnabled
+                                ? 'translate-x-4 bg-emerald-300 shadow-[0_0_8px_#34d399]'
+                                : 'translate-x-0.5 bg-slate-500'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {cacheEnabled && (
+                        <div className="grid grid-cols-2 gap-2 pt-0.5">
+                          <label className="space-y-1 text-[9.5px] text-slate-300">
+                            <span>Cache TTL</span>
+                            <select
+                              value={cacheTtlMs}
+                              onChange={(e) => setCacheTtlMs(Number(e.target.value))}
+                              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2 py-1 text-[10.5px] text-slate-100"
+                            >
+                              {CACHE_TTL_OPTIONS.map((opt) => (
+                                <option key={opt.ms} value={opt.ms}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="space-y-1 text-[9.5px] text-slate-300">
+                            <span>Prompt Matching</span>
+                            <select
+                              value={cacheMode}
+                              onChange={(e) => setCacheMode(e.target.value as AgentCacheMode)}
+                              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2 py-1 text-[10.5px] text-slate-100"
+                            >
+                              <option value="exact_and_normalized">Exact & Normalized</option>
+                              <option value="strict">Strict Match</option>
+                            </select>
+                          </label>
+                        </div>
+                      )}
+
+                      {editingAgentId && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-500/20 pt-2 text-[9.5px]">
+                          <div className="flex items-center gap-2 text-emerald-200">
+                            <span>
+                              Saved: <strong>${(agentStats?.usdSaved || 0).toFixed(4)}</strong>
+                            </span>
+                            <span className="text-slate-600">·</span>
+                            <span>
+                              <strong>{(agentStats?.tokensSaved || 0).toLocaleString()}</strong> tok
+                            </span>
+                            <span className="text-slate-600">·</span>
+                            <span className="text-slate-400">
+                              {agentStats?.hits || 0} hit{(agentStats?.hits || 0) === 1 ? '' : 's'} ({agentStats?.entriesCount || 0} cached)
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={clearingCache}
+                            onClick={async () => {
+                              setClearingCache(true);
+                              try {
+                                const r = await commandActions.clearCache(editingAgentId);
+                                setFeedback({
+                                  ok: r.ok,
+                                  text: r.ok
+                                    ? `Cleared ${r.clearedEntries || 0} cached entries for "${name || editingAgentId}".`
+                                    : (r.error || 'Could not clear cache'),
+                                });
+                              } finally {
+                                setClearingCache(false);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 text-[9.5px] text-slate-300 transition hover:border-rose-400/50 hover:text-rose-200 disabled:opacity-45"
+                          >
+                            <Eraser className="h-3 w-3" />
+                            Clear Cache
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 <div className="flex items-center gap-2">
                   <button
                     type="submit"
@@ -588,13 +723,19 @@ export function CrewBuilderModal() {
                             {a.reasoningEffort ? ` · ${a.reasoningEffort}` : ''}
                           </div>
                         )}
-                        <div className="mt-1 flex items-center gap-1.5 text-[9px] text-slate-500">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[9px] text-slate-500">
                           <Shield className="h-3 w-3 text-amber-400" />
                           <span>{a.approvalMode || 'ask'}</span>
                           <span>·</span>
                           <span>{a.executionProfile || 'trusted-project'}</span>
                           <span>·</span>
                           <span className="text-slate-400">{capCount} caps</span>
+                          {a.cacheEnabled && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/20 px-1 py-0.5 text-[8.5px] font-semibold text-emerald-300">
+                              <Zap className="h-2.5 w-2.5" />
+                              CACHE
+                            </span>
+                          )}
                         </div>
                       </div>
                     );

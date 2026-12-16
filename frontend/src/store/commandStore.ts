@@ -3,11 +3,13 @@ import {
   ackConsent,
   apiFetch,
   cancelRun,
+  clearAgentCache,
   connectChannel,
   createCronJob,
   deleteRosterAgent,
   disconnectChannel,
   fetchAutonomyPosture,
+  fetchCacheStats,
   fetchChannelsStatus,
   fetchConnectors,
   fetchCronJobs,
@@ -49,6 +51,7 @@ import {
 } from '../lib/audio';
 import { buildSseUrl, getApiToken } from '../lib/tickets';
 import type {
+  AgentCacheMode,
   AgentNode,
   AgentTransit,
   AgentVisualState,
@@ -56,6 +59,7 @@ import type {
   BudgetSnapshot,
   BuildToolMode,
   BusinessDiffRow,
+  CacheStatsSnapshot,
   CameraPreset,
   ChannelStatusRecord,
   ConduitPulse,
@@ -181,6 +185,7 @@ export interface CommandState {
   approvals: PendingApproval[];
   transcript: TranscriptEntry[];
   budget: BudgetSnapshot;
+  cacheStats: CacheStatsSnapshot;
   permissions: PermissionsSnapshot;
   workspaceStatus: WorkspaceStatus | null;
   activeRunAbort: boolean;
@@ -297,6 +302,18 @@ let state: CommandState = {
   approvals: [],
   transcript: [],
   budget: { spentTodayUsd: 0, dayCapUsd: null, globalSpentUsd: 0, globalCapUsd: null },
+  cacheStats: {
+    global: {
+      totalHits: 0,
+      totalMisses: 0,
+      hitRatePct: 0,
+      totalTokensSaved: 0,
+      totalUsdSaved: 0,
+      totalTimeSavedMs: 0,
+      totalEntries: 0,
+    },
+    agents: {},
+  },
   permissions: { grantsCount: 0, masterBypass: false, envFullAccess: false },
   workspaceStatus: null,
   activeRunAbort: false,
@@ -312,6 +329,15 @@ let pulsePruneTimer: number | null = null;
 let runAbortController: AbortController | null = null;
 let started = false;
 let seq = 0;
+const seenCacheHitRunIds = new Set<string>();
+const pendingCacheMetaByRun = new Map<string, {
+  tokensSaved: number;
+  usdSaved: number;
+  timeSavedMs: number;
+  hitCount: number;
+  prompt?: string;
+}>();
+const lastPromptByAgent = new Map<string, string>();
 
 function nextId(prefix: string): string {
   seq += 1;
@@ -387,12 +413,24 @@ function appendAssistantDelta(agentId: string, runId: string, delta: string): vo
   if (!delta) return;
   const list = state.transcript;
   const last = list[list.length - 1];
+  const cacheMeta = runId ? pendingCacheMetaByRun.get(runId) : undefined;
   if (last && last.role === 'assistant' && last.agentId === agentId && last.runId === runId) {
     const updated = list.slice(0, -1);
-    updated.push({ ...last, text: last.text + delta, ts: Date.now() });
+    updated.push({
+      ...last,
+      text: last.text + delta,
+      ts: Date.now(),
+      ...(cacheMeta ? { cached: true, cacheMeta } : {}),
+    });
     setState({ transcript: updated });
   } else {
-    appendTranscript({ agentId, runId, role: 'assistant', text: delta });
+    appendTranscript({
+      agentId,
+      runId,
+      role: 'assistant',
+      text: delta,
+      ...(cacheMeta ? { cached: true, cacheMeta } : {}),
+    });
   }
 }
 
@@ -577,6 +615,58 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
     case 'workspace.updated': {
       void pollRoster();
       void pollWorkspaceStatus();
+      break;
+    }
+    case 'cache.hit': {
+      const tokensSaved = Number(p.tokensSaved || 0);
+      const usdSaved = Number(p.usdSaved || 0);
+      const timeSavedMs = Number(p.timeSavedMs || 0);
+      const hitCount = Number(p.hitCount || 1);
+      const prompt = lastPromptByAgent.get(agentId) || '';
+      if (runId) {
+        pendingCacheMetaByRun.set(runId, { tokensSaved, usdSaved, timeSavedMs, hitCount, prompt });
+      }
+      if (!runId || !seenCacheHitRunIds.has(runId)) {
+        if (runId) seenCacheHitRunIds.add(runId);
+        const curGlobal = state.cacheStats.global;
+        const curAgent = state.cacheStats.agents[agentId] || {
+          hits: 0,
+          misses: 0,
+          hitRatePct: 0,
+          tokensSaved: 0,
+          usdSaved: 0,
+          timeSavedMs: 0,
+          entriesCount: 0,
+        };
+        const nextAgentHits = curAgent.hits + 1;
+        const nextAgentDenom = nextAgentHits + curAgent.misses;
+        const nextGlobalHits = curGlobal.totalHits + 1;
+        const nextGlobalDenom = nextGlobalHits + curGlobal.totalMisses;
+        setState({
+          cacheStats: {
+            global: {
+              ...curGlobal,
+              totalHits: nextGlobalHits,
+              hitRatePct: nextGlobalDenom > 0 ? Number(((nextGlobalHits / nextGlobalDenom) * 100).toFixed(1)) : 100,
+              totalTokensSaved: curGlobal.totalTokensSaved + tokensSaved,
+              totalUsdSaved: Number((curGlobal.totalUsdSaved + usdSaved).toFixed(6)),
+              totalTimeSavedMs: curGlobal.totalTimeSavedMs + timeSavedMs,
+            },
+            agents: {
+              ...state.cacheStats.agents,
+              [agentId]: {
+                ...curAgent,
+                hits: nextAgentHits,
+                hitRatePct: nextAgentDenom > 0 ? Number(((nextAgentHits / nextAgentDenom) * 100).toFixed(1)) : 100,
+                tokensSaved: curAgent.tokensSaved + tokensSaved,
+                usdSaved: Number((curAgent.usdSaved + usdSaved).toFixed(6)),
+                timeSavedMs: curAgent.timeSavedMs + timeSavedMs,
+              },
+            },
+          },
+        });
+        void pollCacheStats();
+      }
       break;
     }
     case 'agent.run.error': {
@@ -1040,6 +1130,9 @@ async function pollRoster(): Promise<void> {
         avatarId: r.avatarId ? String(r.avatarId) : prev.avatarId,
         avatarColor: r.avatarColor ? String(r.avatarColor) : prev.avatarColor,
         baySlot: typeof r.baySlot === 'number' ? r.baySlot : prev.baySlot,
+        cacheEnabled: typeof r.cacheEnabled === 'boolean' ? r.cacheEnabled : Boolean(prev.cacheEnabled),
+        cacheTtlMs: typeof r.cacheTtlMs === 'number' ? r.cacheTtlMs : (prev.cacheTtlMs ?? 86400000),
+        cacheMode: (r.cacheMode === 'strict' ? 'strict' : (r.cacheMode === 'exact_and_normalized' ? 'exact_and_normalized' : (prev.cacheMode || 'exact_and_normalized'))) as AgentCacheMode,
       };
     }
     setState({ agents: nextAgents });
@@ -1165,6 +1258,22 @@ async function pollWorkspaceStatus(): Promise<void> {
   }
 }
 
+async function pollCacheStats(): Promise<void> {
+  try {
+    const res = await fetchCacheStats();
+    if (res && res.global) {
+      setState({
+        cacheStats: {
+          global: res.global,
+          agents: res.agents || {},
+        },
+      });
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
 export function startCommandStore(): void {
   if (started) return;
   started = true;
@@ -1173,6 +1282,7 @@ export function startCommandStore(): void {
   void pollProviders(true);
   void pollErpSkills();
   void pollRoster();
+  void pollCacheStats();
   void pollConnectorsAndChannels();
   void pollSchedules();
   void pollOutbox();
@@ -1218,7 +1328,10 @@ export const commandActions = {
   },
   setCrewModalOpen(open: boolean) {
     setState({ crewModalOpen: open, ...(open ? {} : { pendingBaySlot: null }) });
-    if (open) void pollRoster();
+    if (open) {
+      void pollRoster();
+      void pollCacheStats();
+    }
   },
   openCrewForBaySlot(slotId: number) {
     setState({ crewModalOpen: true, pendingBaySlot: slotId });
@@ -1331,6 +1444,9 @@ export const commandActions = {
     executionProfile?: AgentNode['executionProfile'];
     capabilities: string[];
     baySlot?: number;
+    cacheEnabled?: boolean;
+    cacheTtlMs?: number;
+    cacheMode?: AgentCacheMode;
   }) {
     const slug = spec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || ('agent-' + Date.now().toString(36));
     const agentId = state.agents[slug] ? `${slug}-${Math.floor(Math.random() * 90 + 10)}` : slug;
@@ -1349,6 +1465,9 @@ export const commandActions = {
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
       baySlot: spec.baySlot,
+      cacheEnabled: Boolean(spec.cacheEnabled),
+      cacheTtlMs: spec.cacheTtlMs ?? 86400000,
+      cacheMode: spec.cacheMode || 'exact_and_normalized',
       updatedAt: Date.now(),
     };
     const nextAgents = { ...state.agents, [agentId]: newAgent };
@@ -1367,6 +1486,9 @@ export const commandActions = {
       executionProfile: a.executionProfile || 'trusted-project',
       capabilities: a.capabilities || [],
       baySlot: a.baySlot,
+      cacheEnabled: Boolean(a.cacheEnabled),
+      cacheTtlMs: a.cacheTtlMs ?? 86400000,
+      cacheMode: a.cacheMode || 'exact_and_normalized',
     }));
     const res = await pushRoster(rosterPayload);
     if (res.ok) await pollRoster();
@@ -1387,6 +1509,9 @@ export const commandActions = {
       approvalMode?: 'ask' | 'auto' | 'full';
       executionProfile?: AgentNode['executionProfile'];
       capabilities: string[];
+      cacheEnabled?: boolean;
+      cacheTtlMs?: number;
+      cacheMode?: AgentCacheMode;
     }
   ) {
     const res = await patchRosterAgent(agentId, {
@@ -1399,6 +1524,9 @@ export const commandActions = {
       ...(spec.avatarId !== undefined ? { avatarId: spec.avatarId } : {}),
       ...(spec.avatarColor !== undefined ? { avatarColor: spec.avatarColor } : {}),
       ...(typeof spec.baySlot === 'number' ? { baySlot: spec.baySlot } : {}),
+      ...(typeof spec.cacheEnabled === 'boolean' ? { cacheEnabled: spec.cacheEnabled } : {}),
+      ...(typeof spec.cacheTtlMs === 'number' ? { cacheTtlMs: spec.cacheTtlMs } : {}),
+      ...(spec.cacheMode ? { cacheMode: spec.cacheMode } : {}),
       approvalMode: spec.approvalMode || 'ask',
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
@@ -1418,6 +1546,9 @@ export const commandActions = {
         avatarId: String(srv.avatarId ?? spec.avatarId ?? prev.avatarId ?? ''),
         avatarColor: String(srv.avatarColor ?? spec.avatarColor ?? prev.avatarColor ?? ''),
         baySlot: typeof srv.baySlot === 'number' ? srv.baySlot : (typeof spec.baySlot === 'number' ? spec.baySlot : prev.baySlot),
+        cacheEnabled: typeof srv.cacheEnabled === 'boolean' ? srv.cacheEnabled : (typeof spec.cacheEnabled === 'boolean' ? spec.cacheEnabled : Boolean(prev.cacheEnabled)),
+        cacheTtlMs: typeof srv.cacheTtlMs === 'number' ? srv.cacheTtlMs : (typeof spec.cacheTtlMs === 'number' ? spec.cacheTtlMs : (prev.cacheTtlMs ?? 86400000)),
+        cacheMode: (srv.cacheMode === 'strict' ? 'strict' : (spec.cacheMode || prev.cacheMode || 'exact_and_normalized')) as AgentCacheMode,
         approvalMode: (srv.approvalMode as AgentNode['approvalMode']) || spec.approvalMode || 'ask',
         executionProfile: (srv.executionProfile as AgentNode['executionProfile']) || spec.executionProfile || 'trusted-project',
         capabilities: Array.isArray(srv.capabilities) ? srv.capabilities.map(String) : spec.capabilities,
@@ -1430,6 +1561,11 @@ export const commandActions = {
       });
     }
     return { ok: res.ok, agentId, tools: res.tools || [], error: res.error };
+  },
+  async clearCache(agentId?: string) {
+    const res = await clearAgentCache(agentId);
+    await pollCacheStats();
+    return res;
   },
   async removeAgent(agentId: string) {
     if (agentId === 'agent') return { ok: false, error: 'Cannot remove primary OVERSEER' };
@@ -1611,6 +1747,7 @@ export const commandActions = {
       void pollSchedules();
       void pollRuns();
       void pollOutbox();
+      void pollCacheStats();
     }
   },
   refresh() {
@@ -1663,11 +1800,12 @@ export const commandActions = {
       }
     }
   },
-  async sendPrompt(prompt: string) {
+  async sendPrompt(prompt: string, opts?: { forceFresh?: boolean; agentId?: string }) {
     const trimmed = prompt.trim();
     if (!trimmed) return;
-    const agentId = state.selectedAgentId || 'agent';
-    appendTranscript({ agentId, runId: '', role: 'user', text: trimmed });
+    const agentId = opts?.agentId || state.selectedAgentId || 'agent';
+    lastPromptByAgent.set(agentId, trimmed);
+    appendTranscript({ agentId, runId: '', role: 'user', text: opts?.forceFresh ? `[Fresh Re-run] ${trimmed}` : trimmed });
     setState({ inspectorOpen: true, inspectorTab: 'transcript', activeRunAbort: true });
 
     if (runAbortController) runAbortController.abort();
@@ -1701,6 +1839,7 @@ export const commandActions = {
           reasoningEffort: resolvedEffort,
           placed,
           isTask: true,
+          forceFresh: Boolean(opts?.forceFresh),
           signal: runAbortController.signal,
         },
         (ev) => ingestEvent(ev.name, ev.payload)
@@ -1714,7 +1853,11 @@ export const commandActions = {
       runAbortController = null;
       setState({ activeRunAbort: false });
       void pollSnapshots();
+      void pollCacheStats();
     }
+  },
+  async rerunFresh(prompt: string, agentId?: string) {
+    await commandActions.sendPrompt(prompt, { forceFresh: true, agentId });
   },
   async stopActiveRun() {
     const agent = state.agents[state.selectedAgentId];

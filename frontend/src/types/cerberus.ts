@@ -177,6 +177,31 @@ export interface WorkspaceFileRef {
   agentId: string;
 }
 
+export type AgentCacheMode = 'exact_and_normalized' | 'strict';
+
+export interface AgentCacheStats {
+  hits: number;
+  misses: number;
+  hitRatePct: number;
+  tokensSaved: number;
+  usdSaved: number;
+  timeSavedMs: number;
+  entriesCount: number;
+}
+
+export interface CacheStatsSnapshot {
+  global: {
+    totalHits: number;
+    totalMisses: number;
+    hitRatePct: number;
+    totalTokensSaved: number;
+    totalUsdSaved: number;
+    totalTimeSavedMs: number;
+    totalEntries: number;
+  };
+  agents: Record<string, AgentCacheStats>;
+}
+
 export interface AgentNode {
   agentId: string;
   label: string;
@@ -191,6 +216,9 @@ export interface AgentNode {
   avatarColor?: string;
   lastCompletedAt?: number;
   baySlot?: number;
+  cacheEnabled?: boolean;
+  cacheTtlMs?: number;
+  cacheMode?: AgentCacheMode;
   runId: string;
   status: string;
   visualState: AgentVisualState;
@@ -379,6 +407,14 @@ export interface WorkspaceStatus {
   }>;
 }
 
+export interface TranscriptCacheMeta {
+  tokensSaved: number;
+  usdSaved: number;
+  timeSavedMs: number;
+  hitCount: number;
+  prompt?: string;
+}
+
 export interface TranscriptEntry {
   id: string;
   ts: number;
@@ -394,6 +430,8 @@ export interface TranscriptEntry {
   status?: 'running' | 'done' | 'error';
   durationMs?: number;
   handoff?: HandoffMeta;
+  cached?: boolean;
+  cacheMeta?: TranscriptCacheMeta;
 }
 
 export interface BudgetSnapshot {
