@@ -4,6 +4,17 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone J — RFC-4180 CSV Auto-Sanitization, Provisioned Smart Cache & Sub-Agent Reasoning Trace Capture (2026-12-16)
+- **RFC-4180 `.csv` Auto-Validation & Sanitization on `fs_write` (`sidecar/tools/builtin/csv-sanitizer.js`, `sidecar/tools/builtin/fs.js`):**
+  - Added `sanitizeCsvRfc4180()` wired automatically into `fs.write` whenever the target path ends with `.csv` (including all `OUTBOX/*.csv` deliverables).
+  - Repairs stray unescaped inner double quotes (`"` → `""` inside quoted fields, including tricky edge cases like `"Title "Alpha"",2024` and `"She said "yes", then left",ok`), normalizes inconsistent row column counts to match the header row (padding short rows and merging trailing overflow cells cleanly), and serializes strictly per RFC-4180 so Excel and `pandas.read_csv()` open every Outbox CSV cleanly.
+- **`cacheEnabled` Support in Overseer Provisioning & `SquadSetupCard.tsx` (`sidecar/tools/builtin/overseer-provisioning.js`, `sidecar/index.js`, `frontend/src/components/SquadSetupCard.tsx`, `types/cerberus.ts`, `lib/api.ts`, `store/commandStore.ts`):**
+  - Added `cacheEnabled` (boolean, defaulting to `true` for specialist workers unless explicitly set `false`) across `propose_crew_setup`, `provision_crew_and_rooms`, `executeProvisionCrewAndRooms`, and `POST /api/elicitation/submit`.
+  - Added a per-agent **Cache / No Cache** toggle pill inside `SquadSetupCard.tsx` so operators can inspect or override Smart Token Cache per specialist during one-click deployment.
+- **Sub-Agent `include_reasoning: true` & `thinkingTrace` Capture (`sidecar/providers/openrouter.js`, `sidecar/providers/openai-compatible.js`, `sidecar/loop.js`, `sidecar/tools/builtin/orchestration.js`, `sidecar/index.js`):**
+  - Enabled `include_reasoning: true` on OpenRouter and delegated `team.dispatch` requests (with automatic 400 self-heal/drop if an upstream rejects the parameter) and fixed `openrouter.js` to stream every `reasoning_content`, `reasoning`, and `reasoning_details` delta continuously instead of dropping delta text.
+  - Enhanced `team.dispatch` worker finalization to merge streamed `agent.thinking` deltas, message `reasoning_content`, and inline `<think>...</think>` blocks into `thinkingTrace` (and strip raw `<think>` tags from `findings`), populating both the Thinking Process accordion and exported JSON transcripts.
+
 ### Milestone I — Central Executive Cubicle, LED Edge Status Lighting & Live Agent Web Browser Viewport (2026-12-16)
 - **Architectural Studio Overhaul — Zero Glowing Cylinders (`frontend/src/scene/AgentPod.tsx`, `CommandScene.tsx`, `OperationsComplex.tsx`, `DataConduits.tsx`, `CrewAvatar.tsx`, `PlacementSlots.tsx`, `layout.ts`, `workspacePresets.ts`):**
   - Completely removed the central glowing energy cylinder (`CentralCore` tube), glowing floor concentric rings, and all glowing capability pylons (`WEB / SEARCH`, `HEADLESS BROWSER`, `WORKSPACE FS`, `SHELL EXEC`, `OUTBOX`, `MCP`) from the 3D scene.

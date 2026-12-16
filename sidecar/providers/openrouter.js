@@ -407,6 +407,12 @@
       const prior = read ? provider.chatWireMessages(chatRoleProjection(provider.prepareWireMessages(sent.slice(0, read), 'chat'), req.model)) : null;
       const body = { model: req.model, messages: applyCacheControl(provider.chatWireMessages(chatRoleProjection(provider.prepareWireMessages(sent, 'chat'), req.model)), req.model, req.cacheSystemPrefix, req.neverReread === true && !(req.tools && req.tools.length), prior), stream: true, usage: { include: true } };
       if (reasoning) body.reasoning = reasoning;
+      // Milestone J: Ask OpenRouter to stream reasoning_content / reasoning tokens when supported (not disabled with 'none')
+      const metaForReasoning = findModel(req.model);
+      const wantIncludeReasoning = req.includeReasoning !== false
+        && (!reasoning || reasoning.effort !== 'none')
+        && (!metaForReasoning || metaForReasoning.supportsReasoning !== false);
+      if (wantIncludeReasoning) body.include_reasoning = true;
       if (req.tools && req.tools.length) {
         // Grammar-safe property keys on every tool (OpenRouter fronts Anthropic/Bedrock, which 400 the whole request
         // on one bad key), and the Moonshot dialect for a moonshotai/* model. A well-formed catalog on any other
@@ -462,10 +468,24 @@
         const choice = j.choices && j.choices[0];
         if (choice && choice.delta) {
           const d = choice.delta;
-          // reasoning (billed output, not shown) streams before the answer: say so once, so a Stop in that phase is a
-          // cut call, never a known $0 (80de2a75 review; same rule as openai-compatible emitFrom)
-          if (!reasoningSeen && ((typeof d.reasoning === 'string' && d.reasoning) || (typeof d.reasoning_content === 'string' && d.reasoning_content)
-            || (Array.isArray(d.reasoning_details) && d.reasoning_details.length))) { reasoningSeen = true; yield { type: 'reasoning' }; }
+          // Milestone J: Stream OpenRouter reasoning_content / reasoning / reasoning_details deltas
+          // continuously to loop.js so lead and team_dispatch sub-agents capture full thinkingTrace.
+          let reasoningDelta = '';
+          if (typeof d.reasoning_content === 'string' && d.reasoning_content) reasoningDelta = d.reasoning_content;
+          else if (typeof d.reasoning === 'string' && d.reasoning) reasoningDelta = d.reasoning;
+          else if (Array.isArray(d.reasoning_details) && d.reasoning_details.length) {
+            reasoningDelta = d.reasoning_details
+              .map((rd) => (rd && typeof rd === 'object' ? String(rd.text || rd.summary || rd.content || '') : ''))
+              .filter(Boolean)
+              .join('');
+          }
+          if (reasoningDelta) {
+            reasoningSeen = true;
+            yield { type: 'reasoning', delta: reasoningDelta };
+          } else if (!reasoningSeen && Array.isArray(d.reasoning_details) && d.reasoning_details.length) {
+            reasoningSeen = true;
+            yield { type: 'reasoning' };
+          }
           if (typeof d.content === 'string' && d.content) yield { type: 'text', delta: d.content };
           if (Array.isArray(d.tool_calls)) {
             for (const tc of d.tool_calls) {
@@ -625,6 +645,12 @@
         const errBody = eb.parsed ? eb.data : null;
         let detail = eb.parsed ? ((errBody && errBody.error && errorDetail(errBody.error, '')) || JSON.stringify(errBody)) : (res.statusText || '');
         if (eb.stalled) detail += ' (error body did not finish)';
+        // INCLUDE_REASONING SELF-HEAL (400): if an upstream behind OpenRouter rejects include_reasoning, strip it once and retry
+        if (res.status === 400 && body.include_reasoning === true && /include_reasoning/i.test(detail)) {
+          body = Object.assign({}, body);
+          delete body.include_reasoning;
+          attempt--; continue;
+        }
         // EFFORT SELF-HEAL (400): the model refused the reasoning rung we sent (effortRefusal). Learn what it takes and
         // resend at the nearest rung it keeps — before any token streams, so nothing is billed twice. Does not consume
         // a transient-retry attempt. A refusal that removes nothing new stands as the honest error.

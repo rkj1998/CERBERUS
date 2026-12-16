@@ -30369,6 +30369,7 @@ async function runOnceCore(o) {
         maxSubscriptionTokens: CAPS.maxSubscriptionTokens
       },
       billingClassOf: runBilling.classify,   // each attempt's payer (billing-class.js); a provider fallback carries its own
+      includeReasoning: o.includeReasoning === true || Boolean(o.delegatedBy) || providerId === 'openrouter',
       signinPool,   // the run family's SIGN-IN TOKEN CEILING: the run and every worker it starts share it
       budget: runBudget, context: ctxMgr, summarize, onFold: persistFold, fallbacks, initialFallback,   // onFold: a paid fold's summary is kept before the loop goes on (persistFold above)
       microCompaction: !/^(0|false|off|no)$/i.test(String(ENV('COMPACT_MICRO') || '').trim()),   // free elision tier before any paid fold (off: STARNET_COMPACT_MICRO=0)

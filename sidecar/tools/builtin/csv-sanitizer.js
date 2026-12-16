@@ -12,7 +12,22 @@ function parseCsvLenient(rawText) {
   let row = [];
   let cell = '';
   let inQuotes = false;
+  let innerQuoteOpen = false;
   let repairedQuotes = 0;
+
+  // Helper: check if a closing quote for THIS field exists later on the same line (before any new quoted field starts)
+  const hasLaterFieldClosingQuote = (fromIdx) => {
+    for (let j = fromIdx; j < input.length; j++) {
+      const c = input[j];
+      if (c === '\r' || c === '\n') return false;
+      if (c === ',' && j + 1 < input.length && input[j + 1] === '"') return false;
+      if (c === '"') {
+        const after = j + 1 < input.length ? input[j + 1] : '';
+        if (after === ',' || after === '\r' || after === '\n' || after === '') return true;
+      }
+    }
+    return false;
+  };
 
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
@@ -20,17 +35,32 @@ function parseCsvLenient(rawText) {
 
     if (inQuotes) {
       if (ch === '"') {
-        if (next === '"') {
-          // Properly escaped quote inside quoted field
+        const afterNext = i + 2 < input.length ? input[i + 2] : '';
+        if (next === '"' && innerQuoteOpen && (afterNext === ',' || afterNext === '\r' || afterNext === '\n' || afterNext === '')) {
+          // Malformed inner closing quote immediately followed by field-closing quote (e.g. "Attention "All You Need"",2017)
+          cell += '"';
+          repairedQuotes += 1;
+          innerQuoteOpen = false;
+          inQuotes = false;
+          i += 1;
+        } else if (next === '"') {
+          // Properly escaped RFC-4180 quote inside quoted field
           cell += '"';
           i += 1;
+        } else if (next === ',' && innerQuoteOpen && hasLaterFieldClosingQuote(i + 2)) {
+          // Closing quote of an unescaped inner phrase followed by a comma (e.g. "She said "yes", then left",ok)
+          cell += '"';
+          repairedQuotes += 1;
+          innerQuoteOpen = false;
         } else if (next === ',' || next === '\r' || next === '\n' || next === '') {
           // Clean closing quote at field/row boundary
           inQuotes = false;
+          innerQuoteOpen = false;
         } else {
           // Stray unescaped inner double quote inside a quoted field (e.g. "Author wrote "Hello" in 2024")
           cell += '"';
           repairedQuotes += 1;
+          innerQuoteOpen = !innerQuoteOpen;
         }
       } else {
         cell += ch;
@@ -41,6 +71,7 @@ function parseCsvLenient(rawText) {
     // Outside quotes
     if (ch === '"' && cell.length === 0) {
       inQuotes = true;
+      innerQuoteOpen = false;
     } else if (ch === '"') {
       // Stray quote in the middle of an unquoted field (e.g. Study "Alpha" results)
       cell += '"';

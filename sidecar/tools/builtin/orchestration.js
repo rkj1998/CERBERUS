@@ -1252,10 +1252,43 @@
             // The execution loop ending is not completion: validation and any bounded repair finish first.
             noteSessionActivity('station.dispatch_end', job, workerRunId, envelope);
             const durMs = Math.max(1, (hasClock ? now() : Date.now()) - workerStartedAt);
+            // Milestone J: Merge streamed agent.thinking chunks with any reasoning_content / <think> blocks from worker output
+            let finalThinking = workerThinkingChunks.join('').trim();
+            let rawFindings = String((row && row.result) || '');
+            const extractedThinks = [];
+            rawFindings = rawFindings.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner) => {
+              const t = String(inner || '').trim();
+              if (t) extractedThinks.push(t);
+              return '';
+            }).trim();
+            if (!finalThinking && result && Array.isArray(result.messages)) {
+              const msgThinks = [];
+              for (const m of result.messages) {
+                if (!m || m.role !== 'assistant') continue;
+                if (typeof m.reasoning_content === 'string' && m.reasoning_content.trim()) msgThinks.push(m.reasoning_content.trim());
+                else if (typeof m.reasoning === 'string' && m.reasoning.trim()) msgThinks.push(m.reasoning.trim());
+                else if (Array.isArray(m.reasoning)) {
+                  for (const b of m.reasoning) {
+                    if (b && typeof b.text === 'string' && b.text.trim()) msgThinks.push(b.text.trim());
+                  }
+                }
+              }
+              if (msgThinks.length) finalThinking = msgThinks.join('\n\n');
+            }
+            if (!finalThinking && extractedThinks.length) {
+              finalThinking = extractedThinks.join('\n\n');
+            }
+            if (extractedThinks.length && row && typeof row.result === 'string' && rawFindings) {
+              row.result = rawFindings;
+            }
+            const clippedThinking = finalThinking.slice(0, 24000);
+            if (clippedThinking && row && typeof row === 'object') {
+              row.thinkingTrace = clippedThinking;
+            }
             emitDispatchCard('end', {
-              thinkingTrace: workerThinkingChunks.join('').slice(0, 24000),
+              thinkingTrace: clippedThinking,
               toolCallsSummary: workerTools.slice(0, 30),
-              findings: String((row && row.result) || '').slice(0, 24000),
+              findings: rawFindings.slice(0, 24000),
               tokens: workerTokens,
               costUsd: Number((row && row.usd) || 0),
               durationMs: durMs,
@@ -1324,6 +1357,7 @@
               // Class Loadouts S1: the WORKER runs at its OWN class-applied reasoning effort (roster record), not the
               // lead's — a dispatched specialist honors its loadout. Falls back to the lead's effort when unset.
               reasoningEffort: wire.reasoningEffort,   // the ONE effort rule (workerWire): its own, else the station's when it follows
+              includeReasoning: true,
               model: wire.model,
               ...workerPrompt((job.ident && job.ident.system) || ''),
               messages: previousMessages.concat([{ role: 'user', content: contractedPrompt }]),

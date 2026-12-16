@@ -1681,6 +1681,7 @@
       if (o.runId) req.runId = o.runId;   // run attribution: only a profile that names a runIdHeader sends it (starnet)
       if (o.cacheSystemPrefix) req.cacheSystemPrefix = o.cacheSystemPrefix;
       if (o.reasoningEffort) req.reasoningEffort = o.reasoningEffort;   // a per-run override (station self-talk: the aux effort); absent = the provider's own default
+      if (o.includeReasoning === true) req.includeReasoning = true;
       if (outputCapTokens > 0) req.maxTokens = outputCapTokens;   // the ceiling a provider named (output_cap)
       return req;
     };

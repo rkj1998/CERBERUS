@@ -22,7 +22,7 @@
   // error text names one of these, we drop it and retry — the request still means the same thing without
   // them. `tools` is deliberately NOT in this list: silently removing tools would let a task run proceed
   // without the capability it needs (the run must fail honestly instead).
-  const DROPPABLE_PARAMS = ['stream_options', 'parallel_tool_calls', 'tool_choice', 'reasoning_effort', 'max_tokens'];
+  const DROPPABLE_PARAMS = ['stream_options', 'parallel_tool_calls', 'tool_choice', 'reasoning_effort', 'include_reasoning', 'max_tokens'];
   // A provider may name a param in its OWN spelling. xAI refuses an effort a model cannot take with "Model
   // grok-4-1-fast does not support parameter reasoningEffort." (camelCase) or "Invalid reasoning effort" (spaced);
   // matching only the snake_case name let that 400 kill the run instead of retrying without the optional field.
@@ -855,6 +855,13 @@
       const declared = declaration ? declaration.levels : null;
       const reasoningEffort = reasoningEffortFor(req.model, requestedEffort);
       if (reasoningEffort) body.reasoning_effort = reasoningEffort;
+      if (
+        (/\bopenrouter\.ai\b/i.test(String(baseUrl || '')) || req.includeReasoning === true) &&
+        body.reasoning_effort !== 'none' &&
+        !skip('include_reasoning')
+      ) {
+        body.include_reasoning = true;
+      }
       if (replayReasoning) {
         // THINKING is on unless this request turns it off ('none'): an omitted effort means the endpoint default
         // (DeepSeek V4: thinking at high). Only a model KNOWN to think owes the field — one that declares levels,
