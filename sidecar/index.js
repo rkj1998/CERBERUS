@@ -2889,6 +2889,8 @@ function saveAgentRoster(updatedAt) {
     // clock so the envelope only ever moves forward. Legacy readers ignore the extra key harmlessly.
     const stamp = Number(updatedAt);
     const nextUpdatedAt = (Number.isFinite(stamp) && stamp > 0) ? stamp : Math.max(agentRosterUpdatedAt + 1, Date.now());
+    // Always persist the active project's isolated roster.json so project switches and reloads stay authoritative.
+    try { getProjectManager().saveProjectRosterSnapshot(undefined, agents); } catch (_) {}
     if (!stationLife.station()) { agentRosterHeld = true; agentRosterUpdatedAt = nextUpdatedAt; return true; }   // nothing to fail: see agentRosterHeld
     saveResilient(AGENT_ROSTER_FILE, authoritySeal.seal('agent.roster.json', { version: 1, updatedAt: nextUpdatedAt, ...(agentRosterSaveRevision > 0 ? { saveRevision: agentRosterSaveRevision } : {}),
       ...(agentRosterReachRestored ? { reachRestored: 1 } : {}), ...(agentRosterReachPending.size ? { reachRestorePending: [...agentRosterReachPending] } : {}), agents }));   // fsync-durable + .bak last-known-good; sealed (GHSA-2hpj #3)
@@ -2897,7 +2899,6 @@ function saveAgentRoster(updatedAt) {
     agentRosterUpdatedAt = nextUpdatedAt;
     agentRosterHeld = false;
     if (agentRosterReachRestored) keepReachRecord();   // the marker this write carried has its second copy (AGENT_ROSTER_REACH_FILE)
-    try { if (_projectManager) _projectManager.saveProjectRosterSnapshot(undefined, agents); } catch (_) {}
     return true;
   } catch (e) { console.warn('[roster] persist failed:', (e && e.message) || e); return false; }
 }
@@ -23377,6 +23378,10 @@ function executeProvisionCrewAndRooms(spec) {
   }
 
   saveAgentRoster();
+  const activeProject = (() => { try { return getProjectManager().getActiveProject(); } catch (_) { return null; } })();
+  const activeProjectId = (activeProject && activeProject.id) || 'default';
+  const liveRosterList = [...agentRoster].map(([id, rec]) => formatRosterAgentPublic(id, rec));
+  try { getProjectManager().saveProjectRosterSnapshot(activeProjectId, liveRosterList); } catch (_) {}
 
   // Expand workspace layout cleanly without overlapping existing furniture
   const prevLayout = readWorkspaceLayout();
@@ -23413,8 +23418,18 @@ function executeProvisionCrewAndRooms(spec) {
   });
 
   try {
+    observer.publish('roster.updated', {
+      reason: 'provision_crew_and_rooms',
+      projectId: activeProjectId,
+      agentsCount: agentRoster.size,
+      provisionedCount: provisioned.length,
+      agents: liveRosterList,
+    });
+  } catch (_) {}
+  try {
     observer.publish('workspace.updated', {
       reason: 'provision_crew_and_rooms',
+      projectId: activeProjectId,
       theme: savedLayout.theme,
       preset: savedLayout.preset,
       agentsCount: agentRoster.size,
@@ -23424,14 +23439,20 @@ function executeProvisionCrewAndRooms(spec) {
 
   return {
     ok: true,
+    projectId: activeProjectId,
     orchestrationPattern: s.orchestrationPattern || 'supervisor',
+    provisionedCount: provisioned.length,
+    totalCrewCount: agentRoster.size,
     provisioned,
+    agents: provisioned,
     layout: savedLayout,
   };
 }
 
 function executeModifyWorkspaceBuild(spec) {
   const s = spec || {};
+  const activeProject = (() => { try { return getProjectManager().getActiveProject(); } catch (_) { return null; } })();
+  const activeProjectId = (activeProject && activeProject.id) || 'default';
   const prev = readWorkspaceLayout();
   let theme = prev.theme;
   let preset = prev.preset;
@@ -23477,13 +23498,14 @@ function executeModifyWorkspaceBuild(spec) {
   try {
     observer.publish('workspace.updated', {
       reason: 'modify_workspace_build',
+      projectId: activeProjectId,
       theme: saved.theme,
       preset: saved.preset,
       agentsCount: agentRoster.size,
       itemsCount: Array.isArray(saved.items) ? saved.items.length : 0,
     });
   } catch (_) {}
-  return { ok: true, layout: saved };
+  return { ok: true, projectId: activeProjectId, layout: saved };
 }
 
 async function handleElicitationSubmit(req, res) {
@@ -23513,17 +23535,23 @@ async function handleElicitationSubmit(req, res) {
 function parseNaturalSquadRequest(text) {
   const raw = String(text || '').trim();
   if (!raw) return null;
-  const m = raw.match(/\b(?:create|build|deploy|spin\s+up|provision|set\s+up)\s+(\d+|two|three|four|five|six)?\s*(?:specialist\s+|specialized\s+)?(?:sub-?agents?|specialists?|agents?|crew|squad)\b(?:\s+for\s+(.+))?/i);
+  // If the operator asks to immediately provision AND run/delegate multi-step work in the same turn,
+  // let the LLM loop invoke provision_crew_and_rooms + team.dispatch directly.
+  if (/\b(?:immediately|directly|without\s+asking|then\s+delegate|and\s+(?:have\s+them|delegate|dispatch|run\s+them))\b/i.test(raw)) {
+    return null;
+  }
+  const m = raw.match(/\b(?:create|build|deploy|spin\s+up|provision|set\s+up)\s+(\d+|two|three|four|five|six)?\s*(?:specialist\s+|specialized\s+)?(?:sub-?agents?|specialists?|agents?|crew|squad)\b(?:\s*(?:for|named|called|:)\s*|\s*\()(.+?)(?:\)|$)/i)
+    || raw.match(/\b(?:create|build|deploy|spin\s+up|provision|set\s+up)\s+(\d+|two|three|four|five|six)\s*(?:specialist\s+|specialized\s+)?(?:sub-?agents?|specialists?|agents?|crew|squad)\b/i);
   if (!m) return null;
   const wordNum = { two: 2, three: 3, four: 4, five: 5, six: 6 };
   const countNum = m[1] ? (wordNum[m[1].toLowerCase()] || parseInt(m[1], 10) || 0) : 0;
-  const specTail = String(m[2] || '').replace(/[.?!]+$/, '').trim();
+  let specTail = String(m[2] || '').replace(/\b(?:for\s+this\s+project|in\s+this\s+project|and\s+build\s+their\s+3d\s+cubicles?)\b/gi, '').replace(/[.?!]+$/, '').trim();
 
   const roles = [];
   if (specTail) {
     const parts = specTail
       .split(/\s*(?:,|;|\band\b)\s*/i)
-      .map((s) => s.trim())
+      .map((s) => s.replace(/^[\s\-–—•]+|[\s\-–—•]+$/g, '').trim())
       .filter((s) => s.length >= 2);
     for (const p of parts) roles.push(p);
   }
@@ -23534,9 +23562,16 @@ function parseNaturalSquadRequest(text) {
   const agents = [];
   for (let i = 0; i < targetCount; i++) {
     const rawRole = roles[i] || `Operations Specialist ${i + 1}`;
-    const roleTitle = rawRole.replace(/\b\w/g, (c) => c.toUpperCase());
+    const isExplicitCallsign = /^[A-Z0-9][A-Z0-9_-]{2,26}$/.test(rawRole);
+    const roleTitle = isExplicitCallsign
+      ? rawRole.replace(/[-_]+/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
+      : rawRole.replace(/\b\w/g, (c) => c.toUpperCase());
     let callsign = '';
-    if (/ap\s*audit|invoice|ledger|reconcil/i.test(rawRole)) callsign = 'AP-AUDITOR';
+    if (isExplicitCallsign) callsign = rawRole.slice(0, 24);
+    else if (/web\s*research/i.test(rawRole)) callsign = 'WEB-RESEARCHER';
+    else if (/competitor/i.test(rawRole)) callsign = 'COMPETITOR-ANALYST';
+    else if (/report|synth/i.test(rawRole)) callsign = 'REPORT-SYNTHESIZER';
+    else if (/ap\s*audit|invoice|ledger|reconcil/i.test(rawRole)) callsign = 'AP-AUDITOR';
     else if (/contract|legal|clause|compliance/i.test(rawRole)) callsign = 'CONTRACT-COUNSEL';
     else if (/vendor|email|mail|outreach|comms/i.test(rawRole)) callsign = 'VENDOR-COMMS';
     else if (/inventory|stock|supply|fulfill/i.test(rawRole)) callsign = 'INVENTORY-GUARD';
@@ -23546,12 +23581,12 @@ function parseNaturalSquadRequest(text) {
         .toUpperCase()
         .replace(/[^A-Z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '')
-        .slice(0, 18) || ('SPEC-' + (i + 1));
+        .slice(0, 24) || ('SPEC-' + (i + 1));
     }
     const arch = pickAvatarForAgent(callsign + ' ' + rawRole, usedAvatars, i);
     usedAvatars.add(arch.id);
     const caps = ['cabinet', 'mcp', 'outbox', 'delegation'];
-    if (/email|vendor|web|research|comms/i.test(rawRole)) caps.push('dish');
+    if (/email|vendor|web|research|comms|competitor/i.test(rawRole)) caps.push('dish');
     if (/sql|code|dev|engineer|script/i.test(rawRole)) caps.push('workbench');
     agents.push({
       callsign,
@@ -29291,35 +29326,14 @@ async function runOnceCore(o) {
   // Describe the granted tools, not the caller's desktop-only lead flag. Trusted owner
   // channel tasks receive orchestration above; workers and disabled toolsets do not.
   // Two rule sets hold with or without crew, so both briefings carry them verbatim (crew > 0 stays byte-identical).
-  const stationPointers = 'A Dossier or notebook edit changes no Bay, brief or floor; to change the floor, tool_search "station builder" and claim only what station.build reports. To change any setting the Commander asks for, tool_search "station settings". '
-    + 'To explain or troubleshoot Bays and assembly lines (what runs, in what order, what starts a line, why a step is not running), read station.layout first and quote its status; never answer from memory.';
-  /* SESSIONS (2026-07-30): the lead can also RUN the station's sessions — and the peek rule exists because
-     of a live failure: asked "what did the researcher do?", a lead with no way to read the other session
-     GUESSED, and told the Commander their agent had done nothing when the work was sitting right there.
-     An agent that can check and doesn't is lying by negligence; truthful telemetry applies to prose too. */
-  const sessionsNote = '\n• SESSIONS: session_list shows every open session by title; session_create makes a named one '
-    + '("make a session called research"); session_focus opens one for the Commander; and passing session:"<title>" '
-    + 'on a team.dispatch worker runs and files that work INSIDE that session. '
-    + '⛔ To answer ANY question about another session\'s work ("what did the researcher do?", "did anything finish?"), '
-    + 'read it first with session_peek — NEVER answer from memory or assumption. Your own thread does not show other '
-    + 'sessions\' turns, so without peeking you would be guessing, and a guessed "nothing happened" about real finished '
-    + 'work is a lie the Commander will catch.';
-  // SPAWN and CREW CONFIGURATION hold with or without crew too (clones need no crew; the lead configures its OWN Dossier),
-  // and so does the project workspace: computed once, shared verbatim by both briefings.
   const spawnLine = '\n• SPAWN temporary same-identity subagents with team.spawn for one-off parallel subtasks when no named specialist is needed. '
     + 'background:true makes them watchable: inspect/control them with team.subagents, team.interrupt and team.resume, and give a running one a mid-flight correction '
     + 'or new information with team.steer (the id and generation from team.subagents) instead of restarting it.';
-  /* CREW IN THIS CHAT (rc walk 10-14, Haiku 4.5): "bring two crew in to help me write a launch post" and "add them into this
-     chat" went to team.dispatch / team.summon — the chat never got them, and the lead said "Bringing COPY and STRATEGY into
-     this chat" while dispatching. Seating crew here is station.control group.add (deferred, so the search words ride along).
-     Only when this run holds it: the prompt never names a tool the run does not have. Paid for by the tighter SPAWN line
-     above and YOUR TEAM line below (payload.budget). */
-  const seatLine = resolved.tools.includes('station.control')
-    ? '\n• CREW IN THIS CHAT ("bring X in", "add them into this chat"): station.control group.add (tool_search "group add"), never team.dispatch.' : '';
-  const crewConfigLine = '\n• CREW CONFIGURATION: use team.config to read Dossier documents, then team.configure to edit the requested agent by exact ID. '
-    + 'A notebook entry does not update another agent\'s Purpose or standing orders. Report a change only after the tool confirms it was saved. '
-    + 'Dossier Purpose and standing orders describe the ongoing role; Bay briefs add the workflow-stage job. '
-    + stationPointers;
+  const provisioningLine = '\n• NATIVE CEREBERUS PROVISIONING & 3D BUILD: '
+    + 'Use provision_crew_and_rooms({ agents: [{ callsign, role, persona, capabilities }], roomLayout }) to immediately create/update specialist sub-agents in the currently active project\'s isolated roster and tile their dedicated 3D cubicles (which immediately unlocks team.dispatch so you can delegate to them in the same run). '
+    + 'Use propose_crew_setup when the operator asks to propose or interactively customize models/layout before deploying. '
+    + 'Use modify_workspace_build to switch studio themes, apply presets, or add/remove 3D cubicles, KPI wallboards, approval podiums, and conference tables. '
+    + 'Always act directly with these native tools — never claim you cannot create agents or tell the operator to open another app.';
   let projectConversation = false;
   if (isTask && resolved.tools.includes('team.dispatch')) {
     try { projectConversation = !!(o.streamId && overseer.resolve(o.streamId).projectHome); }
@@ -29333,86 +29347,39 @@ async function runOnceCore(o) {
   if (projectConversation) {
     const project = projectsStore.get(o.projectRoot || '') || {};
     projectWorkspaceNote = '\n[PROJECT WORKSPACE] This is the project\'s main conversation. Keep decisions and final results here. '
-      + 'Preferred crew: ' + JSON.stringify(project.preferredAgents || []) + '. These are preferences, not restrictions; involve other existing station agents as useful without asking for permission just to involve them. '
-      + 'Respect direct Commander steering on workers. Use concise task descriptions so the activity feed explains the actual work. Changing projects does not cancel this work.';
+      + 'Preferred crew: ' + JSON.stringify(project.preferredAgents || []) + '. These are preferences, not restrictions; involve other existing project agents as useful without asking for permission just to involve them. '
+      + 'Respect direct operator steering on workers. Use concise task descriptions so the activity feed explains the actual work. Changing projects does not cancel this work.';
   }
   if (crewless) {
-    // ZERO-CREW DIET (see `crewless`): no team to list or coordinate — the recruit line, the pointer to the deferred
-    // dispatch kit, the project workspace, and the crew-independent SPAWN / CREW CONFIGURATION (station pointers
-    // included) / SESSIONS rules verbatim. The deferred names are also in [HARNESS]'s list.
-    teamNote = '\n\n[ORCHESTRATION] You are the lead orchestrator. You have no crew yet. When the Commander wants a new agent '
-      + '("create a research agent for me"), actually DO it with team.summon — don\'t just describe it or claim you cannot; '
-      + 'it returns the new agentId, and team.dispatch becomes callable to hand it work. team.dispatch is granted but not loaded '
-      + 'until then (tool_search "delegate subtasks" finds it); a background team.spawn makes its worker controls callable.'
-      + seatLine + projectWorkspaceNote + spawnLine + crewConfigLine + sessionsNote;
+    teamNote = '\n\n[ORCHESTRATION] You are OVERSEER, the lead orchestrator of this Cereberus project. You have no specialist crew in this project yet. '
+      + 'When the operator asks to create, spin up, or provision specialist sub-agents, call provision_crew_and_rooms (or propose_crew_setup if they want an interactive model/layout card first) — never refuse or claim you cannot. '
+      + 'Once provisioned, team.dispatch unlocks automatically so you can delegate subtasks immediately.'
+      + provisioningLine + projectWorkspaceNote + spawnLine;
   } else if (isTask && resolved.tools.includes('team.dispatch')) {
-    teamNote = '\n\n[ORCHESTRATION] You are the lead orchestrator. You can build and direct a crew for the Commander:';
-    if (require('./overseer.js').isCoordinatorRun({ ...o, agentId, surface })) teamNote += '\nCoordinate the Commander\'s existing station crew from this conversation. Handle simple work directly. '
-      + 'Use the agents the Commander has already created, choosing by their roles and instructions. '
-      + 'Do not create a replacement crew or require a special General session. '
-      // ONE filing rule everywhere (2026-10-09): every dispatched worker gets its own thread filed under THIS
-      // conversation automatically (orchestration.js fileUnderThreads), so the model never decides where work lives.
-      + 'For independent or long-running work, dispatch with background:true; each worker\'s work is filed on this conversation\'s card. Background results return here automatically for your review. '
-      + 'Keep the Commander free to continue talking; never switch their focus just because you delegated. '
+    teamNote = '\n\n[ORCHESTRATION] You are OVERSEER, the lead orchestrator of this Cereberus project. You can provision specialists, arrange 3D cubicles, and direct your crew:';
+    if (require('./overseer.js').isCoordinatorRun({ ...o, agentId, surface })) teamNote += '\nCoordinate the active project\'s crew from this conversation. Handle simple work directly. '
+      + 'Use the specialist agents stationed in this project, choosing by their roles and instructions. '
+      + 'For independent or long-running work, dispatch with background:true. Background results return here automatically for your review. '
       + 'Route follow-ups to existing work; inspect worker status and generation before steering. '
-      + 'Project context stays scoped to the relevant thread; read its decisions before acting. '
       + 'A completed worker is evidence to review, not proof the overall objective is done.';
     teamNote += projectWorkspaceNote;
     const lines = [];
-    // S3: each crew line carries that specialist's EARNED track record when it has one (browser-computed,
-    // coarse — see frontend/app/xp.js credential()). It INFORMS the pick, it never gates it: an agent that has
-    // proved nothing simply has no track clause, exactly as before, and nothing here forbids delegating to it.
     let anyTrack = false;
-    const stageTeam = lineStageTeam(observe, { lineId: capLine, agentId, dockId: o.dockId });   // #28: capLine, not workflowLine: a terminal routine is not line work
+    const stageTeam = lineStageTeam(observe, { lineId: capLine, agentId, dockId: o.dockId });
     teamNote += stageTeam.note;
     for (const [aid, ident] of agentRoster) {
       if (aid === agentId || stageTeam.leaves(aid)) continue;
-      if (grantedRun) { lines.push('  - ' + aid); continue; }   // GHSA-2hpj NEW-1: a granted run lists its crew by id only
+      if (grantedRun) { lines.push('  - ' + aid); continue; }
       const track = String((ident && ident.track) || '').trim();
       if (track) anyTrack = true;
       lines.push('  - ' + aid + ' (' + (ident.name || aid) + ')' + (ident.role ? ' — ' + ident.role : '') + (track ? ' [' + track + ']' : ''));
     }
-    if (lines.length) teamNote += '\n• YOUR TEAM — DELEGATE to your existing specialist crew with team.dispatch (workers:[{agentId, prompt}]) '
-      + 'and synthesize their results into your final answer. '
-      // THE DELIVERABLE IS A THING TO OPEN (rc walk #41: asked for a launch email, the lead listed two file names and asked
-      // "want me to pull the actual email draft text?"). Each file a worker saved is already a card the Commander opens.
-      + 'That answer hands the Commander what they asked for: name the deliverable and say it is ready to open on its card (every file a worker saved is one) — never answer with only a list of file names, and never ask whether to show or fetch it:\n' + lines.join('\n')
-      // only explain the bracket when at least one is actually present — a station with no proven crew stays
-      // byte-identical to the pre-S3 briefing (no dangling legend for a notation nothing uses).
-      + (anyTrack ? '\n  A [bracketed] note is that specialist\'s REAL track record on this station — earned from work the '
-        + 'Commander rated and runs the harness watched finish. Use it to pick the right worker; it is evidence, not a '
-        + 'permission level, and an agent without one is simply new, not worse.' : '');
-    // WHAT A WORKER COSTS (cost audit W2.9): '' unless STARNET_DELEGATION_HINT=1, so the note is byte-identical with the switch
-    // off. One line for both variants of this note (the Overseer coordinating the crew, and every other run that holds
-    // team.dispatch), right after the two bullets that offer workers.
-    teamNote += seatLine + spawnLine + DelegationHint.line(delegationHintOn());
-    // Class Loadouts S1: the class list here is composed from the SHARED catalog (id + tagline), never hardcoded,
-    // so the summon prose can't drift from the Recruitment Bay's actual classes as new ones are added.
-    const classListLine = SPECIALIST_CLASSES.map(c => c.id + (c.tagline ? ' — ' + c.tagline : '')).join('; ');
-    const summonLine = '\n• SUMMON a NEW specialist with team.summon when the Commander wants an agent you don\'t have yet '
-      + '(e.g. "create a research agent for me"): pass a class via specId — one of: ' + classListLine + ' — '
-      + 'or a custom name + purpose. It returns the new '
-      + 'agentId: hand it work with team.dispatch, or seat it in this chat with group.add. When the Commander asks you to create or '
-      + 'summon an agent, actually DO it with team.summon — don\'t just describe it or claim you cannot. '
-      + 'For scheduled work, create Cereberus routines with routine_create; if the work clearly belongs to a specialist '
-      + '(research/news/latest => researcher/scout/analyst), target that agentId, or summon the specialist first.';
-    // #28: a stage with nobody left to delegate to is not recruiting: "hand it work with team.dispatch" would be its only team line
-    teamNote += (stageTeam.note && !lines.length) ? '\n• This stage has no one else to delegate to. Use team.summon only if the Commander explicitly asks for a new agent.' : summonLine;
-    teamNote += crewConfigLine;
-    teamNote += sessionsNote;
-  } else if (isTask && Array.isArray(o.groupTools) && o.lead && resolved.tools.includes('station.build')) {
-    teamNote = '\n\n[STATION — you lead this group chat] Change Cereberus through its own tools, in the background, never through the screen: '
-      + 'read assembly lines with station.layout first and quote its status; tool_search "station builder" for station.map (see the floor), station.plan (plan any change on a copy), '
-      + 'station.build (build a plan; it follows the Commander\'s approval setting), station.test_line and station.start_line; tool_search "station settings" for settings. '
-      + 'Claim only what those tools report. Hand work to the other participants with group.handoff; bring more crew into this chat with station.control group.add.';
-  } else if (isTask && o.delegatedBy && resolved.tools.includes('station.build')) {
-    // THE LENT BUILDER (team.dispatch builder:true): this worker holds the floor tools for this job only. Without this
-    // line a Build Manager handed "rebuild the lab" has deferred tools it never searches for, and says it cannot build.
-    const lender = String((agentRoster.get(o.delegatedBy) || {}).name || o.delegatedBy);
-    teamNote = '\n\n[STATION BUILDER — lent by ' + lender + ' for this job] You can change the station floor: tool_search "station builder" '
-      + 'for station.map (see it), station.plan (plan on a copy) and station.build (build a plan; per your lead\'s approval setting). '
-      + 'Claim only what station.build reports. Recruiting new crew, binding connector portals or plugin terminals, making new props, '
-      + 'and testing or starting lines stay with ' + lender + ': name what is needed in your result instead.';
+    if (lines.length) teamNote += '\n• YOUR TEAM — DELEGATE to your active project\'s specialist crew with team.dispatch (workers:[{agentId, prompt}]) '
+      + 'and synthesize their results into your final answer. Name any deliverable saved to the workspace or OUTBOX so the operator can inspect it directly:\n' + lines.join('\n')
+      + (anyTrack ? '\n  A [bracketed] note is that specialist\'s verified track record.' : '');
+    teamNote += spawnLine + DelegationHint.line(delegationHintOn());
+    teamNote += provisioningLine;
+    teamNote += '\n• SCHEDULES: For recurring automated work, create Cereberus routines with routine.create (never OS crontab or Task Scheduler).';
   }
   // INSTALLED SKILLS (bundled recipe library): inject the bodies of the recipes the Commander ENABLED whose
   // required objects are actually on THIS agent's floor (object = capability — the same gate the tools use). Empty

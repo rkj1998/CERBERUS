@@ -1,8 +1,9 @@
 /* sidecar/tools/builtin/overseer-provisioning.js — Lead/Overseer native provisioning & 3D workspace build tools:
-   1. propose_crew_setup      — emits an interactive `elicitation_form` SSE event so the user can configure models,
+   1. propose_crew_setup      — emits an interactive `elicitation_form` SSE event so the operator can configure models,
                                 orchestration pattern, approval posture, and room layout before deploying.
-   2. provision_crew_and_rooms — creates/updates N sub-agents in agentRoster with distinct stylized avatars and
-                                automatically tiles non-overlapping walled cubicles into workspace-layout.json.
+   2. provision_crew_and_rooms — creates/updates N sub-agents in the active project's isolated roster with distinct
+                                stylized 3D avatars and automatically tiles non-overlapping walled cubicles into the
+                                active project's workspace-layout.json, broadcasting roster.updated + workspace.updated.
    3. modify_workspace_build  — adds, arranges, removes, or restyles 3D rooms, cubicles, KPI wallboards, podiums,
                                 conference tables, and studio themes from natural-language instructions. */
 'use strict';
@@ -12,15 +13,15 @@ const crypto = require('node:crypto');
 const AVATAR_POOL = [
   { id: 'auditor', color: '#f59e0b', match: /audit|ap|invoice|ledger|finance|account|tax|gl|ar/i },
   { id: 'diplomat', color: '#8b5cf6', match: /contract|legal|compliance|policy|clause|risk/i },
-  { id: 'analyst', color: '#3b82f6', match: /email|vendor|comms|outreach|support|mail|collection/i },
+  { id: 'analyst', color: '#3b82f6', match: /email|vendor|comms|outreach|support|mail|collection|competitor|analyst/i },
   { id: 'engineer', color: '#ea580c', match: /code|dev|sql|engineer|system|db|script|test/i },
   { id: 'operator', color: '#10b981', match: /inventory|stock|supply|fulfill|ops|warehouse/i },
   { id: 'architect', color: '#cbd5e1', match: /architect|design|plan|infra/i },
   { id: 'sentinel', color: '#f43f5e', match: /security|guard|kyc|fraud|sec/i },
-  { id: 'strategist', color: '#38bdf8', match: /strategy|research|intel|market/i },
+  { id: 'strategist', color: '#38bdf8', match: /strategy|research|intel|market|synth|report/i },
   { id: 'scout', color: '#10b981', match: /scout|web|search|browse|scrape/i },
   { id: 'director', color: '#f59e0b', match: /director|lead|exec|manager/i },
-  { id: 'specialist', color: '#8b5cf6', match: /specialist|analyst|review/i },
+  { id: 'specialist', color: '#8b5cf6', match: /specialist|review|writer/i },
   { id: 'commander', color: '#38bdf8', match: /command|overseer/i },
 ];
 
@@ -59,12 +60,13 @@ function makeOverseerProvisioningTools(deps) {
       scope: 'write',
       impact: 'none',
       requiresConsent: false,
+      briefExempt: true,
       description:
-        'Emit an interactive Squad & Workspace Provisioning Card (elicitation_form) in the UI whenever the user asks to create N specialist sub-agents or a new department squad without specifying exact models/providers. Lets the user pick per-agent models (or inherit Overseer default), orchestration pattern, approval posture, and 3D room layout, then deploy in one click.',
-      parameters: {
+        'Emit an interactive Squad & Workspace Provisioning Card (elicitation_form) in the Cereberus UI when the operator asks to design or propose N specialist sub-agents without specifying exact models/providers. Lets the operator pick per-agent models (or inherit OVERSEER default), orchestration pattern, approval posture, and 3D room layout, then deploy in one click.',
+      schema: {
         type: 'object',
         properties: {
-          title: { type: 'string', description: 'Short card title, e.g. "Deploy 3-Agent Finance & Legal Squad"' },
+          title: { type: 'string', description: 'Short card title, e.g. "Deploy 3-Agent Research & Synthesis Squad"' },
           summary: { type: 'string', description: 'One-sentence overview of the proposed squad and workspace expansion.' },
           orchestrationPattern: {
             type: 'string',
@@ -83,10 +85,10 @@ function makeOverseerProvisioningTools(deps) {
             items: {
               type: 'object',
               properties: {
-                callsign: { type: 'string', description: 'Short uppercase callsign (e.g. AUDITOR, COUNSEL, VENDOR-OPS)' },
+                callsign: { type: 'string', description: 'Short uppercase callsign (e.g. WEB-RESEARCHER, COMPETITOR-ANALYST, REPORT-SYNTHESIZER)' },
                 role: { type: 'string', description: 'Role or specialty description' },
                 persona: { type: 'string', description: 'Concise system instructions & guardrails' },
-                suggestedAvatarId: { type: 'string', description: 'Optional archetype id (auditor, diplomat, analyst, engineer, operator, etc.)' },
+                suggestedAvatarId: { type: 'string', description: 'Optional archetype id (auditor, diplomat, analyst, engineer, operator, scout, strategist, etc.)' },
                 suggestedColor: { type: 'string', description: 'Optional hex accent color (#38bdf8, #f59e0b, etc.)' },
                 capabilities: {
                   type: 'array',
@@ -102,7 +104,13 @@ function makeOverseerProvisioningTools(deps) {
       },
       async run(args, ctx) {
         const rawAgents = Array.isArray(args && args.agents) ? args.agents.slice(0, 8) : [];
-        if (!rawAgents.length) return { ok: false, error: 'At least one proposed agent is required.' };
+        if (!rawAgents.length) {
+          return {
+            content: JSON.stringify({ ok: false, error: 'At least one proposed agent is required.' }),
+            summary: 'missing proposed agents',
+            isError: true,
+          };
+        }
 
         const usedAvatars = new Set();
         const normalizedAgents = rawAgents.map((a, i) => {
@@ -151,11 +159,17 @@ function makeOverseerProvisioningTools(deps) {
         registerPendingForm(form);
         emitForm(form);
 
-        return {
+        const payload = {
           ok: true,
           formId: form.formId,
           proposedCount: normalizedAgents.length,
-          message: `Interactive Squad & Workspace Provisioning Card (${form.formId}) displayed to the user. Awaiting their one-click confirmation to deploy ${normalizedAgents.length} agents and build cubicles.`,
+          agents: normalizedAgents.map((a) => ({ callsign: a.callsign, role: a.role, suggestedAvatarId: a.suggestedAvatarId })),
+          roomLayout: form.roomLayout,
+          message: `Interactive Squad & Workspace Provisioning Card (${form.formId}) displayed to the operator. Awaiting one-click confirmation to deploy ${normalizedAgents.length} agents and build cubicles.`,
+        };
+        return {
+          content: JSON.stringify(payload),
+          summary: `Proposed ${normalizedAgents.length} specialists (${normalizedAgents.map((a) => a.callsign).join(', ')})`,
         };
       },
     },
@@ -165,9 +179,10 @@ function makeOverseerProvisioningTools(deps) {
       scope: 'write',
       impact: 'none',
       requiresConsent: false,
+      briefExempt: true,
       description:
-        'Create or update N specialist sub-agents in the live roster (with distinct stylized 3D avatars, colors, capabilities, and models) AND automatically expand the 3D workspace layout with matching walled cubicles, desks, and zone banners.',
-      parameters: {
+        'Create or update N specialist sub-agents directly in the currently active Cereberus project roster (with distinct stylized 3D avatars, colors, capabilities, and models) AND automatically expand the active project\'s 3D workspace layout with matching walled cubicles, desks, and zone banners. Immediately unlocks team.dispatch so you can delegate tasks to the new specialists.',
+      schema: {
         type: 'object',
         properties: {
           orchestrationPattern: { type: 'string', enum: ['supervisor', 'parallel', 'sequential'] },
@@ -181,9 +196,9 @@ function makeOverseerProvisioningTools(deps) {
             items: {
               type: 'object',
               properties: {
-                callsign: { type: 'string' },
-                role: { type: 'string' },
-                persona: { type: 'string' },
+                callsign: { type: 'string', description: 'Short uppercase callsign (e.g. WEB-RESEARCHER, COMPETITOR-ANALYST, REPORT-SYNTHESIZER)' },
+                role: { type: 'string', description: 'Role or specialty description' },
+                persona: { type: 'string', description: 'Concise system instructions & guardrails' },
                 avatarId: { type: 'string' },
                 avatarColor: { type: 'string' },
                 provider: { type: 'string' },
@@ -198,7 +213,43 @@ function makeOverseerProvisioningTools(deps) {
         required: ['agents']
       },
       async run(args) {
-        return await provisionCrew(args || {});
+        const res = await provisionCrew(args || {});
+        if (!res || !res.ok) {
+          return {
+            content: JSON.stringify({ ok: false, error: (res && res.error) || 'Failed to provision crew and rooms.' }),
+            summary: 'provisioning failed',
+            isError: true,
+          };
+        }
+        const agents = Array.isArray(res.provisioned) ? res.provisioned : [];
+        const payload = {
+          ok: true,
+          projectId: res.projectId || 'default',
+          orchestrationPattern: res.orchestrationPattern || 'supervisor',
+          provisionedCount: agents.length,
+          totalCrewCount: res.totalCrewCount || agents.length + 1,
+          agents: agents.map((a) => ({
+            agentId: a.agentId,
+            callsign: a.name || a.agentId,
+            role: a.role,
+            provider: a.provider,
+            model: a.model,
+            avatarId: a.avatarId,
+            baySlot: a.baySlot,
+          })),
+          layout: res.layout
+            ? {
+                theme: res.layout.theme,
+                preset: res.layout.preset,
+                itemsCount: Array.isArray(res.layout.items) ? res.layout.items.length : 0,
+              }
+            : null,
+        };
+        return {
+          content: JSON.stringify(payload),
+          summary: `Provisioned ${agents.length} specialist${agents.length === 1 ? '' : 's'} (${agents.map((a) => a.name || a.agentId).join(', ')}) & 3D cubicles`,
+          control: { revealTools: ['team.dispatch', 'team.subagents', 'team.steer', 'team.interrupt', 'team.resume'] },
+        };
       },
     },
     {
@@ -207,9 +258,10 @@ function makeOverseerProvisioningTools(deps) {
       scope: 'write',
       impact: 'none',
       requiresConsent: false,
+      briefExempt: true,
       description:
-        'Modify the 3D architectural workspace directly: switch studio theme, apply a workspace preset, or add/remove modular 3D elements (cubicle_bay, kpi_wallboard, approval_podium, conference_table, floor_accent, desk, divider, server_rack, planter, holo_table).',
-      parameters: {
+        'Modify the active project\'s 3D architectural workspace directly: switch studio theme, apply a workspace preset, or add/remove modular 3D elements (cubicle_bay, kpi_wallboard, approval_podium, conference_table, floor_accent, desk, divider, server_rack, planter, holo_table).',
+      schema: {
         type: 'object',
         properties: {
           action: {
@@ -241,7 +293,23 @@ function makeOverseerProvisioningTools(deps) {
         required: ['action']
       },
       async run(args) {
-        return await modifyBuild(args || {});
+        const res = await modifyBuild(args || {});
+        if (!res || !res.ok) {
+          return {
+            content: JSON.stringify({ ok: false, error: (res && res.error) || 'Failed to modify 3D workspace build.' }),
+            summary: 'workspace build failed',
+            isError: true,
+          };
+        }
+        const payload = {
+          ok: true,
+          projectId: res.projectId || 'default',
+          layout: res.layout || null,
+        };
+        return {
+          content: JSON.stringify(payload),
+          summary: `Updated 3D workspace (${(res.layout && res.layout.preset) || 'custom'} / ${(res.layout && res.layout.theme) || 'theme'})`,
+        };
       },
     },
   ];

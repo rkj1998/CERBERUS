@@ -61,7 +61,7 @@
   }
   const crewIdsHint = (crew, leadId) => {
     const ids = [...crew.keys()].filter(id => id !== leadId);
-    return ids.length ? ' Valid agentIds: ' + ids.slice(0, 12).join(', ') + (ids.length > 12 ? ', …' : '') + '.' : ' This station has no other crew yet; use team.summon to create one.';
+    return ids.length ? ' Valid agentIds: ' + ids.slice(0, 12).join(', ') + (ids.length > 12 ? ', …' : '') + '.' : ' This project has no specialist crew yet; use provision_crew_and_rooms or propose_crew_setup to create specialists.';
   };
   // events forwarded from a child run onto the LEAD's bus — ENOUGH to animate the handoff + keep cost honest,
   // but NOT the child's tokens/tool-calls (those would clutter the lead's COMMS). The lead reads the worker's

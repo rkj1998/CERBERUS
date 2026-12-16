@@ -271,73 +271,19 @@
     orchestrator: [
       { capId: 'orchestrator', tool: 'team.dispatch', scope: 'execute', requiresConsent: true, network: true },
       { capId: 'orchestrator', tool: 'team.spawn', scope: 'execute', requiresConsent: true, network: true },
-      // team.summon CREATES a new crew member — a stronger, outward-visible mutation than delegating to existing
-      // crew, so unlike team.dispatch it IS consent-gated (the APPROVAL-mode confirm beat). Lead-only by the same
-      // orchestrator conferral; a delegated worker never gets the orchestrator object and so can never summon.
-      { capId: 'orchestrator', tool: 'team.summon', scope: 'write', requiresConsent: true, network: false },
       { capId: 'orchestrator', tool: 'team.subagents', scope: 'read', requiresConsent: false, network: false },
       { capId: 'orchestrator', tool: 'team.steer', scope: 'write', requiresConsent: false, network: false },
       { capId: 'orchestrator', tool: 'team.interrupt', scope: 'write', requiresConsent: false, network: false },
       { capId: 'orchestrator', tool: 'team.resume', scope: 'execute', requiresConsent: false, network: true },
-      // Milestone C.3: Overseer native squad provisioning & 3D workspace build tools (lead-only)
+      // Cereberus native squad provisioning & 3D workspace build tools (lead-only, directly project-scoped)
       { capId: 'orchestrator', tool: 'propose_crew_setup', scope: 'write', requiresConsent: false, network: false },
       { capId: 'orchestrator', tool: 'provision_crew_and_rooms', scope: 'write', requiresConsent: false, network: false },
       { capId: 'orchestrator', tool: 'modify_workspace_build', scope: 'write', requiresConsent: false, network: false },
-      // ROUTINES: create Cereberus scheduled jobs through the built-in cron store (the same surface as the
-      // ROUTINES panel), never through OS crontab / Windows Task Scheduler. Lead-only like the rest of
-      // orchestration; creation is consent-gated because it persists autonomous future work.
+      // ROUTINES: create Cereberus scheduled jobs through the built-in cron store
       { capId: 'orchestrator', tool: 'routine.list', scope: 'read', requiresConsent: false, network: false },
       { capId: 'orchestrator', tool: 'routine.create', scope: 'write', requiresConsent: true, network: false },
-      // routine.manage — edit/pause/resume/delete/queue-a-fire on an EXISTING routine. Consent-gated for the
-      // same reason create is: an edit is the same surface as a create (a clean routine can be patched into a
-      // standing payload), and pausing or deleting changes what the station does unattended. One action-shaped
-      // tool rather than five verbs, because every schema here is re-sent on every turn (see the tool file).
       { capId: 'orchestrator', tool: 'routine.manage', scope: 'write', requiresConsent: true, network: false },
-      // SESSIONS (2026-07-30): the lead's session verbs over the station bridge — list/create/focus a
-      // workstream by the name the Commander says, completing "make a session called X and have them work
-      // in it" (team.dispatch's `session` targets one; these are how it comes to exist). No consent: a
-      // session spends nothing and is reversible, and every unresolvable name REFUSES rather than guessing.
-      // ⛔ This registry is an ALLOWLIST — a tool registered but not declared here is exposed to NOBODY
-      // (that is how these three shipped invisible on the first pass; a live model probe caught it).
-      { capId: 'orchestrator', tool: 'session.list', scope: 'read', requiresConsent: false, network: false },
-      { capId: 'orchestrator', tool: 'session.create', scope: 'write', requiresConsent: false, network: false },
-      // session.peek reads another session's recent turns — the anti-guessing verb: without it a lead asked
-      // "what did the researcher do?" answered from assumption and denied real finished work (2026-07-30).
-      { capId: 'orchestrator', tool: 'session.peek', scope: 'read', requiresConsent: false, network: false },
-      { capId: 'orchestrator', tool: 'session.focus', scope: 'write', requiresConsent: false, network: false },
-      // station.status: the page's station-wide snapshot (busy / awaiting approval per session), read-only (#55). Deferred:
-      // the tool budget is spent, so it costs every run one name in the deferred index, not a schema (tool_search "status").
-      { capId: 'orchestrator', tool: 'station.status', scope: 'read', requiresConsent: false, network: false, deferred: true },
-      // TASK BOARD: cards are the page's canonical kind:'task' Workstreams and are persisted through the same
-      // agent save the board renders. Creation is reversible and spends nothing; management is consent-gated
-      // because its action set includes shipping, archiving, reassignment, and deletion.
-      { capId: 'orchestrator', tool: 'task.list', scope: 'read', requiresConsent: false, network: false },
-      { capId: 'orchestrator', tool: 'task.create', scope: 'write', requiresConsent: false, network: false },
-      { capId: 'orchestrator', tool: 'task.manage', scope: 'write', requiresConsent: true, network: false },
-      { capId: 'orchestrator', tool: 'team.config', scope: 'read', requiresConsent: false, network: false },
-      { capId: 'orchestrator', tool: 'team.configure', scope: 'write', requiresConsent: true, network: false },
-      // station.layout: the floor as the Workflow panel reads it (lines, steps, briefs, starts, blockers). Read-only.
-      { capId: 'orchestrator', tool: 'station.layout', scope: 'read', requiresConsent: false, network: false },
-      // the station builder (2026-09-29): plan a ready-made line on a copy (changes nothing), then build exactly that
-      // plan behind the approval card (one undo, add-only)
-      /* THE STATION BUILDER: deferred — found by tool_search "station builder" (the lead's note names it), each result
-         revealing the next tool. A floor change is a specialist job the Commander asks for, not a headline every run needs. */
-      { capId: 'orchestrator', tool: 'station.map', scope: 'read', requiresConsent: false, network: false, deferred: true },
-      { capId: 'orchestrator', tool: 'station.plan', scope: 'read', requiresConsent: false, network: false, deferred: true },
-      { capId: 'orchestrator', tool: 'station.build', scope: 'write', requiresConsent: true, network: false, deferred: true },
-      // MAKE A PROP (2026-10-01): a new piece drawn by Cereberus's prop maker, paid with Cereberus credits (consent, the card names the price)
-      { capId: 'orchestrator', tool: 'station.make_prop', scope: 'write', requiresConsent: true, network: true, deferred: true },
-      { capId: 'orchestrator', tool: 'station.test_line', scope: 'write', requiresConsent: true, network: true, deferred: true },
-      { capId: 'orchestrator', tool: 'station.start_line', scope: 'write', requiresConsent: true, network: false, deferred: true },
-      /* STATION CONTROL (2026-10-02): the Commander's settings, read and changed from chat — the crew's model/approval/reach/
-         personality/name/skin, sessions, the look, spending, autonomy, memory, connectors, skills, apps, projects. Deferred
-         (found by tool_search "settings"): a settings change is something the Commander asks for, not a headline every run
-         needs. station.power holds only the escalations, in its own consent class, refused on unattended runs. */
-      { capId: 'orchestrator', tool: 'station.settings', scope: 'read', requiresConsent: false, network: false, deferred: true },
-      { capId: 'orchestrator', tool: 'station.control', scope: 'write', requiresConsent: true, network: false, deferred: true },
-      { capId: 'orchestrator', tool: 'station.power', scope: 'write', requiresConsent: true, network: false, deferred: true },
-      // LOOPS: standing objective iteration through loops.json. Both mutations require consent because they
-      // create or alter future autonomous work. Model tools never accept the host-run check command.
+      // LOOPS: standing objective iteration through loops.json
       { capId: 'orchestrator', tool: 'loop.list', scope: 'read', requiresConsent: false, network: false },
       { capId: 'orchestrator', tool: 'loop.create', scope: 'write', requiresConsent: true, network: false },
       { capId: 'orchestrator', tool: 'loop.manage', scope: 'write', requiresConsent: true, network: false }
