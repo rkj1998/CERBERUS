@@ -24,6 +24,7 @@ import {
   fetchHealth,
   fetchNightShiftStatus,
   fetchOutbox,
+  fetchProjectFiles,
   fetchProjects,
   fetchProviderModels,
   fetchProviders,
@@ -85,6 +86,7 @@ import type {
   ModelInfo,
   NightShiftStatus,
   OutboxItem,
+  ProjectFileRecord,
   PendingApproval,
   PermissionsSnapshot,
   PlacedCapabilityModule,
@@ -189,6 +191,7 @@ export interface CommandState {
   nightShift: NightShiftStatus;
   autonomyPosture: AutonomyPosture;
   outboxItems: OutboxItem[];
+  projectFiles: ProjectFileRecord[];
   taskBriefs: TaskBriefCard[];
   elicitationForms: ElicitationForm[];
   placedModules: PlacedCapabilityModule[];
@@ -314,6 +317,7 @@ let state: CommandState = {
   nightShift: { active: false, halted: false, beatsToday: 0 },
   autonomyPosture: { initiative: 'suggest', reach: 'workspace', leashPerDay: 5 },
   outboxItems: [],
+  projectFiles: [],
   taskBriefs: [],
   elicitationForms: [],
   placedModules: [],
@@ -668,6 +672,25 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       if (!rawRoster || !rawLayout) {
         void refreshWorkspaceState();
       }
+      break;
+    }
+    case 'outbox.updated': {
+      const eventProjectId = typeof p.projectId === 'string' ? p.projectId.trim() : '';
+      if (eventProjectId && state.activeProjectId && eventProjectId !== state.activeProjectId) {
+        break;
+      }
+      if (Array.isArray(p.items)) {
+        const outboxItems: OutboxItem[] = (p.items as Array<Record<string, unknown>>).map((i) => ({
+          name: String(i.name || ''),
+          ext: String(i.ext || ''),
+          bytes: Number(i.bytes || 0),
+          mtimeMs: Number(i.mtimeMs || 0),
+          source: String(i.source || 'project-outbox'),
+          projectId: i.projectId ? String(i.projectId) : eventProjectId || undefined,
+        }));
+        setState({ outboxItems });
+      }
+      void pollOutbox();
       break;
     }
     case 'cache.hit': {
@@ -1442,15 +1465,19 @@ async function pollSchedules(): Promise<void> {
 
 async function pollOutbox(): Promise<void> {
   try {
-    const raw = await fetchOutbox();
+    const [raw, projFilesRes] = await Promise.all([fetchOutbox(), fetchProjectFiles()]);
     const outboxItems: OutboxItem[] = raw.map((i) => ({
       name: String(i.name || ''),
       ext: String(i.ext || ''),
       bytes: Number(i.bytes || 0),
       mtimeMs: Number(i.mtimeMs || 0),
-      source: String(i.source || 'erp-outbox'),
+      source: String(i.source || 'project-outbox'),
+      projectId: i.projectId ? String(i.projectId) : undefined,
     }));
-    setState({ outboxItems });
+    setState({
+      outboxItems,
+      projectFiles: projFilesRes.ok ? projFilesRes.files : state.projectFiles,
+    });
   } catch {
     // non-fatal
   }

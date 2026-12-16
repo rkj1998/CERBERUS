@@ -12,6 +12,7 @@ import {
   Sparkles,
   Terminal,
 } from 'lucide-react';
+import { openProjectFileInTab } from '../lib/api';
 import { buildFileUrl } from '../lib/tickets';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import {
@@ -310,23 +311,71 @@ export function InspectorDrawer() {
                     </div>
                   )}
 
-                  {!selectedAgent?.files?.length ? (
-                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center font-mono text-xs text-slate-500">
-                      No workspace files emitted by {selectedAgent?.label || 'this agent'} yet.
-                    </div>
-                  ) : (
-                    selectedAgent.files.map((f) => (
-                      <a
-                        key={`${f.agentId}:${f.path}`}
-                        href={buildFileUrl(f.agentId, f.path)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2 font-mono text-[11px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                  {/* Active Project Files (OUTBOX/ + workspace/) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between px-0.5 font-mono text-[9px] uppercase tracking-wider text-slate-400">
+                      <span>Active Project Files ({store.projectFiles.length})</span>
+                      <button
+                        type="button"
+                        onClick={() => commandActions.refreshOutbox()}
+                        className="text-cyan-400 hover:text-cyan-200"
                       >
-                        <span className="truncate">{f.path}</span>
-                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                      </a>
-                    ))
+                        Refresh
+                      </button>
+                    </div>
+                    {store.projectFiles.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-800 p-3 text-center font-mono text-[11px] text-slate-500">
+                        No project workspace or OUTBOX files yet.
+                      </div>
+                    ) : (
+                      store.projectFiles.map((pf) => (
+                        <button
+                          key={`${pf.scope}:${pf.relPath}`}
+                          type="button"
+                          onClick={() => void openProjectFileInTab(pf.scope, pf.relPath)}
+                          className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2 text-left font-mono text-[11px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                        >
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span
+                              className={`shrink-0 rounded px-1 py-0.5 text-[8.5px] font-semibold uppercase ${
+                                pf.scope === 'outbox'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-cyan-500/15 text-cyan-300'
+                              }`}
+                            >
+                              {pf.scope}
+                            </span>
+                            <span className="truncate" title={pf.name}>
+                              {pf.relPath}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5 text-[9px] text-slate-500">
+                            <span>{pf.bytes >= 1024 ? `${(pf.bytes / 1024).toFixed(1)} KB` : `${pf.bytes} B`}</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+
+                  {selectedAgent?.files && selectedAgent.files.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="px-0.5 font-mono text-[9px] uppercase tracking-wider text-slate-500">
+                        Run Deliverables ({selectedAgent.files.length})
+                      </div>
+                      {selectedAgent.files.map((f) => (
+                        <a
+                          key={`${f.agentId}:${f.path}`}
+                          href={buildFileUrl(f.agentId, f.path)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2 font-mono text-[11px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                        >
+                          <span className="truncate">{f.path}</span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                        </a>
+                      ))}
+                    </div>
                   )}
                 </>
               )}

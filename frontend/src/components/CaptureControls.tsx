@@ -37,8 +37,8 @@ function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
-function pickBestRecorderMime(): string {
-  if (typeof MediaRecorder === 'undefined') return 'video/webm';
+function pickBestRecorderMime(): string | undefined {
+  if (typeof MediaRecorder === 'undefined') return undefined;
   const candidates = [
     'video/webm;codecs=vp9',
     'video/webm;codecs=vp8',
@@ -51,7 +51,47 @@ function pickBestRecorderMime(): string {
       // ignore
     }
   }
-  return 'video/webm';
+  return undefined;
+}
+
+function createOffscreenFallbackStream(): { stream: MediaStream; width: number; height: number; stopLoop: () => void } {
+  const off = document.createElement('canvas');
+  off.width = Math.max(640, Math.min(1920, window.innerWidth || 1280));
+  off.height = Math.max(360, Math.min(1080, window.innerHeight || 720));
+  const ctx = off.getContext('2d');
+  let rafId = 0;
+  let running = true;
+  const started = Date.now();
+  const draw = () => {
+    if (!running) return;
+    if (ctx) {
+      const liveCanvas = findPrimaryCanvas();
+      if (liveCanvas && liveCanvas.width > 0 && liveCanvas.height > 0) {
+        ctx.drawImage(liveCanvas, 0, 0, off.width, off.height);
+      } else {
+        ctx.fillStyle = '#070b14';
+        ctx.fillRect(0, 0, off.width, off.height);
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = '600 22px monospace';
+        ctx.fillText('CEREBERUS — LIVE WORKSPACE CAPTURE', 48, 72);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '14px monospace';
+        ctx.fillText(`Elapsed: ${formatTimer(Date.now() - started)}`, 48, 108);
+      }
+    }
+    rafId = window.requestAnimationFrame(draw);
+  };
+  draw();
+  const stream = off.captureStream(30);
+  return {
+    stream,
+    width: off.width,
+    height: off.height,
+    stopLoop: () => {
+      running = false;
+      if (rafId) window.cancelAnimationFrame(rafId);
+    },
+  };
 }
 
 function findPrimaryCanvas(): HTMLCanvasElement | null {
@@ -89,6 +129,7 @@ export function CaptureControls() {
   const dimsRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const timerRef = useRef<number | null>(null);
   const activeUrlRef = useRef<string | null>(null);
+  const fallbackCleanupRef = useRef<(() => void) | null>(null);
 
   const loadCaptures = useCallback(async () => {
     const res = await fetchCaptures();
@@ -107,6 +148,10 @@ export function CaptureControls() {
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
       if (activeUrlRef.current) URL.revokeObjectURL(activeUrlRef.current);
+      if (fallbackCleanupRef.current) {
+        fallbackCleanupRef.current();
+        fallbackCleanupRef.current = null;
+      }
       try {
         streamRef.current?.getTracks().forEach((t) => t.stop());
       } catch {
@@ -195,6 +240,10 @@ export function CaptureControls() {
     } catch {
       // ignore
     }
+    if (fallbackCleanupRef.current) {
+      fallbackCleanupRef.current();
+      fallbackCleanupRef.current = null;
+    }
     streamRef.current = null;
     setRecording(false);
   }, []);
@@ -203,37 +252,76 @@ export function CaptureControls() {
     setError(null);
     setNotice(null);
     setMenuOpen(false);
-    setRecordMode(mode);
 
     try {
-      let stream: MediaStream;
+      if (typeof MediaRecorder === 'undefined') {
+        throw new Error('MediaRecorder is unavailable in this WebView runtime.');
+      }
+
+      let stream: MediaStream | null = null;
+      let effectiveMode: 'workspace' | 'stage' = mode;
+      let fallbackNotice: string | null = null;
       let w = window.innerWidth;
       let h = window.innerHeight;
 
       if (mode === 'workspace') {
-        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
-          throw new Error('Display capture (getDisplayMedia) is not available in this browser');
+        const hasDisplayApi =
+          typeof navigator !== 'undefined' &&
+          Boolean(navigator.mediaDevices) &&
+          typeof navigator.mediaDevices.getDisplayMedia === 'function';
+
+        if (hasDisplayApi) {
+          const askTs = Date.now();
+          try {
+            const constraints: MediaStreamConstraints & { preferCurrentTab?: boolean } = {
+              video: {
+                frameRate: { ideal: 60, max: 60 },
+              },
+              audio: false,
+              preferCurrentTab: true,
+            };
+            stream = await navigator.mediaDevices.getDisplayMedia(constraints);
+            const settings = stream.getVideoTracks()[0]?.getSettings();
+            if (settings?.width) w = settings.width;
+            if (settings?.height) h = settings.height;
+          } catch (dispErr) {
+            const msg = dispErr instanceof Error ? dispErr.message : String(dispErr);
+            const waitedMs = Date.now() - askTs;
+            // If the user genuinely interacted with a desktop browser picker and clicked Cancel, stop cleanly.
+            // Inside Tauri WebView2 (or restricted webviews), getDisplayMedia rejects immediately (< 1200ms) or
+            // with NotSupported/NotFound/TypeError -> seamlessly fall back to 3D Studio Canvas recording!
+            const isExplicitPickerCancel =
+              waitedMs >= 1200 && /cancel|abort|notallowed|permission denied/i.test(msg);
+            if (isExplicitPickerCancel) {
+              setRecording(false);
+              return;
+            }
+            effectiveMode = 'stage';
+            fallbackNotice = 'Display capture unavailable in desktop shell — recording 3D Studio Canvas (60fps)';
+          }
+        } else {
+          effectiveMode = 'stage';
+          fallbackNotice = 'Display capture unavailable in desktop shell — recording 3D Studio Canvas (60fps)';
         }
-        const constraints: MediaStreamConstraints & { preferCurrentTab?: boolean } = {
-          video: {
-            frameRate: { ideal: 60, max: 60 },
-          },
-          audio: false,
-          preferCurrentTab: true,
-        };
-        stream = await navigator.mediaDevices.getDisplayMedia(constraints);
-        const settings = stream.getVideoTracks()[0]?.getSettings();
-        if (settings?.width) w = settings.width;
-        if (settings?.height) h = settings.height;
-      } else {
-        const canvas = findPrimaryCanvas();
-        if (!canvas || typeof canvas.captureStream !== 'function') {
-          throw new Error('Clean 3D Stage capture requires an active 3D Floor canvas');
-        }
-        stream = canvas.captureStream(60);
-        w = canvas.width;
-        h = canvas.height;
       }
+
+      if (!stream) {
+        const canvas = findPrimaryCanvas();
+        if (canvas && typeof canvas.captureStream === 'function') {
+          stream = canvas.captureStream(60);
+          w = canvas.width;
+          h = canvas.height;
+        } else {
+          const off = createOffscreenFallbackStream();
+          stream = off.stream;
+          w = off.width;
+          h = off.height;
+          fallbackCleanupRef.current = off.stopLoop;
+        }
+      }
+
+      setRecordMode(effectiveMode);
+      if (fallbackNotice) setNotice(fallbackNotice);
 
       streamRef.current = stream;
       dimsRef.current = { w, h };
@@ -242,10 +330,10 @@ export function CaptureControls() {
       setElapsedMs(0);
 
       const mimeType = pickBestRecorderMime();
-      const recorder = new MediaRecorder(stream, {
-        mimeType,
-        videoBitsPerSecond: 8_000_000, // 8 Mbps HD pitch-deck quality
-      });
+      const recorderOpts: MediaRecorderOptions = mimeType
+        ? { mimeType, videoBitsPerSecond: 8_000_000 }
+        : { videoBitsPerSecond: 8_000_000 };
+      const recorder = new MediaRecorder(stream, recorderOpts);
       recorderRef.current = recorder;
 
       recorder.ondataavailable = (ev) => {
@@ -262,7 +350,8 @@ export function CaptureControls() {
 
       recorder.onstop = async () => {
         const durationMs = Math.max(200, Date.now() - startTsRef.current);
-        const blob = new Blob(chunksRef.current, { type: mimeType.split(';')[0] || 'video/webm' });
+        const resolvedMime = (mimeType || recorder.mimeType || 'video/webm').split(';')[0] || 'video/webm';
+        const blob = new Blob(chunksRef.current, { type: resolvedMime });
         chunksRef.current = [];
         if (blob.size === 0) return;
 
@@ -270,7 +359,7 @@ export function CaptureControls() {
         try {
           const res = await uploadCaptureBlob(blob, {
             kind: 'video',
-            mode,
+            mode: effectiveMode,
             durationMs,
             width: dimsRef.current.w,
             height: dimsRef.current.h,

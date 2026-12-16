@@ -846,6 +846,7 @@ export async function uploadCaptureBlob(
   meta: {
     kind: 'screenshot' | 'video';
     mode: 'workspace' | 'stage';
+    filename?: string;
     durationMs?: number;
     width?: number;
     height?: number;
@@ -857,6 +858,10 @@ export async function uploadCaptureBlob(
   captures?: Array<Record<string, unknown>>;
   error?: string;
 }> {
+  const ext = meta.kind === 'video' ? '.webm' : '.png';
+  const defaultFilename =
+    meta.filename ||
+    `cereberus-${meta.kind}-${meta.mode}-${Date.now()}${ext}`;
   const params = new URLSearchParams({
     kind: meta.kind,
     mode: meta.mode,
@@ -866,7 +871,15 @@ export async function uploadCaptureBlob(
   });
   const res = await apiFetch(`/api/captures?${params.toString()}`, {
     method: 'POST',
-    headers: { 'Content-Type': blob.type || (meta.kind === 'video' ? 'video/webm' : 'image/png') },
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'X-Filename': defaultFilename,
+      'X-Capture-Kind': meta.kind,
+      'X-Capture-Mode': meta.mode,
+      'X-Capture-Duration-Ms': String(Math.round(meta.durationMs || 0)),
+      'X-Capture-Width': String(Math.round(meta.width || 0)),
+      'X-Capture-Height': String(Math.round(meta.height || 0)),
+    },
     body: blob,
   });
   const data = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as {
@@ -886,14 +899,14 @@ export async function uploadCaptureBlob(
 }
 
 export async function fetchCaptureObjectUrl(filename: string): Promise<string | null> {
-  const res = await apiFetch(`/api/captures/file?name=${encodeURIComponent(filename)}`);
+  const res = await apiFetch(`/api/captures/${encodeURIComponent(filename)}`);
   if (!res.ok) return null;
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }
 
 export async function downloadCaptureFile(filename: string): Promise<void> {
-  const res = await apiFetch(`/api/captures/file?name=${encodeURIComponent(filename)}&download=1`);
+  const res = await apiFetch(`/api/captures/${encodeURIComponent(filename)}?download=1`);
   if (!res.ok) return;
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -912,7 +925,7 @@ export async function openCapturesFolder(): Promise<{ ok: boolean; folderPath?: 
   return { ok: Boolean(res.ok && data.ok !== false), folderPath: data.folderPath, error: data.error };
 }
 
-// ---- Phase 6: Outbox & Deliverables ----
+// ---- Phase 6 / Milestone G.1: Project-Scoped Outbox & Workspace Files ----
 export async function fetchOutbox(): Promise<Array<Record<string, unknown>>> {
   const res = await apiFetch('/api/outbox');
   if (!res.ok) return [];
@@ -921,24 +934,74 @@ export async function fetchOutbox(): Promise<Array<Record<string, unknown>>> {
 }
 
 export async function fetchOutboxPreview(name: string): Promise<{ ok: boolean; content: string; ext: string; error?: string }> {
-  const res = await apiFetch(`/api/outbox/file?name=${encodeURIComponent(name)}`);
+  const res = await apiFetch(`/api/outbox/${encodeURIComponent(name)}`);
   if (!res.ok) return { ok: false, content: '', ext: '', error: `HTTP ${res.status}` };
   const data = (await res.json().catch(() => ({}))) as { ok?: boolean; content?: string; ext?: string; error?: string };
   return { ok: Boolean(data.ok), content: String(data.content || ''), ext: String(data.ext || ''), error: data.error };
 }
 
 export async function downloadOutboxFile(name: string): Promise<void> {
-  const res = await apiFetch(`/api/outbox/file?name=${encodeURIComponent(name)}&download=1`);
+  const res = await apiFetch(`/api/outbox/${encodeURIComponent(name)}?download=1`);
   if (!res.ok) return;
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = name;
+  a.download = name.split('/').pop() || name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+export async function fetchProjectFiles(): Promise<{
+  ok: boolean;
+  projectId: string;
+  workspaceDir: string;
+  outboxDir: string;
+  files: Array<{
+    name: string;
+    relPath: string;
+    scope: 'workspace' | 'outbox';
+    ext: string;
+    bytes: number;
+    mtimeMs: number;
+  }>;
+}> {
+  const res = await apiFetch('/api/files');
+  if (!res.ok) {
+    return { ok: false, projectId: '', workspaceDir: '', outboxDir: '', files: [] };
+  }
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    projectId?: string;
+    workspaceDir?: string;
+    outboxDir?: string;
+    files?: Array<{
+      name: string;
+      relPath: string;
+      scope: 'workspace' | 'outbox';
+      ext: string;
+      bytes: number;
+      mtimeMs: number;
+    }>;
+  };
+  return {
+    ok: Boolean(data.ok),
+    projectId: String(data.projectId || ''),
+    workspaceDir: String(data.workspaceDir || ''),
+    outboxDir: String(data.outboxDir || ''),
+    files: Array.isArray(data.files) ? data.files : [],
+  };
+}
+
+export async function openProjectFileInTab(scope: 'workspace' | 'outbox', relPath: string): Promise<void> {
+  const res = await apiFetch(`/api/files/raw?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(relPath)}`);
+  if (!res.ok) return;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank', 'noopener,noreferrer');
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 // ---- Phase 6: Station Voice Output (TTS) ----

@@ -4,6 +4,16 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone G.1 — Project-Scoped Outbox, Active Project Files & WebView2 Recording Reliability (2026-12-16)
+- **Project-Scoped Outbox, `fs.write` `OUTBOX/` Resolution & `/api/files` (`sidecar/index.js`, `sidecar/tools/builtin/fs.js`, `sidecar/observer.js`, `shared/events.js`):**
+  - Updated `GET /api/outbox`, `GET /api/outbox/:filename`, and `GET /api/outbox/file` to read strictly from the currently active project's isolated `OUTBOX/` directory (`activeProject.outboxDir`) while automatically migrating/surfacing any files written into `<activeProject>/workspace/OUTBOX/`.
+  - Updated `fs.js` and `runOnce` so relative `OUTBOX/...` tool paths resolve directly into `activeProject.outboxDir`, relative workspace paths default to `activeProject.workspaceDir`, and writes into `OUTBOX/` emit `outbox.updated` over SSE (`observer.js` + `shared/events.js`) so the TopBar badge and drawers refresh live.
+  - Added `GET /api/files` and `GET /api/files/raw` to list and serve active project `OUTBOX/` and `workspace/` files directly in the Inspector `Files` tab.
+- **Tauri WebView2 Screen Recording Fallback & 512 MB Binary Captures (`src-tauri/src/main.rs`, `frontend/src/components/CaptureControls.tsx`, `frontend/src/lib/api.ts`, `frontend/src/store/commandStore.ts`, `frontend/src/components/InspectorDrawer.tsx`, `sidecar/index.js`):**
+  - Enabled `--enable-features=GetDisplayMediaSet` on Windows WebView2 in `src-tauri/src/main.rs` and updated `CaptureControls.tsx` to seamlessly fall back to 60fps 3D Studio Canvas Recording (`canvas.captureStream(60)` / offscreen composite canvas with supported WebM VP9/VP8/default `MediaRecorder`) whenever `getDisplayMedia` is unavailable or rejected in Tauri WebView2—eliminating `"not available"` errors.
+  - Raised `POST /api/captures` binary payload limit to 512 MB using raw `application/octet-stream` uploads with `X-Filename` headers, and added HTTP `Range` (`206 Partial Content`) playback on `GET /api/captures/:filename`.
+  - Wired `outbox.updated` SSE hydration and `projectFiles` rendering inside `commandStore.ts` and `InspectorDrawer.tsx`.
+
 ### Milestone F.2 — Purge User-Facing StarNet Leaks & Fix Native Cereberus Project Provisioning (2026-12-16)
 - **Full User-Facing & LLM-Facing StarNet Purge (`sidecar/`, `shared/`, `frontend/app/`, `frontend/src/components/InspectorDrawer.tsx`, `sidecar/manual.js`):**
   - Replaced all user-facing and LLM-facing `"StarNet"` / `"STARNET"` prose strings across 225 files (system prompts, tool descriptions, personas, refusal/error messages, diagnostics, and Inspector workspace import copy) with **Cereberus**, while preserving internal legacy env/header compatibility and `workspace-candidates.js` migration paths.

@@ -3475,6 +3475,8 @@ fn build_main_window(
     #[cfg(windows)]
     let main_window = {
         let main_window = main_window.decorations(false).shadow(true);
+        // Enable Chromium WebView2 display/media capture support cleanly alongside any explicit caller override.
+        const MEDIA_CAPTURE_FLAGS: &str = "--enable-features=GetDisplayMediaSet";
         match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
             Ok(args) if !args.trim().is_empty() => {
                 // Tauri supplies its own WebView2 environment options, so the ambient
@@ -3486,9 +3488,14 @@ fn build_main_window(
                     &startup_log_path(app),
                     "webview-browser-args: explicit environment override forwarded",
                 );
-                main_window.additional_browser_args(&args)
+                let combined = if args.contains("GetDisplayMediaSet") {
+                    args
+                } else {
+                    format!("{args} {MEDIA_CAPTURE_FLAGS}")
+                };
+                main_window.additional_browser_args(&combined)
             }
-            _ => main_window,
+            _ => main_window.additional_browser_args(MEDIA_CAPTURE_FLAGS),
         }
     };
     let main_window = main_window.build()?;

@@ -408,6 +408,16 @@ export interface OutboxItem {
   bytes: number;
   mtimeMs: number;
   source: string;
+  projectId?: string;
+}
+
+export interface ProjectFileRecord {
+  name: string;
+  relPath: string;
+  scope: 'workspace' | 'outbox';
+  ext: string;
+  bytes: number;
+  mtimeMs: number;
 }
 
 export interface PlacedCapabilityModule {
