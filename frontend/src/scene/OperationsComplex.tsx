@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { BuildToolMode, FurnitureItem, FurnitureKind } from '../types/cerberus';
 import type { EnvironmentThemeConfig } from './themes';
 import type { FloorZoneDef } from './workspacePresets';
-import { getProceduralSurfaces } from './textures';
+import { getBrandMarkTexture, getProceduralSurfaces } from './textures';
 
 function ServerRackMesh({ isLight, accent }: { isLight: boolean; accent: string }) {
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -631,6 +631,48 @@ function FloorZoneOverlay({ zone, isLight }: { zone: FloorZoneDef; isLight: bool
   );
 }
 
+function CommandHubFloorCrest({ isLight, accent }: { isLight: boolean; accent: string }) {
+  const brandTex = useMemo(() => getBrandMarkTexture(), []);
+  return (
+    <group position={[0, 0.015, 3.05]}>
+      {/* Subtle architectural dark medallion inlay so neon crest stays legible in Daylight & Dark themes */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.002, 0]}>
+        <circleGeometry args={[1.28, 48]} />
+        <meshStandardMaterial
+          color={isLight ? '#0f172a' : '#050912'}
+          transparent
+          opacity={isLight ? 0.55 : 0.48}
+          depthWrite={false}
+        />
+      </mesh>
+      {/* Outer subtle cyan/violet crest bezel ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]}>
+        <ringGeometry args={[1.24, 1.3, 48]} />
+        <meshStandardMaterial
+          color={accent}
+          emissive={accent}
+          emissiveIntensity={isLight ? 0.65 : 1.15}
+          transparent
+          opacity={0.75}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+        />
+      </mesh>
+      {/* CEREBERUS Three-Headed Hound Architectural Floor Emblem */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.003, 0]}>
+        <planeGeometry args={[2.05, 2.05]} />
+        <meshBasicMaterial
+          map={brandTex}
+          transparent
+          opacity={isLight ? 0.88 : 0.78}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+    </group>
+  );
+}
+
 export function OperationsComplex({
   theme,
   zones,
@@ -756,6 +798,9 @@ export function OperationsComplex({
       {zones.map((z) => (
         <FloorZoneOverlay key={z.id} zone={z} isLight={theme.isLight} />
       ))}
+
+      {/* CEREBERUS Architectural Command Hub Floor Crest */}
+      <CommandHubFloorCrest isLight={theme.isLight} accent={theme.accentPrimary} />
 
       {/* Placed Architectural Furniture & Preset Items */}
       {items.map((item) => {

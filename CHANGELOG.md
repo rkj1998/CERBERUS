@@ -4,6 +4,16 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Custom Brand Identity Integration — CEREBERUS Neon Hound Emblem & Startup Splash (2026-12-16)
+- **Automated Brand Asset & Tauri Icon Pipeline (`scripts/build-brand-assets.mjs`, `frontend/public/brand/`, `src-tauri/icons/`):**
+  - Added reproducible Sharp-based asset builder (`scripts/build-brand-assets.mjs`) that keys the pure-black background of `frontend/public/cereberus-logo-raw.jpeg` to clean luminance/chroma alpha transparency with un-premultiplied cyan-to-violet neon glow.
+  - Generated high-DPI transparent `frontend/public/brand/cereberus-full.png` (full lockup), cropped 512×512 square `frontend/public/brand/cereberus-mark.png` (three-headed circuit hound emblem), `frontend/public/favicon.png`, and complete Tauri desktop icons (`32x32.png`, `64x64.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, and multi-frame Windows `icon.ico`).
+- **UI Brand Placement & Startup Splash Screen (`TopBar.tsx`, `StartupSplash.tsx`, `MissionHomeModal.tsx`, `App.tsx`, `frontend/index.html`, `src-tauri/tauri.conf.json`, `src-tauri/src/main.rs`):**
+  - Replaced plain text brand labels in `TopBar.tsx` and `MissionHomeModal.tsx` with the `cereberus-mark.png` emblem + cyan-to-violet gradient **CEREBERUS** wordmark lockup, and updated browser `<title>`, favicon, and Tauri window/product titles to **CEREBERUS**.
+  - Added `StartupSplash.tsx` displaying `cereberus-full.png` with an ambient cyan/violet radial aura, live sidecar health & SSE connection progress bar, smooth auto-dismiss once telemetry connects, and instant click-to-skip.
+- **3D Command Hub Floor Crest & Core Hologram (`OperationsComplex.tsx`, `CentralCore.tsx`, `textures.ts`):**
+  - Rendered `cereberus-mark.png` as a glowing architectural floor medallion inlay in the **COMMAND HUB** and as a floating translucent hologram emblem inside the **CEREBERUS CORE** containment shroud alongside an emblem-accented core telemetry badge.
+
 ### Milestone D — Center Decision Stage, Human-Readable Activity Feed & Executive Overview (2026-12-16)
 - **Human-Readable Tool Feed & Dev Logs Toggle (`frontend/src/components/TranscriptCards.tsx`, `InspectorDrawer.tsx`, `store/commandStore.ts`):**
   - Replaced raw JSON tool dumps (`TODO {"todos":...}`, `FS READ {"path":...}`, `SUB-AGENT HANDOFF {"workers":...}`) in the default Transcript view with clean, plain-English activity rows (`Read INV-2026-8841.csv`, `Updated task checklist (3 items)`, `Queried ERP purchase orders (PO-4019)`, `Delegated verification to AUDITOR`) featuring action icons, duration pills, and status badges.

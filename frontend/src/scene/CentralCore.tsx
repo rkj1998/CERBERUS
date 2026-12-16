@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { BudgetSnapshot, PermissionsSnapshot } from '../types/cerberus';
+import { getBrandMarkTexture } from './textures';
 
 interface CentralCoreProps {
   healthOk: boolean;
@@ -25,7 +26,9 @@ export function CentralCore({
   const midRingRef = useRef<THREE.Mesh>(null);
   const innerRingRef = useRef<THREE.Mesh>(null);
   const crystalRef = useRef<THREE.Mesh>(null);
+  const holoCrestRef = useRef<THREE.Mesh>(null);
   const wellMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const brandTex = useMemo(() => getBrandMarkTexture(), []);
 
   const accentHex = !healthOk
     ? '#ef4444'
@@ -58,6 +61,10 @@ export function CentralCore({
     if (crystalRef.current) {
       crystalRef.current.rotation.y += delta * 0.26;
       crystalRef.current.position.y = 1.62 + Math.sin(t * 1.5) * 0.06;
+    }
+    if (holoCrestRef.current) {
+      holoCrestRef.current.rotation.y = Math.sin(t * 0.45) * 0.35;
+      holoCrestRef.current.position.y = 1.66 + Math.sin(t * 1.5 + 0.6) * 0.05;
     }
     if (wellMatRef.current) {
       wellMatRef.current.emissiveIntensity =
@@ -175,10 +182,28 @@ export function CentralCore({
         />
       </mesh>
 
+      {/* Central Core Hologram Brand Emblem inside containment shroud */}
+      <mesh ref={holoCrestRef} position={[0, 1.66, 0.56]}>
+        <planeGeometry args={[1.18, 1.18]} />
+        <meshBasicMaterial
+          map={brandTex}
+          transparent
+          opacity={0.92}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+
       {/* Floating telemetry label */}
       <Html position={[0, 3.15, 0]} center distanceFactor={14} zIndexRange={[10, 0]}>
-        <div className="pointer-events-none select-none rounded-md border border-slate-600/70 bg-[#080c14]/82 px-2.5 py-1 text-center font-mono text-[10px] tracking-wider text-slate-200 shadow-lg backdrop-blur-md">
-          <div className="font-semibold text-slate-100">CERBERUS CORE</div>
+        <div className="pointer-events-none select-none rounded-md border border-slate-600/70 bg-[#080c14]/86 px-2.5 py-1 text-center font-mono text-[10px] tracking-wider text-slate-200 shadow-lg backdrop-blur-md">
+          <div className="flex items-center justify-center gap-1.5 font-semibold text-slate-100">
+            <img src="/brand/cereberus-mark.png" alt="" className="h-3.5 w-3.5 object-contain" />
+            <span className="bg-gradient-to-r from-cyan-300 via-sky-200 to-violet-400 bg-clip-text text-transparent">
+              CEREBERUS CORE
+            </span>
+          </div>
           <div className="text-[9px] text-slate-400">
             ${budget.spentTodayUsd.toFixed(4)} · {policyLabel}
           </div>

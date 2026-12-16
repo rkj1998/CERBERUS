@@ -163,3 +163,15 @@ export function getProceduralSurfaces(): ProceduralSurfaceSet {
   };
   return cached;
 }
+
+let cachedBrandMarkTex: THREE.Texture | null = null;
+
+export function getBrandMarkTexture(): THREE.Texture {
+  if (cachedBrandMarkTex) return cachedBrandMarkTex;
+  const loader = new THREE.TextureLoader();
+  const tex = loader.load('/brand/cereberus-mark.png');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cachedBrandMarkTex = tex;
+  return tex;
+}
