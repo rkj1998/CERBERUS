@@ -23278,8 +23278,9 @@ async function getProviderQuickOptions() {
   };
 }
 
-function executeProvisionCrewAndRooms(spec) {
+function executeProvisionCrewAndRooms(spec, opts) {
   const s = spec || {};
+  const runEmit = opts && typeof opts.emit === 'function' ? opts.emit : null;
   const rawAgents = Array.isArray(s.agents) ? s.agents.slice(0, 8) : [];
   if (!rawAgents.length) return { ok: false, error: 'At least one agent is required.' };
 
@@ -23417,40 +23418,59 @@ function executeProvisionCrewAndRooms(spec) {
     updatedAt: new Date().toISOString(),
   });
 
-  try {
-    observer.publish('roster.updated', {
-      reason: 'provision_crew_and_rooms',
-      projectId: activeProjectId,
-      agentsCount: agentRoster.size,
-      provisionedCount: provisioned.length,
-      agents: liveRosterList,
-    });
-  } catch (_) {}
-  try {
-    observer.publish('workspace.updated', {
-      reason: 'provision_crew_and_rooms',
-      projectId: activeProjectId,
-      theme: savedLayout.theme,
-      preset: savedLayout.preset,
-      agentsCount: agentRoster.size,
-      itemsCount: mergedItems.length,
-    });
-  } catch (_) {}
+  const projectSummary = {
+    id: activeProjectId,
+    name: (activeProject && activeProject.name) || 'Default Command Workspace',
+    activeSessionId: (activeProject && activeProject.activeSessionId) || '',
+    theme: savedLayout.theme,
+    preset: savedLayout.preset,
+    agentsCount: liveRosterList.length,
+  };
+  const rosterEventPayload = {
+    reason: 'provision_crew_and_rooms',
+    projectId: activeProjectId,
+    project: projectSummary,
+    agentsCount: liveRosterList.length,
+    provisionedCount: provisioned.length,
+    roster: liveRosterList,
+    agents: liveRosterList,
+    layout: savedLayout,
+  };
+  const workspaceEventPayload = {
+    reason: 'provision_crew_and_rooms',
+    projectId: activeProjectId,
+    project: projectSummary,
+    theme: savedLayout.theme,
+    preset: savedLayout.preset,
+    agentsCount: liveRosterList.length,
+    itemsCount: mergedItems.length,
+    roster: liveRosterList,
+    layout: savedLayout,
+  };
+  try { observer.publish('roster.updated', rosterEventPayload); } catch (_) {}
+  try { observer.publish('workspace.updated', workspaceEventPayload); } catch (_) {}
+  if (runEmit) {
+    try { runEmit('roster.updated', rosterEventPayload); } catch (_) {}
+    try { runEmit('workspace.updated', workspaceEventPayload); } catch (_) {}
+  }
 
   return {
     ok: true,
     projectId: activeProjectId,
+    project: projectSummary,
     orchestrationPattern: s.orchestrationPattern || 'supervisor',
     provisionedCount: provisioned.length,
-    totalCrewCount: agentRoster.size,
+    totalCrewCount: liveRosterList.length,
+    roster: liveRosterList,
     provisioned,
     agents: provisioned,
     layout: savedLayout,
   };
 }
 
-function executeModifyWorkspaceBuild(spec) {
+function executeModifyWorkspaceBuild(spec, opts) {
   const s = spec || {};
+  const runEmit = opts && typeof opts.emit === 'function' ? opts.emit : null;
   const activeProject = (() => { try { return getProjectManager().getActiveProject(); } catch (_) { return null; } })();
   const activeProjectId = (activeProject && activeProject.id) || 'default';
   const prev = readWorkspaceLayout();
@@ -23495,17 +23515,31 @@ function executeModifyWorkspaceBuild(spec) {
     items,
     updatedAt: new Date().toISOString(),
   });
-  try {
-    observer.publish('workspace.updated', {
-      reason: 'modify_workspace_build',
-      projectId: activeProjectId,
-      theme: saved.theme,
-      preset: saved.preset,
-      agentsCount: agentRoster.size,
-      itemsCount: Array.isArray(saved.items) ? saved.items.length : 0,
-    });
-  } catch (_) {}
-  return { ok: true, projectId: activeProjectId, layout: saved };
+  const liveRosterList = [...agentRoster].map(([id, rec]) => formatRosterAgentPublic(id, rec));
+  const projectSummary = {
+    id: activeProjectId,
+    name: (activeProject && activeProject.name) || 'Default Command Workspace',
+    activeSessionId: (activeProject && activeProject.activeSessionId) || '',
+    theme: saved.theme,
+    preset: saved.preset,
+    agentsCount: liveRosterList.length,
+  };
+  const workspaceEventPayload = {
+    reason: 'modify_workspace_build',
+    projectId: activeProjectId,
+    project: projectSummary,
+    theme: saved.theme,
+    preset: saved.preset,
+    agentsCount: liveRosterList.length,
+    itemsCount: Array.isArray(saved.items) ? saved.items.length : 0,
+    roster: liveRosterList,
+    layout: saved,
+  };
+  try { observer.publish('workspace.updated', workspaceEventPayload); } catch (_) {}
+  if (runEmit) {
+    try { runEmit('workspace.updated', workspaceEventPayload); } catch (_) {}
+  }
+  return { ok: true, projectId: activeProjectId, project: projectSummary, roster: liveRosterList, layout: saved };
 }
 
 async function handleElicitationSubmit(req, res) {
@@ -27572,8 +27606,8 @@ async function runOnceCore(o) {
         }));
       return { defaultProvider, defaultModel, providers };
     },
-    provisionCrew: async (args) => executeProvisionCrewAndRooms(args),
-    modifyBuild: async (args) => executeModifyWorkspaceBuild(args),
+    provisionCrew: async (args) => executeProvisionCrewAndRooms(args, { emit }),
+    modifyBuild: async (args) => executeModifyWorkspaceBuild(args, { emit }),
   }).register(registry);
   // session.list/create/focus: the LEAD's session verbs, over the same station bridge dispatch's resolver
   // uses. Same 'orchestrator' capability gate as team.* — conferred on the lead run only, so a delegated

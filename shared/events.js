@@ -195,8 +195,13 @@
       orchestrationPattern: str, roomLayout: str, approvalMode: str, defaultProvider: str, defaultModel: str,
       agents: { type: 'array' }, availableProviders: { type: 'array' }, createdAt: num
     }),
+    'roster.updated': obj(['reason'], {
+      reason: str, projectId: str, agentsCount: int, provisionedCount: int,
+      roster: { type: 'array' }, agents: { type: 'array' }, layout: { type: 'object' }, project: { type: 'object' }
+    }),
     'workspace.updated': obj(['reason'], {
-      reason: str, theme: str, preset: str, agentsCount: int, itemsCount: int
+      reason: str, projectId: str, theme: str, preset: str, agentsCount: int, itemsCount: int,
+      roster: { type: 'array' }, layout: { type: 'object' }, project: { type: 'object' }
     }),
     'object.place': obj(['room', 'objectType', 'instanceId'], { room: str, objectType: str, instanceId: str }),
     'object.reclaim': obj(['room', 'objectType', 'instanceId'], { room: str, objectType: str, instanceId: str }),

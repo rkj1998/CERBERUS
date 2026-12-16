@@ -222,13 +222,24 @@ function makeOverseerProvisioningTools(deps) {
           };
         }
         const agents = Array.isArray(res.provisioned) ? res.provisioned : [];
+        const fullRoster = Array.isArray(res.roster) ? res.roster : agents;
         const payload = {
           ok: true,
           projectId: res.projectId || 'default',
+          project: res.project || null,
           orchestrationPattern: res.orchestrationPattern || 'supervisor',
           provisionedCount: agents.length,
-          totalCrewCount: res.totalCrewCount || agents.length + 1,
+          totalCrewCount: res.totalCrewCount || fullRoster.length,
           agents: agents.map((a) => ({
+            agentId: a.agentId,
+            callsign: a.name || a.agentId,
+            role: a.role,
+            provider: a.provider,
+            model: a.model,
+            avatarId: a.avatarId,
+            baySlot: a.baySlot,
+          })),
+          roster: fullRoster.map((a) => ({
             agentId: a.agentId,
             callsign: a.name || a.agentId,
             role: a.role,
@@ -304,6 +315,7 @@ function makeOverseerProvisioningTools(deps) {
         const payload = {
           ok: true,
           projectId: res.projectId || 'default',
+          project: res.project || null,
           layout: res.layout || null,
         };
         return {

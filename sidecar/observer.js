@@ -95,14 +95,32 @@ function observerView(name, payload, ctx) {
     case 'elicitation_form': {
       return Object.assign(base, p);
     }
-    case 'workspace.updated': {
-      return Object.assign(base, {
+    case 'roster.updated': {
+      const v = Object.assign(base, {
         reason: str(p.reason),
+        projectId: str(p.projectId),
+        agentsCount: num(p.agentsCount),
+        provisionedCount: num(p.provisionedCount),
+      });
+      if (Array.isArray(p.roster)) v.roster = p.roster;
+      else if (Array.isArray(p.agents)) v.roster = p.agents;
+      if (p.layout && typeof p.layout === 'object') v.layout = p.layout;
+      if (p.project && typeof p.project === 'object') v.project = p.project;
+      return v;
+    }
+    case 'workspace.updated': {
+      const v = Object.assign(base, {
+        reason: str(p.reason),
+        projectId: str(p.projectId),
         theme: str(p.theme),
         preset: str(p.preset),
         agentsCount: num(p.agentsCount),
         itemsCount: num(p.itemsCount),
       });
+      if (Array.isArray(p.roster)) v.roster = p.roster;
+      if (p.layout && typeof p.layout === 'object') v.layout = p.layout;
+      if (p.project && typeof p.project === 'object') v.project = p.project;
+      return v;
     }
     case 'cache.hit': {
       return Object.assign(base, {
