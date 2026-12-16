@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bot, Check, Pencil, Plus, Shield, Trash2, Users, X } from 'lucide-react';
+import { Bot, Check, Palette, Pencil, Plus, Shield, Trash2, Users, X } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import type { AgentNode, ReasoningEffort } from '../types/cerberus';
+import { AVATAR_ARCHETYPES, AVATAR_SWATCHES, resolveAvatarArchetype } from '../scene/avatarCatalog';
+import { AvatarPreviewCanvas } from '../scene/CrewAvatar';
 import { ModelCatalogPicker } from './ModelCatalogPicker';
 
 const ROLE_PRESETS = [
@@ -58,6 +60,8 @@ export function CrewBuilderModal() {
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('');
+  const [avatarId, setAvatarId] = useState('commander');
+  const [avatarColor, setAvatarColor] = useState('#38bdf8');
   const [approvalMode, setApprovalMode] = useState<'ask' | 'auto' | 'full'>('ask');
   const [executionProfile, setExecutionProfile] = useState<ProfileValue>('trusted-project');
   const [capabilities, setCapabilities] = useState<string[]>(['cabinet', 'mcp', 'outbox', 'delegation']);
@@ -81,6 +85,8 @@ export function CrewBuilderModal() {
     setProvider('');
     setModel('');
     setReasoningEffort('');
+    setAvatarId('commander');
+    setAvatarColor('#38bdf8');
     setApprovalMode('ask');
     setExecutionProfile('trusted-project');
     setCapabilities(['cabinet', 'mcp', 'outbox', 'delegation']);
@@ -92,9 +98,12 @@ export function CrewBuilderModal() {
     setName(agent.label || agent.agentId);
     setRole(agent.role || (agent.agentId === 'agent' ? 'Primary Orchestrator' : ''));
     setPersona(agent.persona || '');
+    const arch = resolveAvatarArchetype(agent.avatarId, agent.agentId);
     setProvider(agent.provider || '');
     setModel(agent.model || '');
     setReasoningEffort(agent.reasoningEffort || '');
+    setAvatarId(agent.avatarId || arch.id);
+    setAvatarColor(agent.avatarColor || arch.defaultAccent);
     setApprovalMode(agent.approvalMode || 'ask');
     setExecutionProfile(normalizeUiProfile(agent.executionProfile));
     setCapabilities(defaultCapsForAgent(agent));
@@ -115,6 +124,8 @@ export function CrewBuilderModal() {
           provider,
           model: model.trim(),
           reasoningEffort,
+          avatarId,
+          avatarColor,
           approvalMode,
           executionProfile,
           capabilities,
@@ -139,6 +150,8 @@ export function CrewBuilderModal() {
           provider: provider || undefined,
           model: model.trim() || undefined,
           reasoningEffort: reasoningEffort || undefined,
+          avatarId,
+          avatarColor,
           approvalMode,
           executionProfile,
           capabilities,
@@ -269,6 +282,60 @@ export function CrewBuilderModal() {
                       ))}
                     </select>
                   </label>
+                </div>
+
+                {/* Live Character & Style Creator with Rotating 3D Preview */}
+                <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-950/55 p-3 sm:grid-cols-5">
+                  <div className="sm:col-span-2">
+                    <AvatarPreviewCanvas avatarId={avatarId} avatarColor={avatarColor} />
+                  </div>
+                  <div className="space-y-2 sm:col-span-3">
+                    <div className="flex items-center justify-between font-mono text-[10px] text-slate-300">
+                      <span className="inline-flex items-center gap-1 uppercase tracking-wider">
+                        <Palette className="h-3 w-3 text-cyan-400" />
+                        Character Archetype (12)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {AVATAR_ARCHETYPES.map((arch) => {
+                        const active = avatarId === arch.id;
+                        return (
+                          <button
+                            key={arch.id}
+                            type="button"
+                            onClick={() => setAvatarId(arch.id)}
+                            className={`truncate rounded-lg border px-1.5 py-1 font-mono text-[9.5px] transition ${
+                              active
+                                ? 'border-cyan-400/70 bg-cyan-500/20 font-semibold text-cyan-100'
+                                : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                            }`}
+                          >
+                            {arch.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="font-mono text-[9.5px] uppercase text-slate-400">Accent Swatch</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {AVATAR_SWATCHES.map((sw) => {
+                          const active = avatarColor.toLowerCase() === sw.hex.toLowerCase();
+                          return (
+                            <button
+                              key={sw.id}
+                              type="button"
+                              title={sw.label}
+                              onClick={() => setAvatarColor(sw.hex)}
+                              style={{ backgroundColor: sw.hex }}
+                              className={`h-4 w-4 rounded-full transition ${
+                                active ? 'scale-110 ring-2 ring-white ring-offset-1 ring-offset-slate-950' : 'opacity-75 hover:opacity-100'
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Live Searchable Model Catalog Picker for Specialist */}

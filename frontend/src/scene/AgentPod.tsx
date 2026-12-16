@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { AgentNode, AgentTransit, AgentVisualState } from '../types/cerberus';
-import { AgentUnit } from './AgentUnit';
+import { CrewAvatar } from './CrewAvatar';
 import { getProceduralSurfaces } from './textures';
 
 interface AgentPodProps {
@@ -248,10 +248,14 @@ export function AgentPod({ agent, position, selected, transit, transitTargetPos,
         </mesh>
       </group>
 
-      {/* Living 3D Agent Unit stationed at console (walks illuminated paths on real tool/workitem events) */}
-      <AgentUnit
+      {/* Stylized articulated 3D crew avatar seated at workstation (walks floor paths on live tool/workitem events) */}
+      <CrewAvatar
+        agentId={agent.agentId}
+        avatarId={agent.avatarId}
+        avatarColor={agent.avatarColor}
         homePos={position}
         visualState={agent.visualState}
+        lastCompletedAt={agent.lastCompletedAt}
         transit={transit}
         targetPos={transitTargetPos}
       />
