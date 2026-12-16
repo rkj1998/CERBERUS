@@ -25924,6 +25924,9 @@ async function handleRun(req, res) {
         if (fields && fields.outsideContent === true) row.outsideContent = true;   // additive: the card offers no Always (promptConsent)
         say('permission.prompt', row);
         observer.publish('permission.prompt', row, { runId, agentId, streamId: streamId || '' });   // a watching terminal sees the ask too
+        try {
+          maybeEmitApprovalRequestedForPrompt({ row, runId, agentId, say });
+        } catch (_) {}
         // CEREBERUS REMOTE: index the prompt so a paired phone can answer it too. A phone answer resolves the same
         // finisher and then tells this run's page (permission.response on its own stream), so the floor stops
         // waiting on a question somebody already answered elsewhere.
@@ -30587,6 +30590,23 @@ async function runOnceCore(o) {
         effectVerdict: finalCompletionEvidence.effectVerdict
       }));
       bufferedTaskEnd = null;
+    }
+    // Milestone K: Auto-emit approval.requested whenever OVERSEER pauses with a summary table or staged
+    // deliverables asking for confirmation before writing/committing to OUTBOX/, so Center Decision Stage auto-pops.
+    if (!o.delegatedBy && !internal && result && Array.isArray(result.messages)) {
+      try {
+        let finalReply = '';
+        for (let i = result.messages.length - 1; i >= 0; i--) {
+          const m = result.messages[i];
+          if (m && m.role === 'assistant' && typeof m.content === 'string' && m.content.trim()) {
+            finalReply = m.content;
+            break;
+          }
+        }
+        if (finalReply) {
+          maybeEmitOutboxApprovalFromSummary({ agentId, runId, replyText: finalReply, emit });
+        }
+      } catch (_) {}
     }
   } catch (error) {
     // Keep the execution's own failure if its strict private observation also fails.
@@ -35829,6 +35849,7 @@ async function capturePlaywrightScreenshotAsync(entry, emit) {
         screenshotDataUrl: 'data:image/jpeg;base64,' + buf.toString('base64'),
       });
       upsertBrowserActivityEntry(updated);
+      try { chanEmit('browser.activity', updated); } catch (_) {}
       try { observer.publish('browser.activity', updated, { agentId: updated.agentId, runId: updated.runId }); } catch (_) {}
       try { if (typeof emit === 'function') emit('browser.activity', updated); } catch (_) {}
     }
@@ -35871,6 +35892,7 @@ function beginBrowserActivityTelemetry(toolName, call, agentId, runId, emit) {
     ts: Date.now(),
   };
   upsertBrowserActivityEntry(entry);
+  try { chanEmit('browser.activity', entry); } catch (_) {}
   try { observer.publish('browser.activity', entry, { agentId: entry.agentId, runId: entry.runId }); } catch (_) {}
   try { if (typeof emit === 'function') emit('browser.activity', entry); } catch (_) {}
   return { entry, startedAt: Date.now() };
@@ -35894,6 +35916,7 @@ function finishBrowserActivityTelemetry(meta, result, emit) {
     ts: Date.now(),
   });
   upsertBrowserActivityEntry(updated);
+  try { chanEmit('browser.activity', updated); } catch (_) {}
   try { observer.publish('browser.activity', updated, { agentId: updated.agentId, runId: updated.runId }); } catch (_) {}
   try { if (typeof emit === 'function') emit('browser.activity', updated); } catch (_) {}
 
@@ -35951,6 +35974,104 @@ function handleBrowserSessionClear(_req, res) {
   } catch (e) {
     return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
   }
+}
+
+// ---- Milestone K: Auto-Trigger Center Decision Stage via `approval.requested` ----
+function extractOutboxTargetFiles(text) {
+  const src = String(text || '');
+  const found = [];
+  const seen = new Set();
+  const re = /(?:OUTBOX\/[A-Za-z0-9._/-]+\.(?:pdf|csv|md|html|json|txt|xlsx|docx)|[A-Za-z0-9._-]+\.(?:pdf|csv|md|html|json))/gi;
+  let m;
+  while ((m = re.exec(src)) !== null && found.length < 10) {
+    const raw = m[0].trim();
+    const norm = /^outbox\//i.test(raw) ? ('OUTBOX/' + raw.slice(7)) : raw;
+    const key = norm.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      found.push(norm);
+    }
+  }
+  return found;
+}
+
+function maybeEmitApprovalRequestedForPrompt({ row, runId, agentId, say }) {
+  if (!row || !row.tool) return;
+  const toolLow = String(row.tool || '').toLowerCase();
+  const argsText = String(row.argsSummary || '');
+  const isDocOrOutboxTool =
+    toolLow === 'render_pdf' ||
+    toolLow === 'render.pdf' ||
+    ((toolLow === 'fs.write' || toolLow === 'fs_write') && /outbox|\.(?:pdf|csv|md|html|json)\b/i.test(argsText));
+  if (!isDocOrOutboxTool) return;
+
+  const pm = getProjectManager();
+  const activeProj = pm ? pm.getActiveProject() : { id: 'default' };
+  const rec = agentRoster.get(agentId) || {};
+  const agentLabel = String(rec.name || (agentId === 'agent' ? 'OVERSEER' : agentId || 'OVERSEER')).toUpperCase();
+  const targetFiles = extractOutboxTargetFiles(argsText);
+  const card = {
+    id: 'apr_' + crypto.randomBytes(4).toString('hex'),
+    projectId: activeProj.id || 'default',
+    agentId: String(agentId || 'agent'),
+    agentLabel,
+    runId: String(runId || ''),
+    promptId: String(row.promptId || ''),
+    tool: String(row.tool || ''),
+    scope: String(row.scope || 'write'),
+    title: targetFiles.length
+      ? `Approve Deliverable Commit (${targetFiles[0]})`
+      : 'Approve Staged Outbox Deliverable',
+    summary: `Paused at zero-trust approval gate before executing ${row.tool}.`,
+    markdown: '',
+    targetFiles,
+    actionLabel: 'Approve & Commit to Outbox',
+    ts: Date.now(),
+  };
+  try { if (typeof say === 'function') say('approval.requested', card); } catch (_) {}
+  try { chanEmit('approval.requested', card); } catch (_) {}
+  try { observer.publish('approval.requested', card, { runId, agentId }); } catch (_) {}
+}
+
+function maybeEmitOutboxApprovalFromSummary({ agentId, runId, replyText, emit }) {
+  const txt = String(replyText || '').trim();
+  if (txt.length < 40) return;
+  const asksConfirmation = /\b(approve|approval|confirm|proceed|commit|go ahead|ready to (?:write|save|commit|publish|generate|export)|before writing|awaiting (?:your )?(?:approval|confirmation)|would you like me to (?:write|save|commit|publish|generate|export))\b/i.test(txt);
+  const mentionsOutboxOrDeliverables =
+    /\bOUTBOX\b/i.test(txt) ||
+    /\|\s*-{2,}\s*\|/.test(txt) ||
+    /\b(deliverables?|staged|reconcil|held back|variance|summary table|literature review|pdf|csv)\b/i.test(txt);
+  if (!asksConfirmation || !mentionsOutboxOrDeliverables) return;
+
+  const pm = getProjectManager();
+  const activeProj = pm ? pm.getActiveProject() : { id: 'default' };
+  const rec = agentRoster.get(agentId) || {};
+  const agentLabel = String(rec.name || (agentId === 'agent' ? 'OVERSEER' : agentId || 'OVERSEER')).toUpperCase();
+  const targetFiles = extractOutboxTargetFiles(txt);
+  const isOutboxIntent = /\bOUTBOX\b/i.test(txt) || targetFiles.length > 0;
+  const card = {
+    id: 'apr_' + crypto.randomBytes(4).toString('hex'),
+    projectId: activeProj.id || 'default',
+    agentId: String(agentId || 'agent'),
+    agentLabel,
+    runId: String(runId || ''),
+    promptId: '',
+    tool: isOutboxIntent ? 'outbox.commit' : 'decision.review',
+    scope: 'write',
+    title: isOutboxIntent
+      ? 'Review Staged Summary Before Committing to OUTBOX/'
+      : 'Executive Decision & Approval Summary',
+    summary: targetFiles.length
+      ? `Ready to commit ${targetFiles.length} deliverable${targetFiles.length === 1 ? '' : 's'} to OUTBOX/.`
+      : 'OVERSEER paused for operator review and approval.',
+    markdown: txt.slice(0, 16000),
+    targetFiles,
+    actionLabel: isOutboxIntent ? 'Approve & Commit to Outbox' : 'Approve & Continue',
+    ts: Date.now(),
+  };
+  try { if (typeof emit === 'function') emit('approval.requested', card); } catch (_) {}
+  try { chanEmit('approval.requested', card); } catch (_) {}
+  try { observer.publish('approval.requested', card, { runId, agentId }); } catch (_) {}
 }
 
 function handleCaptureFile(req, res, paramFilename) {
@@ -36067,6 +36188,28 @@ function getErpRuntime() {
       if (!pendingByRun.has(runId)) pendingByRun.set(runId, new Map());
       pendingByRun.get(runId).set(promptId, finish);
       try { chanEmit('permission.prompt', { promptId, runId, agentId, tool, scope, argsSummary }); } catch (_) {}
+      try {
+        const activeProj = getProjectManager().getActiveProject();
+        const targetFiles = extractOutboxTargetFiles(argsSummary);
+        const card = {
+          id: 'apr_' + crypto.randomBytes(4).toString('hex'),
+          projectId: (activeProj && activeProj.id) || 'default',
+          agentId: String(agentId || 'agent'),
+          agentLabel: String((agentRoster.get(agentId) || {}).name || (agentId === 'agent' ? 'OVERSEER' : agentId || 'OVERSEER')).toUpperCase(),
+          runId: String(runId || ''),
+          promptId: String(promptId || ''),
+          tool: String(tool || 'erp.commit'),
+          scope: String(scope || 'write'),
+          title: 'Review & Approve Staged Ledger / Outbox Commit',
+          summary: String(argsSummary || 'Zero-trust approval gate paused before committing staged output.'),
+          markdown: '',
+          targetFiles,
+          actionLabel: 'Approve & Commit to Outbox',
+          ts: Date.now(),
+        };
+        try { chanEmit('approval.requested', card); } catch (_) {}
+        observer.publish('approval.requested', card, { runId, agentId });
+      } catch (_) {}
     },
     recordRun: (row) => {
       erpAuditRows.unshift(row);
@@ -36200,12 +36343,25 @@ function handleOutboxFile(req, res, paramFilename) {
       });
       return fs.createReadStream(abs).pipe(res);
     }
+    const ext = path.extname(safeName).toLowerCase();
+    if (ext === '.pdf') {
+      const buf = fs.readFileSync(abs);
+      const pageMatches = buf.toString('latin1').match(/\/Type\s*\/Page\b/g);
+      const pages = pageMatches ? pageMatches.length : 1;
+      return respondJson(res, 200, {
+        ok: true,
+        projectId,
+        name: raw,
+        ext,
+        content: `PDF Deliverable: ${safeName}\nSize: ${(buf.length / 1024).toFixed(1)} KB · Pages: ${pages}\n\nClick Download above to open this multi-page PDF document.`,
+      });
+    }
     const content = fs.readFileSync(abs, 'utf8').slice(0, 262144);
     return respondJson(res, 200, {
       ok: true,
       projectId,
       name: raw,
-      ext: path.extname(safeName).toLowerCase(),
+      ext,
       content,
     });
   } catch (e) {

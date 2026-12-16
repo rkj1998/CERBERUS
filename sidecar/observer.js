@@ -161,6 +161,23 @@ function observerView(name, payload, ctx) {
       }
       return v;
     }
+    case 'approval.requested': {
+      const v = Object.assign(base, {
+        id: str(p.id),
+        projectId: str(p.projectId),
+        agentLabel: str(p.agentLabel || p.agentId || 'OVERSEER'),
+        promptId: str(p.promptId),
+        tool: str(p.tool),
+        scope: str(p.scope || 'write'),
+        title: str(p.title || 'Approval Required — Commit to Outbox').slice(0, 200),
+        summary: str(p.summary).slice(0, 600),
+        markdown: typeof p.markdown === 'string' ? p.markdown.slice(0, 16000) : '',
+        actionLabel: str(p.actionLabel || 'Approve & Commit to Outbox').slice(0, 80),
+        ts: num(p.ts) || Date.now(),
+      });
+      if (Array.isArray(p.targetFiles)) v.targetFiles = p.targetFiles.slice(0, 12).map((f) => str(f).slice(0, 180));
+      return v;
+    }
     case 'agent.thinking': {
       const v = Object.assign(base, {
         delta: typeof p.delta === 'string' ? p.delta.slice(0, 4000) : '',

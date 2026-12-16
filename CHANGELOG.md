@@ -4,6 +4,15 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone K — Native `render_pdf` Publisher, Clean Math/Table Typesetting & Auto-Trigger Center Decision Stage (2026-12-16)
+- **Built-In `render_pdf` Tool (`sidecar/tools/builtin/render-pdf.js`, `sidecar/capability/registry.js`, `sidecar/index.js`):**
+  - Added native `render_pdf` under the `cabinet` capability grant so both **OVERSEER** and specialist document/editor agents (`LATEX-EDITOR`, `REPORT-SYNTHESIZER`) can convert Markdown, HTML, or existing workspace files directly into styled multi-page PDFs inside `<activeProject>/OUTBOX/<filename>.pdf` via headless Microsoft Edge/Google Chrome (`--print-to-pdf`, with Python `weasyprint`/`reportlab` fallback).
+  - Automatically normalizes raw `$...$` and `$$...$$` LaTeX math delimiters into clean Unicode typography (`p = .8`, `≥`, `≤`, `×`, `±`, Greek letters, superscripts/subscripts) while preserving currency figures (`$1,250`), and adapts table typography + auto-landscape page orientation (`>= 7` columns) with `word-break: normal; overflow-wrap: break-word` so wide tables never break mid-word.
+  - Updated `GET /api/outbox/:filename` to serve clean PDF metadata (`Size` + `Pages`) in the Staged Deliverables preview while preserving binary PDF downloads.
+- **Auto-Trigger Center Decision Stage via `approval.requested` (`shared/events.js`, `sidecar/observer.js`, `sidecar/index.js`, `frontend/src/types/cerberus.ts`, `frontend/src/store/commandStore.ts`, `frontend/src/components/DecisionStageModal.tsx`):**
+  - Added structured `approval.requested` SSE events emitted over `/api/channels/events` (`chanEmit`) and `/api/observe` whenever OVERSEER pauses with an Outbox/deliverable approval summary, hits an Outbox/PDF `permission.prompt`, or pauses at an ERP ledger approval gate (and mirrored `browser.activity` onto `chanEmit` for real-time Live Browser updates).
+  - Wired `DecisionStageModal.tsx` and `commandStore.ts` to auto-open on `approval.requested` displaying the full-width summary table, extracted target Outbox file pills, and a one-click **`Approve & Commit to Outbox`** button.
+
 ### Milestone J — RFC-4180 CSV Auto-Sanitization, Provisioned Smart Cache & Sub-Agent Reasoning Trace Capture (2026-12-16)
 - **RFC-4180 `.csv` Auto-Validation & Sanitization on `fs_write` (`sidecar/tools/builtin/csv-sanitizer.js`, `sidecar/tools/builtin/fs.js`):**
   - Added `sanitizeCsvRfc4180()` wired automatically into `fs.write` whenever the target path ends with `.csv` (including all `OUTBOX/*.csv` deliverables).

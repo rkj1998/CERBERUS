@@ -44,7 +44,12 @@ export function DecisionStageModal() {
   const [previewText, setPreviewText] = useState<string>('');
   const [previewBusy, setPreviewBusy] = useState(false);
 
-  const pendingApproval = store.approvals.find((a) => a.kind === 'permission') || store.approvals[0] || null;
+  const approvalRequest = store.activeApprovalRequest;
+  const pendingApproval =
+    (approvalRequest?.promptId && store.approvals.find((a) => a.promptId === approvalRequest.promptId)) ||
+    store.approvals.find((a) => a.kind === 'permission') ||
+    store.approvals[0] ||
+    null;
 
   const latestAssistant = useMemo(() => {
     for (let i = store.transcript.length - 1; i >= 0; i--) {
@@ -54,21 +59,35 @@ export function DecisionStageModal() {
     return null;
   }, [store.transcript]);
 
+  const activeSummaryMarkdown = useMemo(() => {
+    if (approvalRequest && approvalRequest.markdown.trim()) return approvalRequest.markdown;
+    return latestAssistant ? latestAssistant.text : '';
+  }, [approvalRequest, latestAssistant]);
+
   const activeAgent =
     (pendingApproval && store.agents[pendingApproval.agentId]) ||
+    (approvalRequest && store.agents[approvalRequest.agentId]) ||
     (latestAssistant && store.agents[latestAssistant.agentId]) ||
     store.agents[store.selectedAgentId] ||
     Object.values(store.agents)[0];
 
   const kpis = useMemo(
-    () => (latestAssistant ? extractKpis(latestAssistant.text) : []),
-    [latestAssistant]
+    () => (activeSummaryMarkdown ? extractKpis(activeSummaryMarkdown) : []),
+    [activeSummaryMarkdown]
   );
 
   const blocks = useMemo(
-    () => (latestAssistant ? parseMarkdownBlocks(latestAssistant.text) : []),
-    [latestAssistant]
+    () => (activeSummaryMarkdown ? parseMarkdownBlocks(activeSummaryMarkdown) : []),
+    [activeSummaryMarkdown]
   );
+
+  const isOutboxApproval = Boolean(
+    approvalRequest ||
+      (pendingApproval &&
+        (/render[_.]pdf/i.test(pendingApproval.tool) || /outbox/i.test(pendingApproval.argsSummary)))
+  );
+  const primaryApproveLabel = approvalRequest?.actionLabel
+    || (isOutboxApproval ? 'Approve & Commit to Outbox' : 'Approve & Continue');
 
   // Auto-select the newest outbox item when switching to Deliverables tab
   useEffect(() => {
@@ -124,7 +143,7 @@ export function DecisionStageModal() {
   const showFloatingReopenPill =
     !store.decisionStageOpen &&
     store.decisionStageMinimized &&
-    (Boolean(pendingApproval) || Boolean(latestAssistant));
+    (Boolean(pendingApproval) || Boolean(approvalRequest) || Boolean(latestAssistant));
 
   return (
     <>
@@ -209,9 +228,10 @@ export function DecisionStageModal() {
                       )}
                     </div>
                     <h2 className="mt-0.5 truncate text-base font-semibold text-slate-100">
-                      {pendingApproval
-                        ? formatGateDescription(pendingApproval.tool, pendingApproval.argsSummary)
-                        : 'Executive Summary & Audit Review'}
+                      {approvalRequest?.title ||
+                        (pendingApproval
+                          ? formatGateDescription(pendingApproval.tool, pendingApproval.argsSummary)
+                          : 'Executive Summary & Audit Review')}
                     </h2>
                   </div>
                 </div>
@@ -294,17 +314,33 @@ export function DecisionStageModal() {
                     )}
 
                     {/* Active Approval Gate Policy Strip */}
-                    {pendingApproval && (
+                    {(pendingApproval || approvalRequest) && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-950/20 px-4 py-3 font-mono text-xs">
-                        <div className="flex items-center gap-2 text-amber-100">
+                        <div className="flex flex-wrap items-center gap-2 text-amber-100">
                           <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
                           <span>
-                            Zero-Trust Governance Gate paused before executing{' '}
-                            <strong className="text-amber-200">{pendingApproval.tool}</strong>
+                            {approvalRequest?.summary || (
+                              <>
+                                Zero-Trust Governance Gate paused before executing{' '}
+                                <strong className="text-amber-200">{pendingApproval?.tool}</strong>
+                              </>
+                            )}
                           </span>
+                          {approvalRequest && approvalRequest.targetFiles.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {approvalRequest.targetFiles.map((f) => (
+                                <span
+                                  key={f}
+                                  className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-200"
+                                >
+                                  {f}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] uppercase text-amber-200">
-                          {pendingApproval.scope}
+                          {pendingApproval?.scope || approvalRequest?.scope || 'write'}
                         </span>
                       </div>
                     )}
@@ -501,7 +537,7 @@ export function DecisionStageModal() {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/65 bg-emerald-500/25 px-4 py-2 text-xs font-bold text-emerald-50 shadow-lg shadow-emerald-950/40 transition hover:bg-emerald-500/35 disabled:opacity-45"
                   >
                     <Check className="h-4 w-4" />
-                    Approve & Continue
+                    {primaryApproveLabel}
                   </button>
                 </div>
               </div>

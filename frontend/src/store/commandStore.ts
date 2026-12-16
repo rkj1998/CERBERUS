@@ -68,6 +68,7 @@ import type {
   AgentNode,
   AgentTransit,
   AgentVisualState,
+  ApprovalRequestedCard,
   AutonomyPosture,
   BrowserActivityEntry,
   BudgetSnapshot,
@@ -162,6 +163,7 @@ export interface CommandState {
   decisionStageOpen: boolean;
   decisionStageMinimized: boolean;
   decisionStageTab: 'summary' | 'deliverables';
+  activeApprovalRequest: ApprovalRequestedCard | null;
   missionHomeOpen: boolean;
   newProjectWizardOpen: boolean;
   contextHandoffAgentId: string | null;
@@ -288,6 +290,7 @@ let state: CommandState = {
   decisionStageOpen: false,
   decisionStageMinimized: false,
   decisionStageTab: 'summary',
+  activeApprovalRequest: null,
   missionHomeOpen: false,
   newProjectWizardOpen: false,
   contextHandoffAgentId: null,
@@ -924,6 +927,36 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
         selectedBrowserActivityId: entry.id,
         ...(shouldAutoPopPip ? { browserPipMode: true } : {}),
       });
+      break;
+    }
+    case 'approval.requested': {
+      const eventProjectId = typeof p.projectId === 'string' ? p.projectId.trim() : '';
+      if (eventProjectId && state.activeProjectId && eventProjectId !== state.activeProjectId) {
+        break;
+      }
+      const card: ApprovalRequestedCard = {
+        id: String(p.id || nextId('apr')),
+        projectId: eventProjectId || state.activeProjectId || 'default',
+        agentId: String(p.agentId || agentId || 'agent'),
+        agentLabel: String(p.agentLabel || p.agentId || 'OVERSEER').toUpperCase(),
+        runId: String(p.runId || runId || ''),
+        promptId: p.promptId ? String(p.promptId) : undefined,
+        tool: p.tool ? String(p.tool) : undefined,
+        scope: p.scope ? String(p.scope) : 'write',
+        title: String(p.title || 'Approval Required — Commit to Outbox'),
+        summary: String(p.summary || ''),
+        markdown: typeof p.markdown === 'string' ? p.markdown : '',
+        targetFiles: Array.isArray(p.targetFiles) ? p.targetFiles.map(String).filter(Boolean) : [],
+        actionLabel: String(p.actionLabel || 'Approve & Commit to Outbox'),
+        ts: Number(p.ts || Date.now()),
+      };
+      setState({
+        activeApprovalRequest: card,
+        decisionStageOpen: true,
+        decisionStageMinimized: false,
+        decisionStageTab: 'summary',
+      });
+      playApprovalChime();
       break;
     }
     case 'cache.hit': {
@@ -2586,21 +2619,35 @@ export const commandActions = {
     return res;
   },
   async approveDecisionCard() {
-    const pending = state.approvals.find((a) => a.kind === 'permission');
+    const reqCard = state.activeApprovalRequest;
+    const pending =
+      (reqCard?.promptId && state.approvals.find((a) => a.promptId === reqCard.promptId)) ||
+      state.approvals.find((a) => a.kind === 'permission');
     if (pending) {
       await commandActions.decideApproval(pending.promptId, pending.runId, 'once');
-      setState({ decisionStageOpen: false, decisionStageMinimized: false });
+      setState({ decisionStageOpen: false, decisionStageMinimized: false, activeApprovalRequest: null });
       return;
     }
-    setState({ decisionStageOpen: false, decisionStageMinimized: false });
-    await commandActions.sendPrompt('Approved. Please proceed and execute the approved actions now.');
+    const filesNote =
+      reqCard && reqCard.targetFiles.length > 0
+        ? ` (${reqCard.targetFiles.join(', ')})`
+        : '';
+    setState({ decisionStageOpen: false, decisionStageMinimized: false, activeApprovalRequest: null });
+    await commandActions.sendPrompt(
+      reqCard
+        ? `Approved. Please proceed and commit the staged deliverables${filesNote} to OUTBOX/ now.`
+        : 'Approved. Please proceed and execute the approved actions now.'
+    );
   },
   async requestChangesDecisionCard(note?: string) {
-    const pending = state.approvals.find((a) => a.kind === 'permission');
+    const reqCard = state.activeApprovalRequest;
+    const pending =
+      (reqCard?.promptId && state.approvals.find((a) => a.promptId === reqCard.promptId)) ||
+      state.approvals.find((a) => a.kind === 'permission');
     if (pending) {
       await commandActions.decideApproval(pending.promptId, pending.runId, 'deny');
     }
-    setState({ decisionStageOpen: false, decisionStageMinimized: false });
+    setState({ decisionStageOpen: false, decisionStageMinimized: false, activeApprovalRequest: null });
     const msg = note?.trim()
       ? `Request changes before proceeding: ${note.trim()}`
       : 'Hold — request changes before committing. Please review the flagged items and propose adjustments.';

@@ -495,6 +495,23 @@ export interface PendingApproval {
   createdAt: number;
 }
 
+export interface ApprovalRequestedCard {
+  id: string;
+  projectId: string;
+  agentId: string;
+  agentLabel: string;
+  runId: string;
+  promptId?: string;
+  tool?: string;
+  scope?: string;
+  title: string;
+  summary: string;
+  markdown: string;
+  targetFiles: string[];
+  actionLabel: string;
+  ts: number;
+}
+
 export interface HandoffMeta {
   fromAgentId: string;
   fromLabel: string;

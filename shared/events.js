@@ -377,6 +377,12 @@
       durationMs: num, extractedPreview: str,
       links: { type: 'array' }, screenshotDataUrl: str, ts: num
     }),
+    'approval.requested': obj(['id', 'agentId', 'title'], {
+      id: str, projectId: str, agentId: str, agentLabel: str, runId: str,
+      promptId: str, tool: str, scope: str,
+      title: str, summary: str, markdown: str,
+      targetFiles: { type: 'array' }, actionLabel: str, ts: num
+    }),
     'notify': str,                                  // payload is a bare string
     'stats': any, 'level': any, 'objectives': any,  // listeners read a snapshot the telemetry layer maintains
 
