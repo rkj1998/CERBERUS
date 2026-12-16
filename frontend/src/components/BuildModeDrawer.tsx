@@ -127,7 +127,14 @@ export function BuildModeDrawer() {
                       }`}
                     >
                       <div className="flex items-center justify-between text-[11px] font-semibold">
-                        <span>{preset.label}</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          {preset.label}
+                          {preset.featured && (
+                            <span className="rounded bg-cyan-500/20 px-1 py-0.5 text-[8px] font-semibold text-cyan-200">
+                              FEATURED
+                            </span>
+                          )}
+                        </span>
                         <span className="rounded bg-slate-900/80 px-1.5 py-0.5 text-[9px] text-slate-400">
                           {preset.items.length} pcs
                         </span>

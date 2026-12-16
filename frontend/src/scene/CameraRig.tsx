@@ -13,20 +13,20 @@ interface CameraRigProps {
 export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera } = useThree();
-  const desiredPos = useRef(new THREE.Vector3(2.8, 10.2, 14.8));
-  const desiredTarget = useRef(new THREE.Vector3(0, 0.5, 0));
+  const desiredPos = useRef(new THREE.Vector3(1.8, 16.5, 22.8));
+  const desiredTarget = useRef(new THREE.Vector3(1.8, 0.2, 0.2));
   const transitioning = useRef(true);
   const initialFlyIn = useRef(true);
 
   // Initial cinematic camera fly-in on mount, settling into Overview; skipped on any user input
   useEffect(() => {
-    camera.position.set(-14, 17, 22);
+    camera.position.set(-14, 21, 28);
     if (controlsRef.current) {
-      controlsRef.current.target.set(0, -1, 0);
+      controlsRef.current.target.set(1.8, -0.5, 0);
       controlsRef.current.update();
     }
-    desiredPos.current.set(2.8, 10.2, 14.8);
-    desiredTarget.current.set(0, 0.5, 0);
+    desiredPos.current.set(1.8, 16.5, 22.8);
+    desiredTarget.current.set(1.8, 0.2, 0.2);
     transitioning.current = true;
     initialFlyIn.current = true;
   }, [camera]);
@@ -37,11 +37,11 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
     }
     initialFlyIn.current = false;
     if (preset === 'overview') {
-      desiredPos.current.set(2.8, 10.2, 14.8);
-      desiredTarget.current.set(0, 0.5, 0);
+      desiredPos.current.set(1.8, 16.5, 22.8);
+      desiredTarget.current.set(1.8, 0.2, 0.2);
     } else if (preset === 'topdown') {
-      desiredPos.current.set(0, 21.5, 0.01);
-      desiredTarget.current.set(0, 0, 0);
+      desiredPos.current.set(1.8, 33.5, 0.01);
+      desiredTarget.current.set(1.8, 0, 0);
     } else if (preset === 'focus') {
       const [x, y, z] = selectedAgentPos;
       const dir = new THREE.Vector3(x, 0, z);
@@ -82,7 +82,7 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
       rotateSpeed={0.82}
       zoomSpeed={0.9}
       minDistance={3.5}
-      maxDistance={34}
+      maxDistance={46}
       maxPolarAngle={Math.PI / 2 - 0.05}
       onStart={() => {
         transitioning.current = false;

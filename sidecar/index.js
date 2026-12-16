@@ -23174,7 +23174,7 @@ function formatRosterAgentPublic(agentId, a) {
 
 const WORKSPACE_LAYOUT_FILE = path.join(WORKSPACES, 'workspace-layout.json');
 const VALID_ENV_THEMES = new Set(['daylight-studio', 'midnight-slate', 'warm-executive', 'emerald-terminal']);
-const VALID_LAYOUT_PRESETS = new Set(['executive-suite', 'high-density-ops', 'minimalist-zen']);
+const VALID_LAYOUT_PRESETS = new Set(['department-cubicles', 'executive-suite', 'high-density-ops', 'minimalist-zen']);
 const VALID_FURNITURE_KINDS = new Set(['desk', 'divider', 'strategy_table', 'server_rack', 'planter', 'holo_table', 'erp_gateway', 'outbox_terminal']);
 
 function readWorkspaceLayout() {
@@ -23183,13 +23183,13 @@ function readWorkspaceLayout() {
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
       return {
         theme: VALID_ENV_THEMES.has(raw.theme) ? raw.theme : 'midnight-slate',
-        preset: VALID_LAYOUT_PRESETS.has(raw.preset) ? raw.preset : 'executive-suite',
+        preset: VALID_LAYOUT_PRESETS.has(raw.preset) ? raw.preset : 'department-cubicles',
         items: Array.isArray(raw.items) ? raw.items : null,
         updatedAt: raw.updatedAt || null,
       };
     }
   } catch (_) {}
-  return { theme: 'midnight-slate', preset: 'executive-suite', items: null, updatedAt: null };
+  return { theme: 'midnight-slate', preset: 'department-cubicles', items: null, updatedAt: null };
 }
 
 function handleWorkspaceLayoutGet(_req, res) {

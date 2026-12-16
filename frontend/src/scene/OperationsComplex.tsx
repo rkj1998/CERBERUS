@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { BuildToolMode, FurnitureItem, FurnitureKind } from '../types/cerberus';
 import type { EnvironmentThemeConfig } from './themes';
+import type { FloorZoneDef } from './workspacePresets';
 import { getProceduralSurfaces } from './textures';
 
 function ServerRackMesh({ isLight, accent }: { isLight: boolean; accent: string }) {
@@ -314,8 +316,65 @@ export function FurnitureModel({
   }
 }
 
+function FloorZoneOverlay({ zone, isLight }: { zone: FloorZoneDef; isLight: boolean }) {
+  const [cx, cz] = zone.center;
+  const [w, d] = zone.size;
+  const [hx, hz] = zone.headerPos;
+  const t = 0.055; // crisp floor border trim thickness
+
+  return (
+    <group>
+      {/* Subtle translucent floor zone inlay */}
+      <mesh position={[cx, 0.006, cz]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w, d]} />
+        <meshStandardMaterial
+          color={zone.accent}
+          transparent
+          opacity={isLight ? 0.065 : 0.055}
+          depthWrite={false}
+        />
+      </mesh>
+      {/* 4 Perimeter Floor Trim Strips */}
+      <mesh position={[cx, 0.009, cz - d / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w, t]} />
+        <meshStandardMaterial color={zone.accent} emissive={zone.accent} emissiveIntensity={isLight ? 0.45 : 0.95} toneMapped={false} />
+      </mesh>
+      <mesh position={[cx, 0.009, cz + d / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w, t]} />
+        <meshStandardMaterial color={zone.accent} emissive={zone.accent} emissiveIntensity={isLight ? 0.45 : 0.95} toneMapped={false} />
+      </mesh>
+      <mesh position={[cx - w / 2, 0.009, cz]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[t, d]} />
+        <meshStandardMaterial color={zone.accent} emissive={zone.accent} emissiveIntensity={isLight ? 0.45 : 0.95} toneMapped={false} />
+      </mesh>
+      <mesh position={[cx + w / 2, 0.009, cz]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[t, d]} />
+        <meshStandardMaterial color={zone.accent} emissive={zone.accent} emissiveIntensity={isLight ? 0.45 : 0.95} toneMapped={false} />
+      </mesh>
+
+      {/* Architectural Entrance Zone Header Placard (zIndexRange kept strictly below HUD drawers) */}
+      <Html position={[hx, 0.24, hz]} center distanceFactor={19} zIndexRange={[5, 0]}>
+        <div
+          className={`pointer-events-none select-none whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-[9px] font-semibold tracking-[0.14em] shadow-sm backdrop-blur-md ${
+            isLight
+              ? 'border-slate-400/75 bg-white/88 text-slate-800'
+              : 'border-slate-700/80 bg-[#080d17]/86 text-slate-200'
+          }`}
+        >
+          <span
+            className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle"
+            style={{ backgroundColor: zone.accent }}
+          />
+          {zone.label}
+        </div>
+      </Html>
+    </group>
+  );
+}
+
 export function OperationsComplex({
   theme,
+  zones,
   items,
   buildMode,
   buildToolMode,
@@ -325,6 +384,7 @@ export function OperationsComplex({
   onRemoveItem,
 }: {
   theme: EnvironmentThemeConfig;
+  zones: FloorZoneDef[];
   items: FurnitureItem[];
   buildMode: boolean;
   buildToolMode: BuildToolMode;
@@ -430,6 +490,11 @@ export function OperationsComplex({
           </mesh>
         ))}
       </group>
+
+      {/* Subtle Floor Zone Trim & Architectural Cubicle Zone Headers */}
+      {zones.map((z) => (
+        <FloorZoneOverlay key={z.id} zone={z} isLight={theme.isLight} />
+      ))}
 
       {/* Placed Architectural Furniture & Preset Items */}
       {items.map((item) => {

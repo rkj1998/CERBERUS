@@ -18,6 +18,7 @@ export type EnvironmentThemeId =
   | 'emerald-terminal';
 
 export type WorkspacePresetId =
+  | 'department-cubicles'
   | 'executive-suite'
   | 'high-density-ops'
   | 'minimalist-zen';
