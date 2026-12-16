@@ -10,7 +10,9 @@ import {
   createCronJob,
   createProjectApi,
   createSessionApi,
+  deleteProjectApi,
   deleteRosterAgent,
+  deleteSessionApi,
   disconnectChannel,
   fetchAutonomyPosture,
   fetchCacheStats,
@@ -1983,6 +1985,58 @@ export const commandActions = {
         activeSessionId: String(res.activeSessionId || sessionId),
         agentContexts: (res.agentContexts as Record<string, AgentContextMeter>) || {},
         transcript: Array.isArray(session.transcript) ? session.transcript : [],
+      });
+    }
+    return { ok: Boolean(res.ok), error: res.error ? String(res.error) : undefined };
+  },
+  async deleteProject(projectId: string) {
+    const res = await deleteProjectApi(projectId);
+    if (res.ok) {
+      const switched = Boolean(res.switched);
+      const rawAgents = Array.isArray(res.agents) ? (res.agents as Array<Record<string, unknown>>) : [];
+      const layout = (res.layout || {}) as { theme?: EnvironmentThemeId; preset?: WorkspacePresetId; items?: FurnitureItem[] | null };
+      const preset = layout.preset || state.workspacePreset;
+      const items = Array.isArray(layout.items)
+        ? layout.items
+        : (WORKSPACE_PRESETS[preset]?.items.map((it) => ({ ...it })) || state.furnitureItems);
+      const activeSession = (res.activeSession || {}) as { transcript?: TranscriptEntry[] };
+      setState({
+        projects: Array.isArray(res.projects) ? (res.projects as ProjectSummary[]) : state.projects.filter((p) => p.id !== projectId),
+        ...(switched
+          ? {
+              activeProjectId: String(res.activeProjectId || ''),
+              sessions: Array.isArray(res.sessions) ? (res.sessions as SessionSummary[]) : [],
+              activeSessionId: String(res.activeSessionId || ''),
+              agents: rawAgents.length ? mapRawRosterAgents(rawAgents, true) : state.agents,
+              selectedAgentId: 'agent',
+              environmentTheme: layout.theme || 'midnight-slate',
+              workspacePreset: preset,
+              furnitureItems: items,
+              agentContexts: (res.agentContexts as Record<string, AgentContextMeter>) || {},
+              cacheStats: (res.cacheStats as CacheStatsSnapshot) || state.cacheStats,
+              transcript: Array.isArray(activeSession.transcript) ? activeSession.transcript : [],
+              approvals: [],
+              elicitationForms: [],
+              decisionStageOpen: false,
+              decisionStageMinimized: false,
+              cameraPreset: 'overview',
+            }
+          : {}),
+      });
+      if (switched) void pollOutbox();
+    }
+    return { ok: Boolean(res.ok), error: res.error ? String(res.error) : undefined };
+  },
+  async deleteSession(sessionId: string) {
+    const pid = state.activeProjectId || 'default';
+    const res = await deleteSessionApi(pid, sessionId);
+    if (res.ok) {
+      const activeSession = (res.activeSession || {}) as { transcript?: TranscriptEntry[] };
+      setState({
+        sessions: Array.isArray(res.sessions) ? (res.sessions as SessionSummary[]) : state.sessions.filter((s) => s.id !== sessionId),
+        activeSessionId: String(res.activeSessionId || ''),
+        agentContexts: (res.agentContexts as Record<string, AgentContextMeter>) || {},
+        transcript: Array.isArray(activeSession.transcript) ? activeSession.transcript : [],
       });
     }
     return { ok: Boolean(res.ok), error: res.error ? String(res.error) : undefined };

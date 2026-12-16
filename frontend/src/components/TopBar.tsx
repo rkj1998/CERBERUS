@@ -20,9 +20,11 @@ import {
   Radio,
   RefreshCw,
   Server,
+  Trash2,
   Users,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
@@ -44,6 +46,8 @@ export function TopBar() {
   const store = useCommandStore();
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<{ kind: 'project' | 'session'; id: string } | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const currentTheme = ENVIRONMENT_THEMES[store.environmentTheme] || ENVIRONMENT_THEMES['midnight-slate'];
   const activeProject = store.projects.find((p) => p.id === store.activeProjectId) || store.projects[0];
   const activeSession = store.sessions.find((s) => s.id === store.activeSessionId) || store.sessions[0];
@@ -92,7 +96,10 @@ export function TopBar() {
         <div className="relative">
           <button
             type="button"
-            onClick={() => setProjectMenuOpen((v) => !v)}
+            onClick={() => {
+              setProjectMenuOpen((v) => !v);
+              setConfirmDelete(null);
+            }}
             title="Switch isolated project workspace or session thread"
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:text-cyan-100"
           >
@@ -109,13 +116,14 @@ export function TopBar() {
           </button>
 
           {projectMenuOpen && (
-            <div className="absolute left-0 top-9 z-[60] w-72 overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0b1019]/98 p-2 font-mono shadow-2xl backdrop-blur-2xl">
+            <div className="absolute left-0 top-9 z-[60] w-80 overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0b1019]/98 p-2 font-mono shadow-2xl backdrop-blur-2xl">
               <div className="flex items-center justify-between px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
                 <span>Projects ({store.projects.length || 1})</span>
                 <button
                   type="button"
                   onClick={() => {
                     setProjectMenuOpen(false);
+                    setConfirmDelete(null);
                     commandActions.setNewProjectWizardOpen(true);
                   }}
                   className="inline-flex items-center gap-1 rounded-md border border-cyan-400/45 bg-cyan-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-cyan-200 hover:bg-cyan-500/25"
@@ -125,32 +133,98 @@ export function TopBar() {
                 </button>
               </div>
 
-              <div className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+              <div className="mt-1 max-h-44 space-y-1 overflow-y-auto">
                 {(store.projects.length
                   ? store.projects
                   : [{ id: 'default', name: 'Default Command Workspace', agentsCount: Object.keys(store.agents).length }]
                 ).map((proj) => {
                   const isActive = proj.id === store.activeProjectId;
+                  const canDelete = store.projects.length > 1;
+                  const isConfirming = confirmDelete?.kind === 'project' && confirmDelete.id === proj.id;
+                  const isDeleting = deletingKey === `project:${proj.id}`;
                   return (
-                    <button
+                    <div
                       key={proj.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
+                        if (isConfirming) return;
                         setProjectMenuOpen(false);
+                        setConfirmDelete(null);
                         if (!isActive) void commandActions.activateProject(proj.id);
                       }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[10.5px] transition ${
+                      onKeyDown={(e) => {
+                        if ((e.key === 'Enter' || e.key === ' ') && !isConfirming) {
+                          e.preventDefault();
+                          setProjectMenuOpen(false);
+                          setConfirmDelete(null);
+                          if (!isActive) void commandActions.activateProject(proj.id);
+                        }
+                      }}
+                      className={`group flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-[10.5px] transition ${
                         isActive
                           ? 'bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-400/40'
                           : 'text-slate-300 hover:bg-slate-800/80 hover:text-slate-100'
                       }`}
                     >
-                      <span className="truncate font-semibold">{proj.name}</span>
-                      <span className="flex shrink-0 items-center gap-1 text-[9px] text-slate-400">
-                        {proj.agentsCount ? `${proj.agentsCount} crew` : ''}
-                        {isActive && <Check className="h-3 w-3 text-cyan-300" />}
-                      </span>
-                    </button>
+                      <span className="min-w-0 flex-1 truncate font-semibold">{proj.name}</span>
+
+                      {isConfirming ? (
+                        <div
+                          className="flex shrink-0 items-center gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className="text-[9px] text-rose-300">Delete?</span>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              setDeletingKey(`project:${proj.id}`);
+                              try {
+                                await commandActions.deleteProject(proj.id);
+                              } finally {
+                                setDeletingKey(null);
+                                setConfirmDelete(null);
+                              }
+                            }}
+                            className="rounded border border-rose-400/60 bg-rose-500/25 px-1.5 py-0.5 text-[9px] font-semibold text-rose-100 hover:bg-rose-500/40 disabled:opacity-50"
+                          >
+                            {isDeleting ? '…' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Cancel project deletion"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDelete(null);
+                            }}
+                            className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex shrink-0 items-center gap-1 text-[9px] text-slate-400">
+                          {proj.agentsCount ? <span>{proj.agentsCount} crew</span> : null}
+                          {isActive && <Check className="h-3 w-3 text-cyan-300" />}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              aria-label={`Delete project ${proj.name}`}
+                              title={`Delete project ${proj.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDelete({ kind: 'project', id: proj.id });
+                              }}
+                              className="rounded p-1 text-slate-500 transition hover:bg-rose-950/60 hover:text-rose-300"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -162,6 +236,7 @@ export function TopBar() {
                     type="button"
                     onClick={() => {
                       setProjectMenuOpen(false);
+                      setConfirmDelete(null);
                       void commandActions.createSession();
                     }}
                     className="inline-flex items-center gap-1 rounded-md border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
@@ -170,28 +245,91 @@ export function TopBar() {
                     + New Session
                   </button>
                 </div>
-                <div className="mt-1 max-h-32 space-y-1 overflow-y-auto">
+                <div className="mt-1 max-h-36 space-y-1 overflow-y-auto">
                   {store.sessions.map((sess) => {
                     const isActive = sess.id === store.activeSessionId;
+                    const isConfirming = confirmDelete?.kind === 'session' && confirmDelete.id === sess.id;
+                    const isDeleting = deletingKey === `session:${sess.id}`;
                     return (
-                      <button
+                      <div
                         key={sess.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
+                          if (isConfirming) return;
                           setProjectMenuOpen(false);
+                          setConfirmDelete(null);
                           if (!isActive) void commandActions.activateSession(sess.id);
                         }}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-left text-[10px] transition ${
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && !isConfirming) {
+                            e.preventDefault();
+                            setProjectMenuOpen(false);
+                            setConfirmDelete(null);
+                            if (!isActive) void commandActions.activateSession(sess.id);
+                          }
+                        }}
+                        className={`group flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg px-2.5 py-1 text-left text-[10px] transition ${
                           isActive
                             ? 'bg-emerald-500/15 text-emerald-200'
                             : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
                         }`}
                       >
-                        <span className="truncate">{sess.title}</span>
-                        <span className="shrink-0 text-[9px] opacity-75">
-                          {sess.messageCount || 0} msg
-                        </span>
-                      </button>
+                        <span className="min-w-0 flex-1 truncate">{sess.title}</span>
+
+                        {isConfirming ? (
+                          <div
+                            className="flex shrink-0 items-center gap-1"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <span className="text-[8.5px] text-rose-300">Delete?</span>
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                setDeletingKey(`session:${sess.id}`);
+                                try {
+                                  await commandActions.deleteSession(sess.id);
+                                } finally {
+                                  setDeletingKey(null);
+                                  setConfirmDelete(null);
+                                }
+                              }}
+                              className="rounded border border-rose-400/60 bg-rose-500/25 px-1.5 py-0.5 text-[8.5px] font-semibold text-rose-100 hover:bg-rose-500/40 disabled:opacity-50"
+                            >
+                              {isDeleting ? '…' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Cancel session deletion"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDelete(null);
+                              }}
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex shrink-0 items-center gap-1 text-[9px] opacity-85">
+                            <span>{sess.messageCount || 0} msg</span>
+                            <button
+                              type="button"
+                              aria-label={`Delete session ${sess.title}`}
+                              title={`Delete session ${sess.title}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDelete({ kind: 'session', id: sess.id });
+                              }}
+                              className="rounded p-0.5 text-slate-500 transition hover:bg-rose-950/60 hover:text-rose-300"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>

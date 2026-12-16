@@ -4,6 +4,14 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone F.1 — Delete Projects & Sessions From TopBar Dropdown (2026-12-16)
+- **Sidecar Project & Session Deletion (`sidecar/project-manager.js`, `sidecar/index.js`):**
+  - Added `deleteProject(projectId)` and `DELETE /api/projects/:projectId`, refusing deletion of the sole remaining project (`400`), cleaning up `<projectsRoot>/<projectId>/` and its cache instance, and automatically activating the next available project + emitting `project.switched` over SSE when the active project is deleted.
+  - Added `deleteSession(projectId, sessionId)` and `DELETE /api/projects/:projectId/sessions/:sessionId`, removing the session JSON file and seamlessly switching to the most recent remaining session (or auto-creating a clean `Session #1` if the last session was removed).
+- **TopBar Dropdown Trash Icons & Inline Confirmation (`frontend/src/components/TopBar.tsx`, `api.ts`, `commandStore.ts`):**
+  - Added `deleteProjectApi` / `deleteSessionApi` and store actions (`commandActions.deleteProject`, `commandActions.deleteSession`).
+  - Rendered crisp `Trash2` bin buttons on every project row (hidden when only 1 project exists) and every session row inside the TopBar Project & Session Switcher dropdown, revealing an inline `Delete? [Confirm] [×]` confirmation without triggering row selection.
+
 ### Milestone F — Multi-Project Workspaces, Guided Overseer Onboarding & Per-Agent Context Window Handoffs (2026-12-16)
 - **Isolated Multi-Project & Multi-Session Storage (`sidecar/project-manager.js`, `sidecar/index.js`, `sidecar/agent-cache.js`, `shared/events.js`, `sidecar/observer.js`):**
   - Implemented isolated per-project workspaces under `~/.cerberus/projects/<projectId>/` (or `<CERBERUS_WORKSPACES>/projects/<projectId>/` when overridden) where every project maintains its own `workspace/`, `OUTBOX/`, `roster.json`, `workspace-layout.json`, `agent-cache.json`, and `sessions/` transcripts, spend/savings ledger, and context snapshots.

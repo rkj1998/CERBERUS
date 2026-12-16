@@ -777,6 +777,21 @@ export async function activateSessionApi(projectId: string, sessionId: string): 
   return (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
 }
 
+export async function deleteProjectApi(projectId: string): Promise<Record<string, unknown>> {
+  const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+    method: 'DELETE',
+  });
+  return (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
+}
+
+export async function deleteSessionApi(projectId: string, sessionId: string): Promise<Record<string, unknown>> {
+  const res = await apiFetch(
+    `/api/projects/${encodeURIComponent(projectId)}/sessions/${encodeURIComponent(sessionId)}`,
+    { method: 'DELETE' }
+  );
+  return (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
+}
+
 export async function fetchAgentContextPreview(agentId: string): Promise<Record<string, unknown> | null> {
   const res = await apiFetch(`/api/agents/${encodeURIComponent(agentId)}/context`);
   if (!res.ok) return null;
