@@ -5,12 +5,9 @@ import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import {
-  AGENT_RING_RADIUS,
-  PERIPHERAL_RING_RADIUS,
   getAgentPositions,
   getPeripheralPositions,
 } from './layout';
-import { CentralCore } from './CentralCore';
 import { AgentPod } from './AgentPod';
 import { DataConduits } from './DataConduits';
 import { OperationsComplex } from './OperationsComplex';
@@ -37,20 +34,7 @@ function ArchitecturalFloor({ theme }: { theme: EnvironmentThemeConfig }) {
         />
       </mesh>
 
-      {/* Subtle architectural concentric ring markers around Core and Agent Ring */}
-      {[2.35, AGENT_RING_RADIUS, PERIPHERAL_RING_RADIUS].map((r) => (
-        <mesh key={r} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
-          <ringGeometry args={[r - 0.022, r + 0.022, 96]} />
-          <meshStandardMaterial
-            color={theme.ringColor}
-            metalness={theme.isLight ? 0.35 : 0.85}
-            roughness={0.35}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      ))}
-
-      {/* Subtle architectural tile grid */}
+      {/* Clean architectural studio tile grid (zero glowing concentric sci-fi rings) */}
       <gridHelper args={[26, 26, theme.gridPrimary, theme.gridSecondary]} position={[0, 0.003, 0]} />
     </group>
   );
@@ -78,7 +62,6 @@ export function CommandScene() {
   const peripheralPositions = useMemo(() => getPeripheralPositions(), []);
   const selectedPos = agentPositions[store.selectedAgentId] || [0, 0, 0];
   const activeCrewCount = agentList.filter((a) => a.visualState === 'streaming').length;
-  const hasActiveRuns = activeCrewCount > 0;
   const kpiMetrics = useMemo(
     () => ({
       activeCrew: activeCrewCount,
@@ -184,15 +167,6 @@ export function CommandScene() {
           far={6}
           resolution={512}
           color={theme.isLight ? '#334155' : '#02040a'}
-        />
-
-        <CentralCore
-          healthOk={store.healthOk}
-          hasApprovals={store.approvals.length > 0}
-          hasActiveRuns={hasActiveRuns}
-          budget={store.budget}
-          permissions={store.permissions}
-          onSelectOverview={() => commandActions.setCameraPreset('overview')}
         />
 
         {agentList.map((agent) => {

@@ -13,6 +13,8 @@ interface CrewAvatarProps {
   lastCompletedAt?: number;
   transit?: AgentTransit;
   targetPos?: [number, number, number];
+  seatOffset?: [number, number];
+  seatRotationY?: number;
 }
 
 function HairMesh({ style, color }: { style: AvatarArchetype['hairStyle']; color: string }) {
@@ -457,6 +459,8 @@ export function CrewAvatar({
   lastCompletedAt,
   transit,
   targetPos,
+  seatOffset = [0, -0.45],
+  seatRotationY = 0,
 }: CrewAvatarProps) {
   const groupRef = useRef<THREE.Group>(null);
   const archetype = useMemo(() => resolveAvatarArchetype(avatarId, agentId), [avatarId, agentId]);
@@ -466,9 +470,9 @@ export function CrewAvatar({
   useFrame((state) => {
     if (!groupRef.current) return;
     const t = state.clock.elapsedTime;
-    // Seated cleanly at the bay workstation desk
-    const deskSeatX = -0.34;
-    const deskSeatZ = 1.06;
+    // Seated cleanly behind the cubicle workstation desk
+    const deskSeatX = seatOffset[0];
+    const deskSeatZ = seatOffset[1];
 
     if (transit && targetPos) {
       const elapsed = performance.now() - transit.createdAt;
@@ -479,19 +483,18 @@ export function CrewAvatar({
       const dz = (targetPos[2] - homePos[2]) * 0.72;
       groupRef.current.position.set(
         deskSeatX + dx * eased,
-        0.04 + Math.abs(Math.sin(t * 10)) * 0.045,
+        0.02 + Math.abs(Math.sin(t * 10)) * 0.045,
         deskSeatZ + dz * eased
       );
       groupRef.current.rotation.y = Math.atan2(dx, dz) + (p >= 0.5 ? Math.PI : 0);
     } else {
-      groupRef.current.position.set(deskSeatX, 0.04, deskSeatZ);
-      // Face directly toward the dual-monitor workstation console
-      groupRef.current.rotation.y = -Math.PI * 0.75;
+      groupRef.current.position.set(deskSeatX, 0.02, deskSeatZ);
+      groupRef.current.rotation.y = seatRotationY;
     }
   });
 
   return (
-    <group ref={groupRef} position={[-0.34, 0.04, 1.06]}>
+    <group ref={groupRef} position={[seatOffset[0], 0.02, seatOffset[1]]}>
       {/* Ergonomic Swivel Chair (visible when seated) */}
       {!isWalking && (
         <group position={[0, 0, -0.06]}>

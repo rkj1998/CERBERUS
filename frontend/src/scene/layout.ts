@@ -85,27 +85,46 @@ export function getAgentPositions(
   agents: Array<Pick<AgentNode, 'agentId' | 'baySlot'>>
 ): Record<string, [number, number, number]> {
   const map: Record<string, [number, number, number]> = {};
-  const ringAgents: Array<Pick<AgentNode, 'agentId' | 'baySlot'>> = [];
+  const usedSlots = new Set<number>();
+  const unassignedSpecialists: Array<Pick<AgentNode, 'agentId' | 'baySlot'>> = [];
 
   for (const a of agents) {
+    // Primary OVERSEER always commands the spacious Central Executive Cubicle at [0, 0, 0]
+    if (a.agentId === 'agent') {
+      map[a.agentId] = [0, 0, 0];
+      continue;
+    }
     if (typeof a.baySlot === 'number') {
       const bay = CUBICLE_BAY_SLOTS.find((s) => s.slotId === a.baySlot);
-      if (bay) {
+      if (bay && !usedSlots.has(bay.slotId)) {
+        usedSlots.add(bay.slotId);
         map[a.agentId] = bay.position;
         continue;
       }
     }
-    ringAgents.push(a);
+    unassignedSpecialists.push(a);
   }
 
-  const count = Math.max(1, ringAgents.length);
-  ringAgents.forEach((a, idx) => {
-    // Start at +PI/4 (front-right inside COMMAND HUB) so OVERSEER never overlaps behind CERBERUS CORE
-    const angle = (idx / count) * Math.PI * 2 + Math.PI / 4;
+  // Assign remaining specialists cleanly into free cubicle bays first so nobody collides with center
+  const freeBays = CUBICLE_BAY_SLOTS.filter((s) => !usedSlots.has(s.slotId));
+  const overflow: Array<Pick<AgentNode, 'agentId' | 'baySlot'>> = [];
+  unassignedSpecialists.forEach((a, idx) => {
+    if (idx < freeBays.length) {
+      map[a.agentId] = freeBays[idx].position;
+      usedSlots.add(freeBays[idx].slotId);
+    } else {
+      overflow.push(a);
+    }
+  });
+
+  // Any overflow beyond 8 specialist bays tiles cleanly along an outer architectural ring
+  const overflowCount = Math.max(1, overflow.length);
+  overflow.forEach((a, idx) => {
+    const angle = (idx / overflowCount) * Math.PI * 2 + Math.PI / 6;
     map[a.agentId] = [
-      Math.cos(angle) * AGENT_RING_RADIUS,
+      Math.cos(angle) * 6.8,
       0,
-      Math.sin(angle) * AGENT_RING_RADIUS,
+      Math.sin(angle) * 6.8,
     ];
   });
 

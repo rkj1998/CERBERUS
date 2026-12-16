@@ -22,11 +22,11 @@ export interface WorkspacePresetMeta {
 export const DEPARTMENT_ZONES: FloorZoneDef[] = [
   {
     id: 'command-hub',
-    label: 'COMMAND HUB',
-    subtitle: 'Core Orchestrator',
+    label: 'EXECUTIVE COMMAND HUB',
+    subtitle: 'Overseer Suite',
     center: [0, 0],
-    size: [9.4, 9.4],
-    headerPos: [0, -4.65],
+    size: [6.4, 6.0],
+    headerPos: [0, -3.4],
     accent: '#38bdf8',
   },
   {

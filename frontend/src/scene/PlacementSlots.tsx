@@ -38,27 +38,34 @@ export function PlacementSlots({ isLightTheme = false }: { isLightTheme?: boolea
               document.body.style.cursor = 'auto';
             }}
           >
-            {/* Subtle floor bay ring marking the open cubicle station */}
-            <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[0.72, 0.86, 6]} />
-              <meshStandardMaterial
-                color={isHovered ? '#38bdf8' : '#64748b'}
-                emissive={isHovered ? '#38bdf8' : '#334155'}
-                emissiveIntensity={isHovered ? 1.6 : 0.45}
-                side={THREE.DoubleSide}
-                toneMapped={false}
-              />
-            </mesh>
+            {/* Clean architectural rectangular floor outline marking the open cubicle station */}
             <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <circleGeometry args={[0.7, 6]} />
+              <planeGeometry args={[2.5, 2.2]} />
               <meshStandardMaterial
-                color={isHovered ? '#38bdf8' : '#475569'}
+                color={isHovered ? '#38bdf8' : isLightTheme ? '#64748b' : '#334155'}
                 transparent
-                opacity={isHovered ? 0.18 : 0.08}
+                opacity={isHovered ? 0.14 : 0.06}
                 side={THREE.DoubleSide}
                 depthWrite={false}
               />
             </mesh>
+            {[
+              [0, 0.02, -1.1, 2.54, 0.04],
+              [0, 0.02, 1.1, 2.54, 0.04],
+              [-1.25, 0.02, 0, 0.04, 2.24],
+              [1.25, 0.02, 0, 0.04, 2.24],
+            ].map(([bx, by, bz, bw, bd], i) => (
+              <mesh key={i} position={[bx, by, bz]} rotation={[-Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[bw, bd]} />
+                <meshStandardMaterial
+                  color={isHovered ? '#38bdf8' : '#64748b'}
+                  emissive={isHovered ? '#38bdf8' : '#334155'}
+                  emissiveIntensity={isHovered ? 1.5 : 0.35}
+                  side={THREE.DoubleSide}
+                  toneMapped={false}
+                />
+              </mesh>
+            ))}
 
             {/* Click-to-Assign Floating Open Workstation Nameplate */}
             <Html position={[0, 1.38, 0]} center distanceFactor={17} zIndexRange={[7, 0]}>
