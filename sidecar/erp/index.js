@@ -403,6 +403,31 @@ function makeErpRuntime(deps) {
       outputJson: { variances, totalVarianceUsd, variancePct: Number(variancePct.toFixed(2)) },
     });
 
+    const billedSum = Number(invoiceLines.reduce((s, l) => s + l.qtyInvoiced * l.unitPrice, 0).toFixed(2));
+    const matchedCount = diffRows.filter((r) => r.status === 'matched').length;
+    const summaryMd = [
+      `### Invoice-to-PO Reconciliation Summary — ${targetFile}`,
+      '',
+      `- **Total Billed:** $${billedSum.toFixed(2)}`,
+      `- **Approved / Matched PO Value:** $${expectedSum.toFixed(2)} (${matchedCount} lines matched)`,
+      `- **Held Back (Variance):** $${totalVarianceUsd.toFixed(2)} (${variances.length} variances flagged, +${variancePct.toFixed(1)}% over PO-4019)`,
+      '',
+      '| SKU | Check Field | Expected (PO-4019) | Invoiced | Variance | Status |',
+      '| --- | --- | --- | --- | --- | --- |',
+      ...diffRows.map((r) => `| \`${r.item}\` | ${r.field} | ${r.expected} | ${r.actual} | ${r.variance} | ${r.status === 'flagged' ? 'HELD BACK' : 'MATCHED'} |`),
+      '',
+      `Awaiting your approval to commit reconciled ledger entries for **${targetFile}** or request changes before posting.`,
+    ].join('\n');
+
+    try {
+      const { outbox } = erpDirs();
+      const draftName = `reconcile-${targetFile.replace(/\.[^.]+$/, '')}.md`;
+      fs.writeFileSync(path.join(outbox, draftName), summaryMd + '\n', 'utf8');
+      emit('workitem.placed', { workitemId: runId, queueId: 'outbox', agentId, box: draftName, ts: Date.now() });
+    } catch (_) {}
+
+    emit('agent.token', { agentId, runId, delta: summaryMd });
+
     const res = await runCommitGatedWorkflow({
       slug: 'invoice-po-reconcile',
       agentId,

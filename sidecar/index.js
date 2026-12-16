@@ -30780,8 +30780,17 @@ async function handleConsent(req, res) {
   try { body = JSON.parse(await readBody(req, 4096)) || {}; } catch (e) { res.writeHead(400); return res.end('bad json'); }
   let decision = body.decision;
   if (decision !== 'once' && decision !== 'session' && decision !== 'always' && decision !== 'full') decision = 'deny';
-  const pend = pendingByRun.get(body.runId);
-  const finish = pend && pend.get(body.promptId);
+  let pend = pendingByRun.get(body.runId);
+  let finish = pend && pend.get(body.promptId);
+  if (!finish && !body.runId && body.promptId) {
+    for (const pMap of pendingByRun.values()) {
+      if (pMap && pMap.has(body.promptId)) {
+        pend = pMap;
+        finish = pMap.get(body.promptId);
+        break;
+      }
+    }
+  }
   const meta = finish ? runTable.get(body.runId) : null;
   // a background worker's ask outlives its lead's turn (askHuman): once that run's meta is gone, the ask row still names
   // the lead whose broker it rides — the same agent a "full" answer would have granted while the lead was live
@@ -34623,7 +34632,7 @@ function getErpRuntime() {
           map.delete(promptId);
           if (map.size === 0) pendingByRun.delete(runId);
         }
-        try { chanEmit('permission.response', { promptId, decision: String(decision || 'deny') }); } catch (_) {}
+        try { chanEmit('permission.response', { promptId, runId, agentId, decision: String(decision || 'deny') }); } catch (_) {}
         if (typeof onSettled === 'function') {
           try { onSettled(String(decision || 'deny')); } catch (_) {}
         }
@@ -34633,7 +34642,7 @@ function getErpRuntime() {
       const timer = setTimeout(() => finish('deny'), 10 * 60 * 1000);
       if (!pendingByRun.has(runId)) pendingByRun.set(runId, new Map());
       pendingByRun.get(runId).set(promptId, finish);
-      try { chanEmit('permission.prompt', { promptId, agentId, tool, scope, argsSummary }); } catch (_) {}
+      try { chanEmit('permission.prompt', { promptId, runId, agentId, tool, scope, argsSummary }); } catch (_) {}
     },
     recordRun: (row) => {
       erpAuditRows.unshift(row);
