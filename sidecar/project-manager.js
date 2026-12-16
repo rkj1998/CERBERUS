@@ -486,6 +486,89 @@ function makeProjectManager(opts) {
     return { ok: true, session: data, sessions: sessIndex.sessions, activeSessionId: sessionId };
   }
 
+  function deleteSession(projectId, sessionId) {
+    const pid = projectId || index.activeProjectId;
+    const dirs = ensureDirs(pid);
+    const sessIndex = getSessionsIndex(pid);
+    const exists = sessIndex.sessions.some((s) => s.id === sessionId);
+    if (!exists) return { ok: false, code: 404, error: 'Unknown session: ' + sessionId };
+
+    try {
+      const targetFile = path.join(dirs.sessionsDir, `${sessionId}.json`);
+      if (fs.existsSync(targetFile)) fs.unlinkSync(targetFile);
+    } catch (_) {}
+
+    const remaining = sessIndex.sessions.filter((s) => s.id !== sessionId);
+    if (remaining.length === 0) {
+      // Write empty index first so createSessionFile resets seq to Session #1 cleanly
+      writeJsonAtomic(dirs.sessionsIndexFile, { activeSessionId: '', sessions: [] });
+      const fresh = createSessionFile(pid, 'Session #1', true);
+      return {
+        ok: true,
+        projectId: pid,
+        deletedSessionId: sessionId,
+        activeSessionId: fresh.sessionsIndex.activeSessionId,
+        sessions: fresh.sessionsIndex.sessions,
+        activeSession: fresh.data,
+      };
+    }
+
+    const wasActive = sessIndex.activeSessionId === sessionId;
+    const nextActiveId = wasActive ? remaining[0].id : sessIndex.activeSessionId;
+    writeJsonAtomic(dirs.sessionsIndexFile, { activeSessionId: nextActiveId, sessions: remaining });
+
+    const proj = index.projects.find((p) => p.id === pid);
+    if (proj && wasActive) {
+      proj.activeSessionId = nextActiveId;
+      proj.updatedAt = Date.now();
+      saveIndex();
+    }
+
+    const activeSession = loadSessionData(pid, nextActiveId);
+    return {
+      ok: true,
+      projectId: pid,
+      deletedSessionId: sessionId,
+      activeSessionId: nextActiveId,
+      sessions: remaining,
+      activeSession,
+    };
+  }
+
+  function deleteProject(projectId) {
+    if (index.projects.length <= 1) {
+      return { ok: false, code: 400, error: 'Cannot delete the sole remaining project workspace.' };
+    }
+    const targetIdx = index.projects.findIndex((p) => p.id === projectId);
+    if (targetIdx < 0) {
+      return { ok: false, code: 404, error: 'Unknown project: ' + projectId };
+    }
+
+    const wasActive = index.activeProjectId === projectId;
+    index.projects.splice(targetIdx, 1);
+
+    try {
+      const targetDir = path.join(projectsRoot, projectId);
+      if (targetDir.startsWith(projectsRoot + path.sep) && fs.existsSync(targetDir)) {
+        fs.rmSync(targetDir, { recursive: true, force: true });
+      }
+    } catch (_) {}
+
+    if (wasActive) {
+      const nextId = index.projects[0].id;
+      const activated = setActiveProject(nextId);
+      return Object.assign({ ok: true, deletedProjectId: projectId, switched: true }, activated);
+    }
+
+    saveIndex();
+    return {
+      ok: true,
+      deletedProjectId: projectId,
+      switched: false,
+      activeProjectId: index.activeProjectId,
+    };
+  }
+
   function init() {
     fs.mkdirSync(projectsRoot, { recursive: true });
     const stored = readJsonSafe(indexFile, null);
@@ -963,12 +1046,14 @@ function makeProjectManager(opts) {
     listProjects,
     createProject,
     setActiveProject,
+    deleteProject,
     saveProjectRosterSnapshot,
     saveProjectLayoutSnapshot,
     readProjectLayout,
     getSessionsIndex,
     createSession: (projectId, title) => createSessionFile(projectId, title, true),
     activateSession,
+    deleteSession,
     loadSessionData,
     getAgentContext,
     getAllAgentContexts,

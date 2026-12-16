@@ -15254,10 +15254,12 @@ const ROUTES = [
   { m: 'POST', exact: '/api/cache/clear', h: handleCacheClear },
   { m: 'GET', exact: '/api/projects', h: handleProjectsList },
   { m: 'POST', exact: '/api/projects', h: handleProjectCreate },
+  { m: 'DELETE', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})(?:\?.*)?$/, h: (req, res, m) => handleProjectDelete(req, res, m[1]) },
   { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/activate(?:\?.*)?$/, h: (req, res, m) => handleProjectActivate(req, res, m[1]) },
   { m: 'GET', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionsList(req, res, m[1]) },
   { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionCreate(req, res, m[1]) },
   { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions\/([A-Za-z0-9_-]{1,64})\/activate(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionActivate(req, res, m[1], m[2]) },
+  { m: 'DELETE', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions\/([A-Za-z0-9_-]{1,64})(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionDelete(req, res, m[1], m[2]) },
   { m: 'GET', rx: /^\/api\/agents\/([A-Za-z0-9_-]{1,40})\/context(?:\?.*)?$/, h: (req, res, m) => handleAgentContextGet(req, res, m[1]) },
   { m: 'POST', rx: /^\/api\/agents\/([A-Za-z0-9_-]{1,40})\/context\/reset(?:\?.*)?$/, h: (req, res, m) => handleAgentContextReset(req, res, m[1]) },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
@@ -35019,6 +35021,69 @@ function handleProjectSessionActivate(_req, res, projectId, sessionId) {
   if (!r.ok) return respondJson(res, 404, r);
   return respondJson(res, 200, Object.assign(r, {
     agentContexts: pm.getAllAgentContexts(agentRoster, projectId),
+  }));
+}
+
+function handleProjectSessionDelete(_req, res, projectId, sessionId) {
+  const pm = getProjectManager();
+  const r = pm.deleteSession(projectId, sessionId);
+  if (!r.ok) return respondJson(res, r.code || 400, r);
+  return respondJson(res, 200, Object.assign(r, {
+    agentContexts: pm.getAllAgentContexts(agentRoster, projectId),
+  }));
+}
+
+function handleProjectDelete(_req, res, projectId) {
+  const pm = getProjectManager();
+  _projectCaches.delete(projectId);
+  const r = pm.deleteProject(projectId);
+  if (!r.ok) return respondJson(res, r.code || 400, r);
+
+  if (r.switched) {
+    if (Array.isArray(r.rosterAgents) && r.rosterAgents.length) {
+      syncActiveProjectToLiveRoster(r.rosterAgents);
+    } else {
+      const hero = agentRoster.get('agent') || {
+        name: 'OVERSEER',
+        role: 'Primary Orchestrator',
+        persona: 'Primary orchestrator.',
+        system: 'Role: Primary Orchestrator',
+        model: getProviderDefaultModel('openrouter') || 'google/gemini-4-hydrogen',
+        provider: 'openrouter',
+        approvalMode: 'ask',
+        executionProfile: 'trusted-project',
+        capabilities: DEFAULT_PRIMARY_CAPABILITIES.slice(),
+        avatarId: 'commander',
+        avatarColor: '#38bdf8',
+        cacheEnabled: false,
+        cacheTtlMs: 24 * 60 * 60 * 1000,
+        cacheMode: 'exact_and_normalized',
+      };
+      syncActiveProjectToLiveRoster([formatRosterAgentPublic('agent', hero)]);
+    }
+    try {
+      observer.publish('project.switched', {
+        projectId: r.project.id,
+        name: r.project.name,
+        sessionId: r.activeSessionId,
+        theme: r.layout.theme,
+        preset: r.layout.preset,
+        agentsCount: agentRoster.size,
+      });
+    } catch (_) {}
+  }
+
+  const list = pm.listProjects();
+  return respondJson(res, 200, Object.assign(r, {
+    projects: list.projects,
+    activeProjectId: list.activeProjectId,
+    sessions: list.sessions,
+    activeSessionId: list.activeSessionId,
+    activeSession: list.activeSession,
+    layout: pm.readProjectLayout(),
+    agents: [...agentRoster.entries()].map(([id, a]) => formatRosterAgentPublic(id, a)),
+    agentContexts: pm.getAllAgentContexts(agentRoster),
+    cacheStats: getAgentCache().getStats(),
   }));
 }
 
