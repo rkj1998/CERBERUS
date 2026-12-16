@@ -14,9 +14,11 @@ import { CentralCore } from './CentralCore';
 import { AgentPod } from './AgentPod';
 import { DataConduits } from './DataConduits';
 import { OperationsComplex } from './OperationsComplex';
+import { PlacementSlots } from './PlacementSlots';
 import { CameraRig } from './CameraRig';
 import { getProceduralSurfaces } from './textures';
 import { ENVIRONMENT_THEMES, type EnvironmentThemeConfig } from './themes';
+import { WORKSPACE_PRESETS } from './workspacePresets';
 
 function ArchitecturalFloor({ theme }: { theme: EnvironmentThemeConfig }) {
   const surfaces = useMemo(() => getProceduralSurfaces(), []);
@@ -67,9 +69,11 @@ export function CommandScene() {
   );
 
   const agentPositions = useMemo(
-    () => getAgentPositions(agentList.map((a) => a.agentId)),
+    () => getAgentPositions(agentList),
     [agentList]
   );
+
+  const presetZones = WORKSPACE_PRESETS[store.workspacePreset]?.zones || [];
 
   const peripheralPositions = useMemo(() => getPeripheralPositions(), []);
   const selectedPos = agentPositions[store.selectedAgentId] || [0, 0, 0];
@@ -143,6 +147,7 @@ export function CommandScene() {
         <ArchitecturalFloor theme={theme} />
         <OperationsComplex
           theme={theme}
+          zones={presetZones}
           items={store.furnitureItems}
           buildMode={store.placementMode}
           buildToolMode={store.buildToolMode}
@@ -151,6 +156,8 @@ export function CommandScene() {
           onPlaceAt={(x, z) => commandActions.placeFurnitureAt(x, z)}
           onRemoveItem={(id) => commandActions.removeFurnitureItem(id)}
         />
+
+        <PlacementSlots isLightTheme={theme.isLight} />
 
         <ContactShadows
           position={[0, 0.012, 0]}
@@ -179,6 +186,7 @@ export function CommandScene() {
               agent={agent}
               position={agentPositions[agent.agentId] || [0, 0, 0]}
               selected={store.selectedAgentId === agent.agentId}
+              isLightTheme={theme.isLight}
               transit={transit}
               transitTargetPos={transit ? peripheralPositions[transit.targetNodeId] : undefined}
               onSelect={() => commandActions.selectAgent(agent.agentId, true)}

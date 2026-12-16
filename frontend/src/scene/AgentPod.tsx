@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { AgentNode, AgentTransit, AgentVisualState } from '../types/cerberus';
+import { resolveAvatarArchetype } from './avatarCatalog';
 import { CrewAvatar } from './CrewAvatar';
 import { getProceduralSurfaces } from './textures';
 
@@ -10,9 +11,24 @@ interface AgentPodProps {
   agent: AgentNode;
   position: [number, number, number];
   selected: boolean;
+  isLightTheme?: boolean;
   transit?: AgentTransit;
   transitTargetPos?: [number, number, number];
   onSelect: () => void;
+}
+
+function shortModelName(model?: string): string {
+  const m = String(model || '').trim();
+  if (!m) return 'default';
+  const tail = m.includes('/') ? m.split('/').pop() || m : m;
+  return tail.length > 18 ? tail.slice(0, 17) + '…' : tail;
+}
+
+function statusDisplayLabel(state: AgentVisualState): { text: string; dot: string; textClass: string } {
+  if (state === 'streaming') return { text: 'WORKING', dot: 'bg-cyan-400 animate-pulse', textClass: 'text-cyan-300' };
+  if (state === 'approval') return { text: 'APPROVAL', dot: 'bg-amber-400 animate-pulse', textClass: 'text-amber-300' };
+  if (state === 'error') return { text: 'ERROR', dot: 'bg-rose-400', textClass: 'text-rose-300' };
+  return { text: 'IDLE', dot: 'bg-slate-400', textClass: 'text-slate-400' };
 }
 
 const STATE_COLOR: Record<AgentVisualState, string> = {
@@ -24,7 +40,7 @@ const STATE_COLOR: Record<AgentVisualState, string> = {
 
 const _scaleTarget = new THREE.Vector3();
 
-export function AgentPod({ agent, position, selected, transit, transitTargetPos, onSelect }: AgentPodProps) {
+export function AgentPod({ agent, position, selected, isLightTheme = false, transit, transitTargetPos, onSelect }: AgentPodProps) {
   const coreRef = useRef<THREE.Mesh>(null);
   const ringRef = useRef<THREE.Mesh>(null);
   const holoOuterRef = useRef<THREE.Mesh>(null);
@@ -278,20 +294,59 @@ export function AgentPod({ agent, position, selected, transit, transitTargetPos,
         </mesh>
       )}
 
-      {/* Floating telemetry label */}
-      <Html position={[0, 2.15, 0]} center distanceFactor={14} zIndexRange={[10, 0]}>
-        <div
-          className={`pointer-events-none select-none rounded-md border px-2 py-0.5 text-center font-mono text-[10px] shadow-md backdrop-blur-md ${
-            selected
-              ? 'border-cyan-400/75 bg-[#0b1322]/90 text-cyan-100'
-              : 'border-slate-600/60 bg-[#080c14]/82 text-slate-300'
-          }`}
-        >
-          <div className="font-semibold">{agent.label}</div>
-          <div className="text-[9px] text-slate-400">
-            {agent.visualState.toUpperCase()} {agent.usd > 0 ? `· $${agent.usd.toFixed(4)}` : ''}
-          </div>
-        </div>
+      {/* Crisp High-Contrast Floating Workstation Nameplate (strictly beneath HUD drawers) */}
+      <Html position={[0, 2.28, 0]} center distanceFactor={15} zIndexRange={[8, 0]}>
+        {(() => {
+          const arch = resolveAvatarArchetype(agent.avatarId, agent.agentId);
+          const st = statusDisplayLabel(agent.visualState);
+          const rolePill = (agent.role ? agent.role.split(/\s+/)[0] : arch.label).toUpperCase();
+          const modelLabel = shortModelName(agent.model);
+          const runsLabel = `${agent.turns || 0} ${agent.turns === 1 ? 'run' : 'runs'}`;
+          return (
+            <div
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect();
+              }}
+              className={`cursor-pointer select-none rounded-xl border px-2.5 py-1.5 font-mono shadow-xl backdrop-blur-md transition ${
+                selected
+                  ? 'border-cyan-400/85 bg-[#091322]/94 text-slate-50 ring-1 ring-cyan-400/35'
+                  : isLightTheme
+                    ? 'border-slate-400/85 bg-white/92 text-slate-900 hover:border-cyan-500/80'
+                    : 'border-slate-600/75 bg-[#090e18]/90 text-slate-100 hover:border-cyan-400/60'
+              }`}
+            >
+              {/* Top Row: Callsign + Role/Archetype Pill */}
+              <div className="flex items-center justify-between gap-2 whitespace-nowrap">
+                <span className="text-[11px] font-bold tracking-wide">{agent.label}</span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[8.5px] font-semibold tracking-wider ${
+                    isLightTheme && !selected
+                      ? 'bg-slate-200/90 text-slate-700'
+                      : 'bg-cyan-500/20 text-cyan-200'
+                  }`}
+                >
+                  {rolePill}
+                </span>
+              </div>
+              {/* Bottom Mini-Metrics Strip */}
+              <div
+                className={`mt-1 flex items-center gap-1.5 whitespace-nowrap border-t pt-1 text-[9px] ${
+                  isLightTheme && !selected ? 'border-slate-200 text-slate-600' : 'border-slate-700/70 text-slate-400'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+                <span className={`font-semibold ${isLightTheme && !selected && agent.visualState === 'idle' ? 'text-slate-600' : st.textClass}`}>
+                  {st.text}
+                </span>
+                <span>·</span>
+                <span className="max-w-[96px] truncate">{modelLabel}</span>
+                <span>·</span>
+                <span>{runsLabel}</span>
+              </div>
+            </div>
+          );
+        })()}
       </Html>
     </group>
   );

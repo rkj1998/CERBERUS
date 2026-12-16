@@ -4,6 +4,14 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone C.2 — Compartmentalized Cubicle Presets & Workstation Nameplates (2026-12-16)
+- **Compartmentalized `Department Cubicles` Default Preset & Zone Headers (`frontend/src/scene/workspacePresets.ts`, `OperationsComplex.tsx`, `sidecar/index.js`):**
+  - Added featured default preset **Department Cubicles** organizing the 3D floor into 5 distinct architectural zones (**COMMAND HUB**, **AUDIT CUBICLE**, **ENGINEERING BAY**, **RESEARCH BAY**, **OUTBOX VAULT**) with glass-partitioned cubicle walls, clear doorway openings, subtle colored floor zone trim, entrance zone header placards, and inward-facing ergonomic desks with zero wall overlap.
+  - Upgraded `executive-suite`, `high-density-ops`, and `minimalist-zen` presets with clean desk orientations and zone overlays, and tuned `CameraRig.tsx` Overview & Top-Down framing to showcase all 4 corner cubicles cleanly between the left Crew Rail and right Inspector Drawer.
+- **Floating Workstation Nameplates & Click-to-Assign Empty Desks (`frontend/src/scene/AgentPod.tsx`, `PlacementSlots.tsx`, `layout.ts`, `CrewBuilderModal.tsx`, `store/commandStore.ts`):**
+  - Upgraded agent pods with crisp, theme-aware floating **Workstation Nameplates** displaying Agent Callsign, Role/Archetype pill, live status dot (`IDLE` / `WORKING` / `APPROVAL` / `ERROR`), assigned model short-name, and run count (`zIndexRange` strictly beneath HUD drawers).
+  - Rendered **OPEN WORKSTATION · Click to Station Agent** floating nameplates above every unassigned cubicle; clicking an open cubicle opens `CrewBuilderModal.tsx` pre-targeted to that exact bay (`Target Bay: ... (Slot #...)`) with auto-suggested department role/archetype and one-click **Station Here** reassignment for existing crew.
+
 ### Milestone B + C — Stylized 3D Characters, Studio Lighting, Environment Themes & Interactive Build Mode (2026-12-16)
 - **Stylized 3D Crew Avatars & Live Character Creator (`frontend/src/scene/CrewAvatar.tsx`, `avatarCatalog.ts`, `AgentPod.tsx`, `CrewBuilderModal.tsx`, `sidecar/index.js`):**
   - Replaced geometric placeholder units with articulated, stylized 3D humanoid characters seated in ergonomic swivel chairs featuring smooth procedural animations: seated dual-arm typing when running, gentle idle breathing, completion head-nods, alert raised-hand posture when awaiting approval, and floor transit walking during live tool handoffs.

@@ -1,21 +1,82 @@
 import * as THREE from 'three';
 import { PERIPHERAL_NODES } from '../store/commandStore';
+import type { AgentNode } from '../types/cerberus';
 
-export const AGENT_RING_RADIUS = 4.6;
+export const AGENT_RING_RADIUS = 4.2;
 export const PERIPHERAL_RING_RADIUS = 9.2;
 
-export function getAgentPositions(agentIds: string[]): Record<string, [number, number, number]> {
+export interface CubicleBaySlot {
+  slotId: number;
+  zoneId: string;
+  label: string;
+  suggestedRole: string;
+  suggestedAvatarId: string;
+  position: [number, number, number];
+}
+
+export const CUBICLE_BAY_SLOTS: CubicleBaySlot[] = [
+  {
+    slotId: 1,
+    zoneId: 'audit-cubicle',
+    label: 'AUDIT CUBICLE',
+    suggestedRole: 'AP Reconciliation Specialist',
+    suggestedAvatarId: 'auditor',
+    position: [-8.6, 0, -8.4],
+  },
+  {
+    slotId: 2,
+    zoneId: 'engineering-bay',
+    label: 'ENGINEERING BAY',
+    suggestedRole: 'Systems & SQL Engineer',
+    suggestedAvatarId: 'engineer',
+    position: [8.6, 0, -8.4],
+  },
+  {
+    slotId: 3,
+    zoneId: 'research-bay',
+    label: 'RESEARCH BAY',
+    suggestedRole: 'Contract & Compliance Auditor',
+    suggestedAvatarId: 'analyst',
+    position: [-8.6, 0, 8.4],
+  },
+  {
+    slotId: 4,
+    zoneId: 'outbox-vault',
+    label: 'OUTBOX VAULT',
+    suggestedRole: 'Inventory & Supply Chain Guard',
+    suggestedAvatarId: 'operator',
+    position: [8.6, 0, 8.4],
+  },
+];
+
+export function getAgentPositions(
+  agents: Array<Pick<AgentNode, 'agentId' | 'baySlot'>>
+): Record<string, [number, number, number]> {
   const map: Record<string, [number, number, number]> = {};
-  const count = Math.max(1, agentIds.length);
-  agentIds.forEach((id, idx) => {
-    // Start at +PI/4 (front-right) so a single OVERSEER pod never sits directly behind CERBERUS CORE in Overview
+  const ringAgents: Array<Pick<AgentNode, 'agentId' | 'baySlot'>> = [];
+
+  for (const a of agents) {
+    if (typeof a.baySlot === 'number') {
+      const bay = CUBICLE_BAY_SLOTS.find((s) => s.slotId === a.baySlot);
+      if (bay) {
+        map[a.agentId] = bay.position;
+        continue;
+      }
+    }
+    ringAgents.push(a);
+  }
+
+  const count = Math.max(1, ringAgents.length);
+  ringAgents.forEach((a, idx) => {
+    // Start at +PI/4 (front-right inside COMMAND HUB) so OVERSEER never overlaps behind CERBERUS CORE
     const angle = (idx / count) * Math.PI * 2 + Math.PI / 4;
-    map[id] = [
+    map[a.agentId] = [
       Math.cos(angle) * AGENT_RING_RADIUS,
       0,
       Math.sin(angle) * AGENT_RING_RADIUS,
     ];
   });
+
   return map;
 }
 

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bot, Check, Palette, Pencil, Plus, Shield, Trash2, Users, X } from 'lucide-react';
+import { Bot, Check, MapPin, Palette, Pencil, Plus, Shield, Trash2, Users, X } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import type { AgentNode, ReasoningEffort } from '../types/cerberus';
 import { AVATAR_ARCHETYPES, AVATAR_SWATCHES, resolveAvatarArchetype } from '../scene/avatarCatalog';
 import { AvatarPreviewCanvas } from '../scene/CrewAvatar';
+import { CUBICLE_BAY_SLOTS } from '../scene/layout';
 import { ModelCatalogPicker } from './ModelCatalogPicker';
 
 const ROLE_PRESETS = [
@@ -69,6 +70,23 @@ export function CrewBuilderModal() {
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const agents = Object.values(store.agents);
+  const pendingBayMeta =
+    store.pendingBaySlot != null
+      ? CUBICLE_BAY_SLOTS.find((s) => s.slotId === store.pendingBaySlot) || null
+      : null;
+
+  useEffect(() => {
+    if (!pendingBayMeta) return;
+    setEditingAgentId(null);
+    const preset = ROLE_PRESETS.find((r) => r.role === pendingBayMeta.suggestedRole) || ROLE_PRESETS[0];
+    setRole(preset.role);
+    setPersona(preset.persona);
+    const arch = resolveAvatarArchetype(pendingBayMeta.suggestedAvatarId);
+    setAvatarId(arch.id);
+    setAvatarColor(arch.defaultAccent);
+    setFeedback(null);
+  }, [pendingBayMeta]);
+
   const defaultConfiguredProvider =
     store.providers.find((p) => p.configured)?.id || 'openrouter';
   const catalogProvider = provider || defaultConfiguredProvider;
@@ -126,6 +144,7 @@ export function CrewBuilderModal() {
           reasoningEffort,
           avatarId,
           avatarColor,
+          baySlot: store.pendingBaySlot ?? undefined,
           approvalMode,
           executionProfile,
           capabilities,
@@ -152,13 +171,20 @@ export function CrewBuilderModal() {
           reasoningEffort: reasoningEffort || undefined,
           avatarId,
           avatarColor,
+          baySlot: store.pendingBaySlot ?? undefined,
           approvalMode,
           executionProfile,
           capabilities,
         });
         if (r.ok) {
           setName('');
-          setFeedback({ ok: true, text: `Summoned specialist "${r.agentId}" and deployed a new 3D Operations Bay.` });
+          commandActions.clearPendingBaySlot();
+          setFeedback({
+            ok: true,
+            text: pendingBayMeta
+              ? `Stationed specialist "${r.agentId}" directly inside ${pendingBayMeta.label}.`
+              : `Summoned specialist "${r.agentId}" and deployed a new 3D Operations Bay.`,
+          });
         } else {
           setFeedback({ ok: false, text: r.error || 'Could not sync roster with sidecar' });
         }
@@ -222,6 +248,22 @@ export function CrewBuilderModal() {
             <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-5 md:grid-cols-5">
               {/* Summon / Edit form */}
               <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3 md:col-span-3">
+                {pendingBayMeta && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/50 bg-emerald-950/35 px-3 py-2 font-mono text-[10.5px] text-emerald-100">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-emerald-400" />
+                      Target Bay: <strong>{pendingBayMeta.label}</strong> (Slot #{pendingBayMeta.slotId})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => commandActions.clearPendingBaySlot()}
+                      className="rounded px-1.5 py-0.5 text-[9px] text-slate-300 hover:bg-slate-800"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {editingAgentId ? (
                     <div className="flex items-center gap-2">
@@ -506,6 +548,19 @@ export function CrewBuilderModal() {
                             {a.label}
                           </span>
                           <div className="flex items-center gap-1">
+                            {pendingBayMeta && a.baySlot !== pendingBayMeta.slotId && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void commandActions.assignAgentToBay(a.agentId, pendingBayMeta.slotId);
+                                }}
+                                title={`Move ${a.label} to ${pendingBayMeta.label}`}
+                                className="rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 text-[8.5px] font-semibold text-emerald-200 hover:bg-emerald-500/35"
+                              >
+                                Station Here
+                              </button>
+                            )}
                             {isSelected && (
                               <span className="rounded bg-cyan-500/25 px-1.5 py-0.5 text-[8px] font-semibold text-cyan-200">
                                 EDITING

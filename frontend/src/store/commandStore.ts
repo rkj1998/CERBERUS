@@ -137,6 +137,7 @@ export interface CommandState {
   providersModalOpen: boolean;
   erpModalOpen: boolean;
   crewModalOpen: boolean;
+  pendingBaySlot: number | null;
   connectorsModalOpen: boolean;
   schedulesModalOpen: boolean;
   outboxModalOpen: boolean;
@@ -239,13 +240,14 @@ let state: CommandState = {
   providersModalOpen: false,
   erpModalOpen: false,
   crewModalOpen: false,
+  pendingBaySlot: null,
   connectorsModalOpen: false,
   schedulesModalOpen: false,
   outboxModalOpen: false,
   placementMode: false,
   environmentTheme: 'midnight-slate',
-  workspacePreset: 'executive-suite',
-  furnitureItems: WORKSPACE_PRESETS['executive-suite'].items.map((it) => ({ ...it })),
+  workspacePreset: 'department-cubicles',
+  furnitureItems: WORKSPACE_PRESETS['department-cubicles'].items.map((it) => ({ ...it })),
   buildToolMode: 'place',
   buildSelectedKind: 'desk',
   buildRotation: 0,
@@ -1057,7 +1059,7 @@ async function pollWorkspaceStatus(): Promise<void> {
     if (ws) patch.workspaceStatus = ws;
     if (layout) {
       const theme = (layout.theme || 'midnight-slate') as EnvironmentThemeId;
-      const preset = (layout.preset || 'executive-suite') as WorkspacePresetId;
+      const preset = (layout.preset || 'department-cubicles') as WorkspacePresetId;
       patch.environmentTheme = theme;
       patch.workspacePreset = preset;
       if (Array.isArray(layout.items)) {
@@ -1131,8 +1133,32 @@ export const commandActions = {
     if (open) void pollErpSkills();
   },
   setCrewModalOpen(open: boolean) {
-    setState({ crewModalOpen: open });
+    setState({ crewModalOpen: open, ...(open ? {} : { pendingBaySlot: null }) });
     if (open) void pollRoster();
+  },
+  openCrewForBaySlot(slotId: number) {
+    setState({ crewModalOpen: true, pendingBaySlot: slotId });
+    void pollRoster();
+  },
+  clearPendingBaySlot() {
+    setState({ pendingBaySlot: null });
+  },
+  async assignAgentToBay(agentId: string, baySlot: number) {
+    const existing = state.agents[agentId];
+    if (!existing) return { ok: false, error: 'Unknown agent' };
+    const res = await patchRosterAgent(agentId, { baySlot });
+    if (res.ok) {
+      setState({
+        agents: {
+          ...state.agents,
+          [agentId]: { ...existing, baySlot, updatedAt: Date.now() },
+        },
+        selectedAgentId: agentId,
+        pendingBaySlot: null,
+        crewModalOpen: false,
+      });
+    }
+    return { ok: res.ok, error: res.error };
   },
   setConnectorsModalOpen(open: boolean) {
     setState({ connectorsModalOpen: open });
@@ -1273,6 +1299,7 @@ export const commandActions = {
       reasoningEffort?: AgentNode['reasoningEffort'];
       avatarId?: string;
       avatarColor?: string;
+      baySlot?: number;
       approvalMode?: 'ask' | 'auto' | 'full';
       executionProfile?: AgentNode['executionProfile'];
       capabilities: string[];
@@ -1287,6 +1314,7 @@ export const commandActions = {
       ...(spec.reasoningEffort !== undefined ? { reasoningEffort: spec.reasoningEffort } : {}),
       ...(spec.avatarId !== undefined ? { avatarId: spec.avatarId } : {}),
       ...(spec.avatarColor !== undefined ? { avatarColor: spec.avatarColor } : {}),
+      ...(typeof spec.baySlot === 'number' ? { baySlot: spec.baySlot } : {}),
       approvalMode: spec.approvalMode || 'ask',
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
@@ -1305,6 +1333,7 @@ export const commandActions = {
         reasoningEffort: String(srv.reasoningEffort ?? spec.reasoningEffort ?? prev.reasoningEffort ?? '') as AgentNode['reasoningEffort'],
         avatarId: String(srv.avatarId ?? spec.avatarId ?? prev.avatarId ?? ''),
         avatarColor: String(srv.avatarColor ?? spec.avatarColor ?? prev.avatarColor ?? ''),
+        baySlot: typeof srv.baySlot === 'number' ? srv.baySlot : (typeof spec.baySlot === 'number' ? spec.baySlot : prev.baySlot),
         approvalMode: (srv.approvalMode as AgentNode['approvalMode']) || spec.approvalMode || 'ask',
         executionProfile: (srv.executionProfile as AgentNode['executionProfile']) || spec.executionProfile || 'trusted-project',
         capabilities: Array.isArray(srv.capabilities) ? srv.capabilities.map(String) : spec.capabilities,
@@ -1313,6 +1342,7 @@ export const commandActions = {
       setState({
         agents: { ...state.agents, [agentId]: updatedAgent },
         selectedAgentId: agentId,
+        pendingBaySlot: null,
       });
     }
     return { ok: res.ok, agentId, tools: res.tools || [], error: res.error };
