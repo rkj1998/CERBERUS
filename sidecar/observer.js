@@ -114,6 +114,28 @@ function observerView(name, payload, ctx) {
         cacheKey: str(p.cacheKey),
       });
     }
+    case 'project.switched': {
+      return Object.assign(base, {
+        projectId: str(p.projectId),
+        name: str(p.name),
+        sessionId: str(p.sessionId),
+        theme: str(p.theme),
+        preset: str(p.preset),
+        agentsCount: num(p.agentsCount),
+      });
+    }
+    case 'agent.context.updated': {
+      return Object.assign(base, {
+        projectId: str(p.projectId),
+        sessionId: str(p.sessionId),
+        contextTokensUsed: num(p.contextTokensUsed),
+        modelMaxContext: num(p.modelMaxContext),
+        recommendedContextLimit: num(p.recommendedContextLimit),
+        utilizationPct: num(p.utilizationPct),
+        resetRecommended: Boolean(p.resetRecommended),
+        mode: str(p.mode),
+      });
+    }
     default: return null;
   }
 }

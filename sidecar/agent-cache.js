@@ -90,8 +90,10 @@ function makeEmptyStore() {
 
 function makeAgentCache(opts) {
   const workspaces = String((opts && opts.workspaces) || process.cwd());
-  const cacheDir = path.join(workspaces, '.cerberus');
-  const cacheFile = path.join(cacheDir, 'agent-cache.json');
+  const cacheFile = (opts && opts.cacheFile)
+    ? String(opts.cacheFile)
+    : path.join(workspaces, '.cerberus', 'agent-cache.json');
+  const cacheDir = path.dirname(cacheFile);
 
   let data = makeEmptyStore();
 

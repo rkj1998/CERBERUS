@@ -2841,7 +2841,7 @@ function loadAgentRoster() {
 // P1.1: the fields saveAgentRoster() rebuilds from the live Map — the KNOWN shape. Preserved unknown fields (any
 // key a newer frontend added that this sidecar doesn't model) are spread UNDER these on save, so they survive a
 // re-save by older code rather than being dropped. agentId is always rebuilt (identity), never preserved raw.
-const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'avatarId', 'avatarColor', 'baySlot', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
+const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'avatarId', 'avatarColor', 'baySlot', 'cacheEnabled', 'cacheTtlMs', 'cacheMode', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
 // saveAgentRoster(updatedAt?) — persist the live roster. The optional updatedAt is the CLIENT's freshness stamp
 // (from POST /api/roster body.updatedAt); handleRoster passes it after its anti-clobber gate accepts a push, so the
 // stored envelope records the exact stamp we accepted (a later push older than it is refused). Server-internal
@@ -2865,6 +2865,9 @@ function saveAgentRoster(updatedAt) {
         avatarId: a.avatarId || '',
         avatarColor: a.avatarColor || '',
         ...(typeof a.baySlot === 'number' ? { baySlot: a.baySlot } : {}),
+        cacheEnabled: Boolean(a.cacheEnabled === true),
+        cacheTtlMs: (Number.isFinite(Number(a.cacheTtlMs)) && Number(a.cacheTtlMs) >= 0) ? Number(a.cacheTtlMs) : 24 * 60 * 60 * 1000,
+        cacheMode: a.cacheMode === 'strict' ? 'strict' : 'exact_and_normalized',
         skills: Array.isArray(a.skills) ? a.skills : [],
         reasoningEffort: a.reasoningEffort || null,
         track: a.track || ''
@@ -2894,6 +2897,7 @@ function saveAgentRoster(updatedAt) {
     agentRosterUpdatedAt = nextUpdatedAt;
     agentRosterHeld = false;
     if (agentRosterReachRestored) keepReachRecord();   // the marker this write carried has its second copy (AGENT_ROSTER_REACH_FILE)
+    try { if (_projectManager) _projectManager.saveProjectRosterSnapshot(undefined, agents); } catch (_) {}
     return true;
   } catch (e) { console.warn('[roster] persist failed:', (e && e.message) || e); return false; }
 }
@@ -15248,6 +15252,14 @@ const ROUTES = [
   { m: 'POST', exact: '/api/elicitation/submit', h: handleElicitationSubmit },
   { m: 'GET', exact: '/api/cache/stats', h: handleCacheStats },
   { m: 'POST', exact: '/api/cache/clear', h: handleCacheClear },
+  { m: 'GET', exact: '/api/projects', h: handleProjectsList },
+  { m: 'POST', exact: '/api/projects', h: handleProjectCreate },
+  { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/activate(?:\?.*)?$/, h: (req, res, m) => handleProjectActivate(req, res, m[1]) },
+  { m: 'GET', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionsList(req, res, m[1]) },
+  { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionCreate(req, res, m[1]) },
+  { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions\/([A-Za-z0-9_-]{1,64})\/activate(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionActivate(req, res, m[1], m[2]) },
+  { m: 'GET', rx: /^\/api\/agents\/([A-Za-z0-9_-]{1,40})\/context(?:\?.*)?$/, h: (req, res, m) => handleAgentContextGet(req, res, m[1]) },
+  { m: 'POST', rx: /^\/api\/agents\/([A-Za-z0-9_-]{1,40})\/context\/reset(?:\?.*)?$/, h: (req, res, m) => handleAgentContextReset(req, res, m[1]) },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
   { m: 'PATCH', rx: /^\/api\/roster\/([A-Za-z0-9_-]{1,40})$/, h: (req, res, m) => handleRosterPatch(req, res, m[1]) },
@@ -23165,6 +23177,10 @@ async function handleSubagentSteer(req, res) {
 
 function formatRosterAgentPublic(agentId, a) {
   const primary = isPrimaryLeadAgent(agentId, a);
+  const ctx = (() => {
+    try { return getProjectManager().getAgentContext(agentId, a && a.model); }
+    catch (_) { return null; }
+  })();
   return {
     agentId,
     name: (a && a.name) || agentId,
@@ -23183,6 +23199,14 @@ function formatRosterAgentPublic(agentId, a) {
     cacheEnabled: Boolean(a && a.cacheEnabled === true),
     cacheTtlMs: (a && Number.isFinite(Number(a.cacheTtlMs)) && Number(a.cacheTtlMs) >= 0) ? Number(a.cacheTtlMs) : 24 * 60 * 60 * 1000,
     cacheMode: (a && a.cacheMode === 'strict') ? 'strict' : 'exact_and_normalized',
+    ...(ctx ? {
+      contextTokensUsed: ctx.contextTokensUsed,
+      modelMaxContext: ctx.modelMaxContext,
+      recommendedContextLimit: ctx.recommendedContextLimit,
+      utilizationPct: ctx.utilizationPct,
+      resetRecommended: ctx.resetRecommended,
+      handoffDirective: ctx.handoffDirective,
+    } : {}),
   };
 }
 
@@ -23208,6 +23232,7 @@ const VALID_FURNITURE_KINDS = new Set([
 const pendingElicitations = new Map();
 
 function writeWorkspaceLayout(next) {
+  try { getProjectManager().saveProjectLayoutSnapshot(undefined, next); } catch (_) {}
   fs.mkdirSync(path.dirname(WORKSPACE_LAYOUT_FILE), { recursive: true });
   fs.writeFileSync(WORKSPACE_LAYOUT_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
   return next;
@@ -23542,6 +23567,17 @@ function parseNaturalSquadRequest(text) {
 
 function readWorkspaceLayout() {
   try {
+    const pmLayout = getProjectManager().readProjectLayout();
+    if (pmLayout && typeof pmLayout === 'object') {
+      return {
+        theme: VALID_ENV_THEMES.has(pmLayout.theme) ? pmLayout.theme : 'midnight-slate',
+        preset: VALID_LAYOUT_PRESETS.has(pmLayout.preset) ? pmLayout.preset : 'department-cubicles',
+        items: Array.isArray(pmLayout.items) ? pmLayout.items : null,
+        updatedAt: pmLayout.updatedAt || null,
+      };
+    }
+  } catch (_) {}
+  try {
     const raw = JSON.parse(fs.readFileSync(WORKSPACE_LAYOUT_FILE, 'utf8'));
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
       return {
@@ -23587,8 +23623,7 @@ async function handleWorkspaceLayoutSave(req, res) {
   }
   const next = { theme, preset, items, updatedAt: new Date().toISOString() };
   try {
-    fs.mkdirSync(path.dirname(WORKSPACE_LAYOUT_FILE), { recursive: true });
-    fs.writeFileSync(WORKSPACE_LAYOUT_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
+    writeWorkspaceLayout(next);
     return json(200, Object.assign({ ok: true }, next));
   } catch (e) {
     return json(500, { ok: false, error: 'could not persist workspace layout: ' + String((e && e.message) || e) });
@@ -25414,6 +25449,13 @@ async function handleRun(req, res) {
     const rolePrefix = rosterForPrompt.role ? ('Role: ' + rosterForPrompt.role + '\n') : '';
     system = rosterForPrompt.system || (rolePrefix + rosterForPrompt.persona).trim();
   }
+  // Milestone F: Prepend pinned Context Handoff Directive if this agent was compacted in the active session
+  try {
+    const pinnedCtx = getProjectManager().getAgentContext(agentId, model || (rosterForPrompt && rosterForPrompt.model));
+    if (pinnedCtx && pinnedCtx.handoffDirective) {
+      system = `[PINNED CONTEXT HANDOFF DIRECTIVE]\n${pinnedCtx.handoffDirective}\n\n${String(system || '')}`.trim();
+    }
+  } catch (_) {}
   // a provider this station does not know is refused (run-wire.js, the explicit level), never re-homed on OpenRouter with
   // the station's key: normalizeProvider below falls back to openrouter for any id it does not know
   if (provider != null && String(provider).trim() && !normalizeProviderId(provider)) {
@@ -25598,6 +25640,20 @@ async function handleRun(req, res) {
         }
       } catch (_) {}
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+      try {
+        const updatedCtx = getProjectManager().recordAgentTurn({
+          agentId,
+          modelId: model,
+          prompt: lastUserPrompt,
+          response: hit.entry.response,
+          tokensIn: 0,
+          tokensOut: Math.min(256, hit.tokensSaved),
+          usd: 0,
+          touchedFiles: hit.entry.touchedFiles || [],
+          cached: true,
+        });
+        observer.publish('agent.context.updated', Object.assign({ mode: 'turn' }, updatedCtx), { agentId, runId: hitRunId });
+      } catch (_) {}
       return res.end(lines.join('\n') + '\n');
     }
     cache.recordMiss(agentId);
@@ -25683,28 +25739,29 @@ async function handleRun(req, res) {
   // if a tool ever echoes one back); makeEmitter validates against the frozen registry first.
   // leadStarted/leadEnded: did THIS run's lifecycle reach the page? A throw out of runOnce must still end it (catch below).
   let leadStarted = false, leadEnded = false;
-  const cacheCapture = cacheEligible
+  const runTelemetryCapture = !internal
     ? { response: '', touchedFiles: [], promptTokens: 0, completionTokens: 0, costUsd: 0, ok: false }
     : null;
+  const cacheCapture = cacheEligible ? runTelemetryCapture : null;
   const bus = { emit: (name, payload) => {
     if (payload && payload.runId === runId) {
       if (name === 'agent.run.start') leadStarted = true;
       else if (name === 'agent.run.end') {
         leadEnded = true;
-        if (cacheCapture) {
-          cacheCapture.ok = payload.reason === 'done' || payload.outcome === 'succeeded';
-          if (typeof payload.usd === 'number' && payload.usd > cacheCapture.costUsd) cacheCapture.costUsd = payload.usd;
+        if (runTelemetryCapture) {
+          runTelemetryCapture.ok = payload.reason === 'done' || payload.outcome === 'succeeded';
+          if (typeof payload.usd === 'number' && payload.usd > runTelemetryCapture.costUsd) runTelemetryCapture.costUsd = payload.usd;
         }
-      } else if (cacheCapture) {
+      } else if (runTelemetryCapture) {
         if (name === 'agent.token' && typeof payload.delta === 'string') {
-          cacheCapture.response += payload.delta;
+          runTelemetryCapture.response += payload.delta;
         } else if (name === 'agent.cost') {
-          cacheCapture.promptTokens += Number(payload.tokensIn || 0);
-          cacheCapture.completionTokens += Number(payload.tokensOut || 0);
-          if (typeof payload.usd === 'number') cacheCapture.costUsd = Math.max(cacheCapture.costUsd, payload.usd);
+          runTelemetryCapture.promptTokens += Number(payload.tokensIn || 0);
+          runTelemetryCapture.completionTokens += Number(payload.tokensOut || 0);
+          if (typeof payload.usd === 'number') runTelemetryCapture.costUsd = Math.max(runTelemetryCapture.costUsd, payload.usd);
         } else if (name === 'agent.tool_call') {
           const paths = getAgentCache().extractFilePathsFromArgs(payload.name, payload.argsSummary);
-          for (const fp of paths) cacheCapture.touchedFiles.push(fp);
+          for (const fp of paths) runTelemetryCapture.touchedFiles.push(fp);
         }
       }
     }
@@ -25996,6 +26053,22 @@ async function handleRun(req, res) {
     });
     // (typed-outcomes) a continuation that 'finished' with a provider-cut reply did not finish the task: it settles as its outcome
     if (recovery) { const cr = continuedResult || {}, co = RunOutcome.resolve({ reason: cr.reason, finishReason: cr.finishReason }); settleRunRecoveryContinuation(recovery, runId, cr.reason === 'done' && !co.ok ? co.outcome : (cr.reason || 'error')); }
+    if (runTelemetryCapture && runTelemetryCapture.ok && runTelemetryCapture.response.trim()) {
+      try {
+        const updatedCtx = getProjectManager().recordAgentTurn({
+          agentId,
+          modelId: model,
+          prompt: lastUserPrompt,
+          response: runTelemetryCapture.response,
+          tokensIn: runTelemetryCapture.promptTokens,
+          tokensOut: runTelemetryCapture.completionTokens,
+          usd: runTelemetryCapture.costUsd,
+          touchedFiles: runTelemetryCapture.touchedFiles,
+          cached: false,
+        });
+        observer.publish('agent.context.updated', Object.assign({ mode: 'turn' }, updatedCtx), { agentId, runId });
+      } catch (_) {}
+    }
     if (cacheCapture && cacheCapture.ok && cacheCapture.response.trim()) {
       try {
         getAgentCache().store({
@@ -34762,12 +34835,229 @@ function serveRecipeDrift(req, res) {
 const { makeErpRuntime } = require('./erp/index.js');
 const { buildComplianceExport } = require('./audit-export.js');
 const { makeAgentCache } = require('./agent-cache.js');
+const { makeProjectManager } = require('./project-manager.js');
 const erpAuditRows = [];
 let _erpRuntime = null;
-let _agentCache = null;
+let _projectManager = null;
+const _projectCaches = new Map();
+
+function getProjectManager() {
+  if (!_projectManager) _projectManager = makeProjectManager({ workspaces: WORKSPACES });
+  return _projectManager;
+}
+
 function getAgentCache() {
-  if (!_agentCache) _agentCache = makeAgentCache({ workspaces: WORKSPACES });
-  return _agentCache;
+  const pm = getProjectManager();
+  const active = pm.getActiveProject();
+  const pid = (active && active.id) || 'default';
+  if (!_projectCaches.has(pid)) {
+    const pPaths = pm.getProjectPaths(pid);
+    _projectCaches.set(pid, makeAgentCache({ workspaces: pPaths.workspaceDir, cacheFile: pPaths.cacheFile }));
+  }
+  return _projectCaches.get(pid);
+}
+
+function syncActiveProjectToLiveRoster(rosterAgents) {
+  if (Array.isArray(rosterAgents) && rosterAgents.length) {
+    replaceAgentRoster(rosterAgents);
+    saveAgentRoster();
+  }
+}
+
+function handleProjectsList(_req, res) {
+  try {
+    const pm = getProjectManager();
+    const list = pm.listProjects();
+    const agentContexts = pm.getAllAgentContexts(agentRoster);
+    return respondJson(res, 200, Object.assign(list, {
+      agentContexts,
+      cacheStats: getAgentCache().getStats(),
+    }));
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+async function handleProjectCreate(req, res) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body;
+  try { body = JSON.parse(await readBody(req, 128 * 1024, res)) || {}; }
+  catch (_) { if (res.headersSent) return; return json(400, { ok: false, error: 'bad json' }); }
+
+  const pm = getProjectManager();
+  // Snapshot current active project's roster before switching to the newly created project
+  try {
+    const currentAgents = [...agentRoster.entries()].map(([id, a]) => formatRosterAgentPublic(id, a));
+    if (currentAgents.length) pm.saveProjectRosterSnapshot(undefined, currentAgents);
+  } catch (_) {}
+
+  const provOpts = await getProviderQuickOptions().catch(() => ({ defaultProvider: 'openrouter', defaultModel: 'google/gemini-4-hydrogen' }));
+  const created = pm.createProject({
+    name: body.name,
+    goal: body.goal,
+    blueprintId: body.blueprintId,
+    provider: body.provider,
+    model: body.model,
+    defaultProvider: provOpts.defaultProvider,
+    defaultModel: provOpts.defaultModel,
+  });
+  if (!created.ok) return json(400, created);
+
+  syncActiveProjectToLiveRoster(created.rosterAgents);
+  try {
+    observer.publish('project.switched', {
+      projectId: created.project.id,
+      name: created.project.name,
+      sessionId: created.session.id,
+      theme: created.layout.theme,
+      preset: created.layout.preset,
+      agentsCount: agentRoster.size,
+    });
+  } catch (_) {}
+
+  const list = pm.listProjects();
+  return json(200, Object.assign(created, {
+    projects: list.projects,
+    sessions: list.sessions,
+    activeProjectId: created.project.id,
+    activeSessionId: created.session.id,
+    agents: [...agentRoster.entries()].map(([id, a]) => formatRosterAgentPublic(id, a)),
+    agentContexts: pm.getAllAgentContexts(agentRoster),
+    cacheStats: getAgentCache().getStats(),
+  }));
+}
+
+async function handleProjectActivate(_req, res, projectId) {
+  const pm = getProjectManager();
+  // Snapshot outgoing project's roster cleanly before hot-switching
+  try {
+    const currentAgents = [...agentRoster.entries()].map(([id, a]) => formatRosterAgentPublic(id, a));
+    if (currentAgents.length) pm.saveProjectRosterSnapshot(undefined, currentAgents);
+  } catch (_) {}
+
+  const switched = pm.setActiveProject(projectId);
+  if (!switched.ok) return respondJson(res, 404, switched);
+
+  if (Array.isArray(switched.rosterAgents) && switched.rosterAgents.length) {
+    syncActiveProjectToLiveRoster(switched.rosterAgents);
+  } else {
+    // Ensure at least primary OVERSEER exists for projects without an explicit roster snapshot yet
+    const hero = agentRoster.get('agent') || {
+      name: 'OVERSEER',
+      role: 'Primary Orchestrator',
+      persona: 'Primary orchestrator.',
+      system: 'Role: Primary Orchestrator',
+      model: getProviderDefaultModel('openrouter') || 'google/gemini-4-hydrogen',
+      provider: 'openrouter',
+      approvalMode: 'ask',
+      executionProfile: 'trusted-project',
+      capabilities: DEFAULT_PRIMARY_CAPABILITIES.slice(),
+      avatarId: 'commander',
+      avatarColor: '#38bdf8',
+      cacheEnabled: false,
+      cacheTtlMs: 24 * 60 * 60 * 1000,
+      cacheMode: 'exact_and_normalized',
+    };
+    syncActiveProjectToLiveRoster([formatRosterAgentPublic('agent', hero)]);
+  }
+
+  try {
+    observer.publish('project.switched', {
+      projectId: switched.project.id,
+      name: switched.project.name,
+      sessionId: switched.activeSessionId,
+      theme: switched.layout.theme,
+      preset: switched.layout.preset,
+      agentsCount: agentRoster.size,
+    });
+  } catch (_) {}
+
+  const list = pm.listProjects();
+  return respondJson(res, 200, Object.assign(switched, {
+    projects: list.projects,
+    activeProjectId: switched.project.id,
+    agents: [...agentRoster.entries()].map(([id, a]) => formatRosterAgentPublic(id, a)),
+    agentContexts: pm.getAllAgentContexts(agentRoster),
+    cacheStats: getAgentCache().getStats(),
+  }));
+}
+
+function handleProjectSessionsList(_req, res, projectId) {
+  const pm = getProjectManager();
+  const sessIndex = pm.getSessionsIndex(projectId);
+  const activeSession = pm.loadSessionData(projectId, sessIndex.activeSessionId);
+  return respondJson(res, 200, {
+    ok: true,
+    projectId,
+    activeSessionId: sessIndex.activeSessionId,
+    sessions: sessIndex.sessions,
+    activeSession,
+  });
+}
+
+async function handleProjectSessionCreate(req, res, projectId) {
+  let body = {};
+  try {
+    const raw = await readBody(req, 16 * 1024, res);
+    if (raw && raw.trim()) body = JSON.parse(raw) || {};
+  } catch (_) { if (res.headersSent) return; return respondJson(res, 400, { ok: false, error: 'bad json' }); }
+  const pm = getProjectManager();
+  const created = pm.createSession(projectId, body.title);
+  return respondJson(res, 200, {
+    ok: true,
+    projectId,
+    session: created.data,
+    sessions: created.sessionsIndex.sessions,
+    activeSessionId: created.sessionsIndex.activeSessionId,
+    agentContexts: pm.getAllAgentContexts(agentRoster, projectId),
+  });
+}
+
+function handleProjectSessionActivate(_req, res, projectId, sessionId) {
+  const pm = getProjectManager();
+  const r = pm.activateSession(projectId, sessionId);
+  if (!r.ok) return respondJson(res, 404, r);
+  return respondJson(res, 200, Object.assign(r, {
+    agentContexts: pm.getAllAgentContexts(agentRoster, projectId),
+  }));
+}
+
+function handleAgentContextGet(_req, res, agentId) {
+  if (refuseBadAgentId(res, agentId)) return;
+  const pm = getProjectManager();
+  const rec = agentRoster.get(agentId) || {};
+  const preview = pm.resetAgentContext({
+    agentId,
+    agentName: rec.name || agentId,
+    modelId: rec.model || getProviderDefaultModel(rec.provider || 'openrouter') || '',
+    mode: 'preview',
+  });
+  return respondJson(res, 200, preview);
+}
+
+async function handleAgentContextReset(req, res, agentId) {
+  if (refuseBadAgentId(res, agentId)) return;
+  let body = {};
+  try {
+    const raw = await readBody(req, 64 * 1024, res);
+    if (raw && raw.trim()) body = JSON.parse(raw) || {};
+  } catch (_) { if (res.headersSent) return; return respondJson(res, 400, { ok: false, error: 'bad json' }); }
+  const mode = body.mode === 'blank' ? 'blank' : (body.mode === 'preview' ? 'preview' : 'handoff');
+  const pm = getProjectManager();
+  const rec = agentRoster.get(agentId) || {};
+  const result = pm.resetAgentContext({
+    agentId,
+    agentName: rec.name || agentId,
+    modelId: rec.model || getProviderDefaultModel(rec.provider || 'openrouter') || '',
+    mode,
+    handoffDirective: body.handoffDirective,
+  });
+  if (mode !== 'preview' && result.ok && result.context) {
+    try {
+      observer.publish('agent.context.updated', Object.assign({ mode }, result.context), { agentId });
+    } catch (_) {}
+  }
+  return respondJson(res, 200, result);
 }
 function handleCacheStats(_req, res) {
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

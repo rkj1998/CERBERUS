@@ -341,6 +341,14 @@
       agentId: str, runId: str, tokensSaved: int, usdSaved: num,
       timeSavedMs: num, hitCount: int, model: str, cacheKey: str
     }),
+    'project.switched': obj(['projectId'], {
+      projectId: str, name: str, sessionId: str, theme: str, preset: str, agentsCount: int
+    }),
+    'agent.context.updated': obj(['agentId', 'contextTokensUsed', 'modelMaxContext'], {
+      agentId: str, projectId: str, sessionId: str,
+      contextTokensUsed: int, modelMaxContext: int, recommendedContextLimit: int,
+      utilizationPct: num, resetRecommended: bool, mode: str
+    }),
     'notify': str,                                  // payload is a bare string
     'stats': any, 'level': any, 'objectives': any,  // listeners read a snapshot the telemetry layer maintains
 
