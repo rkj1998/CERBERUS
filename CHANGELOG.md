@@ -4,6 +4,13 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone G.2 — Streaming Chunked Capture Upload & 14-Step Sub-Agent Wrap-Up Cap (2026-12-16)
+- **Streaming Chunked Capture Upload (`sidecar/index.js`, `sidecar/observer.js`, `shared/events.js`, `frontend/src/lib/api.ts`, `frontend/src/components/CaptureControls.tsx`):**
+  - Added `POST /api/captures/chunk` accepting raw `application/octet-stream` chunks with `X-Upload-Id`, `X-Filename`, and `X-Final: 1` headers, appending each chunk directly to `<activeProject>/OUTBOX/captures/<filename>` via `fs.appendFileSync` without buffering entire videos in memory, and triggering optional `ffmpeg` `.mp4` transcoding + `captures.updated` and `outbox.updated` SSE events on finalization.
+  - Updated `CaptureControls.tsx` and `api.ts` (`uploadCaptureChunk`) to record at **30 fps** and **2.5 Mbps** with a **3000ms** `MediaRecorder` timeslice (`recorder.start(3000)`), uploading each chunk sequentially as an `ArrayBuffer` (with transient retry) in real time so recordings of arbitrary length save reliably without `Failed to fetch` or browser memory bloat.
+- **Prevent Long Sub-Agent Dispatch Timeouts (`sidecar/index.js`, `sidecar/loop.js`):**
+  - Defaulted `ORCH_WORKER_MAX_ITERS` to **14 steps** (overridable via `WORKER_MAX_ITERS`) and added a proactive `<wrap_up_synthesis>` system prompt on step **13** (`turns === maxIters - 2`) in `sidecar/loop.js` so parallel `team.dispatch` workers synthesize and return verified findings cleanly well before the 480s wall-clock timeout.
+
 ### Milestone H — Resizable Transcript Drawer, Auto-Expanding Prompt Composer, Rich Multi-Agent Thinking/Delegation Cards & Transcript Export (2026-12-16)
 - **Live Reasoning & Enriched Multi-Agent Delegation Telemetry (`sidecar/providers/openai-compatible.js`, `anthropic.js`, `gemini.js`, `sidecar/loop.js`, `sidecar/tools/builtin/orchestration.js`, `sidecar/observer.js`, `shared/events.js`, `sidecar/index.js`):**
   - Added streaming `agent.thinking` emission capturing `reasoning_content`, `reasoning`, `reasoning_details`, Anthropic `thinking_delta`, Gemini `thought` parts, and incremental inline `<think>...</think>` tag splitting (stripping `<think>` blocks cleanly out of visible answer tokens).

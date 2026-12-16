@@ -20,6 +20,7 @@ import {
   fetchCaptures,
   openCapturesFolder,
   uploadCaptureBlob,
+  uploadCaptureChunk,
 } from '../lib/api';
 import { useCommandStore } from '../store/commandStore';
 import type { CaptureRecord } from '../types/cerberus';
@@ -124,12 +125,14 @@ export function CaptureControls() {
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
   const startTsRef = useRef<number>(0);
   const dimsRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const timerRef = useRef<number | null>(null);
   const activeUrlRef = useRef<string | null>(null);
   const fallbackCleanupRef = useRef<(() => void) | null>(null);
+  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const uploadedBytesRef = useRef<number>(0);
+  const uploadErrorRef = useRef<string | null>(null);
 
   const loadCaptures = useCallback(async () => {
     const res = await fetchCaptures();
@@ -275,7 +278,7 @@ export function CaptureControls() {
           try {
             const constraints: MediaStreamConstraints & { preferCurrentTab?: boolean } = {
               video: {
-                frameRate: { ideal: 60, max: 60 },
+                frameRate: { ideal: 30, max: 30 },
               },
               audio: false,
               preferCurrentTab: true,
@@ -297,18 +300,18 @@ export function CaptureControls() {
               return;
             }
             effectiveMode = 'stage';
-            fallbackNotice = 'Display capture unavailable in desktop shell — recording 3D Studio Canvas (60fps)';
+            fallbackNotice = 'Display capture unavailable in desktop shell — recording 3D Studio Canvas (30fps)';
           }
         } else {
           effectiveMode = 'stage';
-          fallbackNotice = 'Display capture unavailable in desktop shell — recording 3D Studio Canvas (60fps)';
+          fallbackNotice = 'Display capture unavailable in desktop shell — recording 3D Studio Canvas (30fps)';
         }
       }
 
       if (!stream) {
         const canvas = findPrimaryCanvas();
         if (canvas && typeof canvas.captureStream === 'function') {
-          stream = canvas.captureStream(60);
+          stream = canvas.captureStream(30);
           w = canvas.width;
           h = canvas.height;
         } else {
@@ -325,19 +328,43 @@ export function CaptureControls() {
 
       streamRef.current = stream;
       dimsRef.current = { w, h };
-      chunksRef.current = [];
       startTsRef.current = Date.now();
       setElapsedMs(0);
 
+      // Milestone G.2: Stream 30fps / 2.5 Mbps chunks sequentially to POST /api/captures/chunk every 3000ms
+      const uploadId = `rec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      const filename = `cereberus-video-${effectiveMode}-${Date.now()}.webm`;
+      uploadQueueRef.current = Promise.resolve();
+      uploadedBytesRef.current = 0;
+      uploadErrorRef.current = null;
+
       const mimeType = pickBestRecorderMime();
       const recorderOpts: MediaRecorderOptions = mimeType
-        ? { mimeType, videoBitsPerSecond: 8_000_000 }
-        : { videoBitsPerSecond: 8_000_000 };
+        ? { mimeType, videoBitsPerSecond: 2_500_000 }
+        : { videoBitsPerSecond: 2_500_000 };
       const recorder = new MediaRecorder(stream, recorderOpts);
       recorderRef.current = recorder;
 
       recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+        if (!ev.data || ev.data.size === 0) return;
+        const chunkBlob = ev.data;
+        uploadQueueRef.current = uploadQueueRef.current.then(async () => {
+          if (uploadErrorRef.current) return;
+          const res = await uploadCaptureChunk(chunkBlob, {
+            uploadId,
+            filename,
+            isFinal: false,
+            mode: effectiveMode,
+            durationMs: Math.max(0, Date.now() - startTsRef.current),
+            width: dimsRef.current.w,
+            height: dimsRef.current.h,
+          });
+          if (!res.ok) {
+            uploadErrorRef.current = res.error || 'Failed to upload capture chunk';
+          } else {
+            uploadedBytesRef.current += chunkBlob.size;
+          }
+        });
       };
 
       // If user clicks native browser "Stop sharing" pill
@@ -350,23 +377,29 @@ export function CaptureControls() {
 
       recorder.onstop = async () => {
         const durationMs = Math.max(200, Date.now() - startTsRef.current);
-        const resolvedMime = (mimeType || recorder.mimeType || 'video/webm').split(';')[0] || 'video/webm';
-        const blob = new Blob(chunksRef.current, { type: resolvedMime });
-        chunksRef.current = [];
-        if (blob.size === 0) return;
-
         setSaving(true);
         try {
-          const res = await uploadCaptureBlob(blob, {
-            kind: 'video',
+          // Wait for every in-flight 3s chunk (including the final flush emitted right before onstop)
+          await uploadQueueRef.current;
+          if (uploadErrorRef.current) {
+            throw new Error(uploadErrorRef.current);
+          }
+          if (uploadedBytesRef.current === 0) {
+            return;
+          }
+          const res = await uploadCaptureChunk(new ArrayBuffer(0), {
+            uploadId,
+            filename,
+            isFinal: true,
             mode: effectiveMode,
             durationMs,
             width: dimsRef.current.w,
             height: dimsRef.current.h,
           });
-          if (!res.ok) throw new Error(res.error || 'Failed to save recording');
+          if (!res.ok) throw new Error(res.error || 'Failed to finalize recording');
           if (res.captures) setCaptures(res.captures as unknown as CaptureRecord[]);
           if (res.folderPath) setFolderPath(res.folderPath);
+          if (typeof res.ffmpegAvailable === 'boolean') setFfmpegAvailable(res.ffmpegAvailable);
           const cap = res.capture as unknown as CaptureRecord | undefined;
           setNotice(
             cap?.mp4Filename
@@ -383,7 +416,7 @@ export function CaptureControls() {
         }
       };
 
-      recorder.start(250);
+      recorder.start(3000);
       setRecording(true);
       timerRef.current = window.setInterval(() => {
         setElapsedMs(Date.now() - startTsRef.current);
@@ -499,7 +532,7 @@ export function CaptureControls() {
             {/* 2 Recording Mode Launchers + Screenshot */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-slate-500">
-                <span>Start 60fps · 8 Mbps Recording</span>
+                <span>Start 30fps · 2.5 Mbps Streaming</span>
                 <span>{ffmpegAvailable ? 'WebM + Auto MP4' : 'WebM'}</span>
               </div>
               <div className="grid grid-cols-2 gap-2">

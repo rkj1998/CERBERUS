@@ -898,6 +898,92 @@ export async function uploadCaptureBlob(
   };
 }
 
+export async function uploadCaptureChunk(
+  chunk: Blob | ArrayBuffer,
+  meta: {
+    uploadId: string;
+    filename: string;
+    isFinal?: boolean;
+    mode: 'workspace' | 'stage';
+    durationMs?: number;
+    width?: number;
+    height?: number;
+  }
+): Promise<{
+  ok: boolean;
+  finalized?: boolean;
+  uploadId?: string;
+  filename?: string;
+  chunkBytes?: number;
+  totalBytes?: number;
+  chunks?: number;
+  capture?: Record<string, unknown>;
+  folderPath?: string;
+  ffmpegAvailable?: boolean;
+  captures?: Array<Record<string, unknown>>;
+  error?: string;
+}> {
+  const payload = chunk instanceof ArrayBuffer ? chunk : await chunk.arrayBuffer();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/octet-stream',
+    'X-Upload-Id': meta.uploadId,
+    'X-Filename': meta.filename,
+    'X-Final': meta.isFinal ? '1' : '0',
+    'X-Capture-Mode': meta.mode,
+    'X-Capture-Duration-Ms': String(Math.round(meta.durationMs || 0)),
+    'X-Capture-Width': String(Math.round(meta.width || 0)),
+    'X-Capture-Height': String(Math.round(meta.height || 0)),
+  };
+
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await apiFetch('/api/captures/chunk', {
+        method: 'POST',
+        headers,
+        body: payload,
+      });
+      const data = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as {
+        ok?: boolean;
+        finalized?: boolean;
+        uploadId?: string;
+        filename?: string;
+        chunkBytes?: number;
+        totalBytes?: number;
+        chunks?: number;
+        capture?: Record<string, unknown>;
+        folderPath?: string;
+        ffmpegAvailable?: boolean;
+        captures?: Array<Record<string, unknown>>;
+        error?: string;
+      };
+      return {
+        ok: Boolean(res.ok && data.ok !== false),
+        finalized: data.finalized,
+        uploadId: data.uploadId,
+        filename: data.filename,
+        chunkBytes: data.chunkBytes,
+        totalBytes: data.totalBytes,
+        chunks: data.chunks,
+        capture: data.capture,
+        folderPath: data.folderPath,
+        ffmpegAvailable: data.ffmpegAvailable,
+        captures: Array.isArray(data.captures) ? data.captures : undefined,
+        error: data.error,
+      };
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) {
+        await new Promise((r) => window.setTimeout(r, 250));
+      }
+    }
+  }
+  return {
+    ok: false,
+    error: lastErr instanceof Error ? lastErr.message : String(lastErr || 'Chunk upload failed'),
+  };
+}
+
 export async function fetchCaptureObjectUrl(filename: string): Promise<string | null> {
   const res = await apiFetch(`/api/captures/${encodeURIComponent(filename)}`);
   if (!res.ok) return null;
