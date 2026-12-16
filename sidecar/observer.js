@@ -92,6 +92,18 @@ function observerView(name, payload, ctx) {
       if (p.stopped === true) v.stopped = true;
       return v;
     }
+    case 'elicitation_form': {
+      return Object.assign(base, p);
+    }
+    case 'workspace.updated': {
+      return Object.assign(base, {
+        reason: str(p.reason),
+        theme: str(p.theme),
+        preset: str(p.preset),
+        agentsCount: num(p.agentsCount),
+        itemsCount: num(p.itemsCount),
+      });
+    }
     default: return null;
   }
 }

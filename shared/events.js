@@ -190,6 +190,14 @@
     'permission.response': obj(['promptId', 'decision'], {
       promptId: str, decision: { enum: ['once', 'session', 'always', 'deny', 'full'] }
     }),
+    'elicitation_form': obj(['formId', 'kind'], {
+      formId: str, kind: str, runId: str, agentId: str, title: str, summary: str,
+      orchestrationPattern: str, roomLayout: str, approvalMode: str, defaultProvider: str, defaultModel: str,
+      agents: { type: 'array' }, availableProviders: { type: 'array' }, createdAt: num
+    }),
+    'workspace.updated': obj(['reason'], {
+      reason: str, theme: str, preset: str, agentsCount: int, itemsCount: int
+    }),
     'object.place': obj(['room', 'objectType', 'instanceId'], { room: str, objectType: str, instanceId: str }),
     'object.reclaim': obj(['room', 'objectType', 'instanceId'], { room: str, objectType: str, instanceId: str }),
     'budget.threshold': obj(['scope', 'usd', 'cap'], { scope: { enum: ['run', 'day', 'global'] }, usd: num, cap: num }),

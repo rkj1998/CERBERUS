@@ -279,6 +279,10 @@
       { capId: 'orchestrator', tool: 'team.steer', scope: 'write', requiresConsent: false, network: false },
       { capId: 'orchestrator', tool: 'team.interrupt', scope: 'write', requiresConsent: false, network: false },
       { capId: 'orchestrator', tool: 'team.resume', scope: 'execute', requiresConsent: false, network: true },
+      // Milestone C.3: Overseer native squad provisioning & 3D workspace build tools (lead-only)
+      { capId: 'orchestrator', tool: 'propose_crew_setup', scope: 'write', requiresConsent: false, network: false },
+      { capId: 'orchestrator', tool: 'provision_crew_and_rooms', scope: 'write', requiresConsent: false, network: false },
+      { capId: 'orchestrator', tool: 'modify_workspace_build', scope: 'write', requiresConsent: false, network: false },
       // ROUTINES: create StarNet scheduled jobs through the built-in cron store (the same surface as the
       // ROUTINES panel), never through OS crontab / Windows Task Scheduler. Lead-only like the rest of
       // orchestration; creation is consent-gated because it persists autonomous future work.

@@ -536,6 +536,11 @@ const { foldInsights } = require('./insights.js');                  // H3.3: usa
 const { makeVerifyTool } = require('./tools/builtin/verify.js');    // the workbench verify.run check-runner
 const { makeLspManager } = require('./lsp-manager.js');             // lazy installed-language-server edit diagnostics
 const { makeOrchestrationTools } = require('./tools/builtin/orchestration.js');   // Stage 2: team.dispatch (lead->worker delegation)
+const {
+  makeOverseerProvisioningTools,
+  CUBICLE_TILE_SLOTS,
+  pickAvatarForAgent,
+} = require('./tools/builtin/overseer-provisioning.js');
 const { makeStationTools, planSummaryFrom: stationPlanSummary } = require('./tools/builtin/station.js');               // session verbs (list/create/focus) over the station bridge
 const { makeStationControlTools, cardFor: stationControlCard } = require('./tools/builtin/station-control.js');      // station.settings/control/power: the lead changes the station for the Commander
 const { makeRoutineTools } = require('./tools/builtin/routines.js'); // ROUTINES: agent-created StarNet cron jobs
@@ -15237,6 +15242,7 @@ const ROUTES = [
   { m: 'POST', exact: '/api/workspace/import-starnet', h: handleWorkspaceImportStarNet },
   { m: 'GET', exact: '/api/workspace/layout', h: handleWorkspaceLayoutGet },
   { m: 'POST', exact: '/api/workspace/layout', h: handleWorkspaceLayoutSave },
+  { m: 'POST', exact: '/api/elicitation/submit', h: handleElicitationSubmit },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
   { m: 'PATCH', rx: /^\/api\/roster\/([A-Za-z0-9_-]{1,40})$/, h: (req, res, m) => handleRosterPatch(req, res, m[1]) },
@@ -23175,7 +23181,356 @@ function formatRosterAgentPublic(agentId, a) {
 const WORKSPACE_LAYOUT_FILE = path.join(WORKSPACES, 'workspace-layout.json');
 const VALID_ENV_THEMES = new Set(['daylight-studio', 'midnight-slate', 'warm-executive', 'emerald-terminal']);
 const VALID_LAYOUT_PRESETS = new Set(['department-cubicles', 'executive-suite', 'high-density-ops', 'minimalist-zen']);
-const VALID_FURNITURE_KINDS = new Set(['desk', 'divider', 'strategy_table', 'server_rack', 'planter', 'holo_table', 'erp_gateway', 'outbox_terminal']);
+const VALID_FURNITURE_KINDS = new Set([
+  'cubicle_bay',
+  'kpi_wallboard',
+  'approval_podium',
+  'conference_table',
+  'floor_accent',
+  'desk',
+  'divider',
+  'strategy_table',
+  'server_rack',
+  'planter',
+  'holo_table',
+  'erp_gateway',
+  'outbox_terminal',
+]);
+
+const pendingElicitations = new Map();
+
+function writeWorkspaceLayout(next) {
+  fs.mkdirSync(path.dirname(WORKSPACE_LAYOUT_FILE), { recursive: true });
+  fs.writeFileSync(WORKSPACE_LAYOUT_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  return next;
+}
+
+async function getProviderQuickOptions() {
+  const hero = agentRoster.get('agent') || {};
+  const providers = [];
+  for (const p of listProviderProfiles()) {
+    const id = p.id;
+    if (!['openrouter', 'anthropic', 'openai', 'gemini', 'ollama'].includes(id)) continue;
+    const ready = providerReadiness(id);
+    const savedModel = getProviderDefaultModel(id) || (id === 'openrouter' ? 'google/gemini-4-hydrogen' : '');
+    let localModels = [];
+    if (id === 'ollama') {
+      try {
+        const res = await providerCatalog.fetchLiveModels({ provider: 'ollama', baseUrl: providerRuntimeBaseUrl('ollama', '') });
+        localModels = (res.models || []).slice(0, 8).map((m) => m.id);
+      } catch (_) {}
+    }
+    if (ready.configured || localModels.length > 0 || id === 'openrouter') {
+      providers.push({
+        id,
+        label: id === 'gemini' ? 'Google Gemini' : (p.label || id),
+        configured: Boolean(ready.configured || localModels.length > 0),
+        defaultModel: savedModel || localModels[0] || '',
+        models: localModels.length ? localModels : (savedModel ? [savedModel] : []),
+      });
+    }
+  }
+  const firstReady = providers.find((p) => p.configured) || providers[0];
+  return {
+    defaultProvider: hero.provider || (firstReady && firstReady.id) || 'openrouter',
+    defaultModel: hero.model || (firstReady && firstReady.defaultModel) || 'google/gemini-4-hydrogen',
+    providers,
+  };
+}
+
+function executeProvisionCrewAndRooms(spec) {
+  const s = spec || {};
+  const rawAgents = Array.isArray(s.agents) ? s.agents.slice(0, 8) : [];
+  if (!rawAgents.length) return { ok: false, error: 'At least one agent is required.' };
+
+  const hero = agentRoster.get('agent') || {
+    name: 'OVERSEER',
+    role: 'Primary Orchestrator',
+    persona: 'Coordinates specialists, delegates tasks, and enforces zero-trust approvals.',
+    system: 'Role: Primary Orchestrator\nCoordinates specialists, delegates tasks, and enforces zero-trust approvals.',
+    model: getProviderDefaultModel('openrouter') || 'google/gemini-4-hydrogen',
+    provider: 'openrouter',
+    approvalMode: 'ask',
+    executionProfile: 'trusted-project',
+    capabilities: DEFAULT_PRIMARY_CAPABILITIES.slice(),
+    skills: [],
+    reasoningEffort: null,
+    track: '',
+  };
+  if (!agentRoster.has('agent')) {
+    agentRoster.set('agent', hero);
+    agentRosterRaw.set('agent', formatRosterAgentPublic('agent', hero));
+  }
+
+  const defaultProvider = hero.provider || 'openrouter';
+  const defaultModel = hero.model || getProviderDefaultModel(defaultProvider) || 'google/gemini-4-hydrogen';
+  const defaultApproval = s.approvalMode === 'full' ? 'full' : 'ask';
+  const usedSlots = new Set();
+  const usedAvatars = new Set();
+  for (const [, existing] of agentRoster.entries()) {
+    if (typeof existing.baySlot === 'number') usedSlots.add(existing.baySlot);
+    if (existing.avatarId) usedAvatars.add(existing.avatarId);
+  }
+
+  const provisioned = [];
+  const newCubicles = [];
+
+  for (let i = 0; i < rawAgents.length; i++) {
+    const a = rawAgents[i] || {};
+    const callsign = String(a.callsign || a.name || ('SPEC-' + (i + 1))).trim().toUpperCase().slice(0, 28);
+    const baseSlug = callsign.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || ('spec-' + (i + 1));
+    const agentId = (baseSlug === 'agent') ? 'specialist-1' : baseSlug;
+    const role = String(a.role || 'Specialist Agent').trim().slice(0, 120);
+    const persona = String(a.persona || `Dedicated ${role}. Produces structured, verifiable outputs and respects zero-trust approval gates.`).trim().slice(0, 4000);
+    const arch = pickAvatarForAgent(callsign + ' ' + role, usedAvatars, i);
+    const avatarId = String(a.avatarId || a.suggestedAvatarId || arch.id).slice(0, 40);
+    usedAvatars.add(avatarId);
+    const rawColor = String(a.avatarColor || a.suggestedColor || arch.color);
+    const avatarColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : arch.color;
+    const rawProv = String(a.provider || '').trim().toLowerCase();
+    const provider = rawProv === 'google' ? 'gemini' : (rawProv ? normalizeProviderId(rawProv) : defaultProvider);
+    const model = String(a.model || '').trim() || (provider === defaultProvider ? defaultModel : (getProviderDefaultModel(provider) || defaultModel));
+    const approvalMode = (a.approvalMode === 'full' || (!a.approvalMode && defaultApproval === 'full')) ? 'full' : 'ask';
+    const capabilities = normalizeCapabilitiesList(
+      Array.isArray(a.capabilities) && a.capabilities.length ? a.capabilities : ['cabinet', 'mcp', 'outbox', 'delegation'],
+      false
+    );
+
+    const existingRec = agentRoster.get(agentId);
+    let slotMeta = null;
+    if (existingRec && typeof existingRec.baySlot === 'number') {
+      slotMeta = CUBICLE_TILE_SLOTS.find((c) => c.slotId === existingRec.baySlot) || null;
+    }
+    if (!slotMeta) {
+      slotMeta = CUBICLE_TILE_SLOTS.find((c) => !usedSlots.has(c.slotId)) || CUBICLE_TILE_SLOTS[i % CUBICLE_TILE_SLOTS.length];
+      usedSlots.add(slotMeta.slotId);
+    }
+
+    const rec = {
+      system: `Role: ${role}\n${persona}`,
+      persona,
+      name: callsign,
+      model,
+      provider,
+      role,
+      approvalMode,
+      executionProfile: 'trusted-project',
+      capabilities,
+      avatarId,
+      avatarColor,
+      baySlot: slotMeta.slotId,
+      skills: [],
+      reasoningEffort: normalizeReasoningEffort(a.reasoningEffort) || null,
+      track: '',
+    };
+    agentRoster.set(agentId, rec);
+    agentRosterRaw.set(agentId, formatRosterAgentPublic(agentId, rec));
+    provisioned.push(formatRosterAgentPublic(agentId, rec));
+
+    newCubicles.push({
+      id: 'cubicle_' + agentId,
+      kind: 'cubicle_bay',
+      x: slotMeta.x,
+      z: slotMeta.z,
+      rotation: slotMeta.rotation,
+      label: callsign + ' BAY',
+    });
+  }
+
+  saveAgentRoster();
+
+  // Expand workspace layout cleanly without overlapping existing furniture
+  const prevLayout = readWorkspaceLayout();
+  const nextPreset = VALID_LAYOUT_PRESETS.has(s.roomLayout) ? s.roomLayout : (prevLayout.preset || 'department-cubicles');
+  const nextTheme = VALID_ENV_THEMES.has(s.theme) ? s.theme : prevLayout.theme;
+  const baseItems = Array.isArray(prevLayout.items) ? prevLayout.items.slice() : [];
+  const occupiedCoords = new Set(newCubicles.map((c) => `${c.x},${c.z}`));
+  // Remove any stale furniture directly colliding with newly tiled cubicle bays (within 2m of bay center)
+  const kept = baseItems.filter((it) => {
+    if (newCubicles.some((c) => c.id === it.id)) return false;
+    for (const c of newCubicles) {
+      if (Math.abs(Number(it.x) - c.x) <= 2 && Math.abs(Number(it.z) - c.z) <= 2 && it.kind !== 'kpi_wallboard') {
+        return false;
+      }
+    }
+    return !occupiedCoords.has(`${it.x},${it.z}`);
+  });
+  const mergedItems = kept.concat(newCubicles);
+  if (!mergedItems.some((it) => it.kind === 'kpi_wallboard')) {
+    mergedItems.push({
+      id: 'wall_kpi_main',
+      kind: 'kpi_wallboard',
+      x: 0,
+      z: -12,
+      rotation: 0,
+      label: 'LIVE OPS KPI BOARD',
+    });
+  }
+  const savedLayout = writeWorkspaceLayout({
+    theme: nextTheme,
+    preset: nextPreset,
+    items: mergedItems,
+    updatedAt: new Date().toISOString(),
+  });
+
+  try {
+    observer.publish('workspace.updated', {
+      reason: 'provision_crew_and_rooms',
+      theme: savedLayout.theme,
+      preset: savedLayout.preset,
+      agentsCount: agentRoster.size,
+      itemsCount: mergedItems.length,
+    });
+  } catch (_) {}
+
+  return {
+    ok: true,
+    orchestrationPattern: s.orchestrationPattern || 'supervisor',
+    provisioned,
+    layout: savedLayout,
+  };
+}
+
+function executeModifyWorkspaceBuild(spec) {
+  const s = spec || {};
+  const prev = readWorkspaceLayout();
+  let theme = prev.theme;
+  let preset = prev.preset;
+  let items = Array.isArray(prev.items) ? prev.items.slice() : [];
+
+  if (s.theme && VALID_ENV_THEMES.has(s.theme)) theme = s.theme;
+  if (s.preset && VALID_LAYOUT_PRESETS.has(s.preset)) preset = s.preset;
+  if (s.action === 'apply_preset' && s.preset && VALID_LAYOUT_PRESETS.has(s.preset)) {
+    items = null;
+  } else if (s.action === 'remove_items' && Array.isArray(s.removeIds)) {
+    const rm = new Set(s.removeIds.map(String));
+    items = items.filter((it) => !rm.has(it.id));
+  } else if (s.action === 'add_items' && Array.isArray(s.items)) {
+    const freeSpots = [
+      [0, -12], [-4, -12], [4, -12], [0, 10], [-6, 0], [6, 0], [-11, 0], [11, 0],
+    ];
+    for (const reqItem of s.items.slice(0, 20)) {
+      if (!reqItem || !VALID_FURNITURE_KINDS.has(String(reqItem.kind || ''))) continue;
+      let gx = Number.isFinite(Number(reqItem.x)) ? Math.max(-12, Math.min(12, Math.round(Number(reqItem.x)))) : null;
+      let gz = Number.isFinite(Number(reqItem.z)) ? Math.max(-12, Math.min(12, Math.round(Number(reqItem.z)))) : null;
+      if (gx === null || gz === null) {
+        const spot = freeSpots.find(([fx, fz]) => !items.some((it) => Math.abs(it.x - fx) <= 1 && Math.abs(it.z - fz) <= 1)) || [0, -10];
+        gx = spot[0];
+        gz = spot[1];
+      }
+      items.push({
+        id: 'build_' + crypto.randomBytes(4).toString('hex'),
+        kind: String(reqItem.kind),
+        x: gx,
+        z: gz,
+        rotation: ((Math.round(Number(reqItem.rotation) || 0) % 4) + 4) % 4,
+        label: String(reqItem.label || reqItem.kind).slice(0, 40),
+      });
+    }
+  }
+
+  const saved = writeWorkspaceLayout({
+    theme,
+    preset,
+    items,
+    updatedAt: new Date().toISOString(),
+  });
+  try {
+    observer.publish('workspace.updated', {
+      reason: 'modify_workspace_build',
+      theme: saved.theme,
+      preset: saved.preset,
+      agentsCount: agentRoster.size,
+      itemsCount: Array.isArray(saved.items) ? saved.items.length : 0,
+    });
+  } catch (_) {}
+  return { ok: true, layout: saved };
+}
+
+async function handleElicitationSubmit(req, res) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body;
+  try { body = JSON.parse(await readBody(req, 256 * 1024, res)) || {}; }
+  catch (_) { if (res.headersSent) return; return json(400, { ok: false, error: 'bad json' }); }
+  const formId = String(body.formId || '').trim();
+  const pending = formId ? pendingElicitations.get(formId) : null;
+  if (formId) pendingElicitations.delete(formId);
+
+  const agents = Array.isArray(body.agents) && body.agents.length
+    ? body.agents
+    : (pending && Array.isArray(pending.agents) ? pending.agents : []);
+  if (!agents.length) return json(400, { ok: false, error: 'No agents provided to deploy.' });
+
+  const result = executeProvisionCrewAndRooms({
+    agents,
+    orchestrationPattern: body.orchestrationPattern || (pending && pending.orchestrationPattern) || 'supervisor',
+    roomLayout: body.roomLayout || (pending && pending.roomLayout) || 'department-cubicles',
+    approvalMode: body.approvalMode || (pending && pending.approvalMode) || 'ask',
+    theme: body.theme,
+  });
+  return json(result.ok ? 200 : 400, Object.assign({ formId }, result));
+}
+
+function parseNaturalSquadRequest(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const m = raw.match(/\b(?:create|build|deploy|spin\s+up|provision|set\s+up)\s+(\d+|two|three|four|five|six)?\s*(?:specialist\s+|specialized\s+)?(?:sub-?agents?|specialists?|agents?|crew|squad)\b(?:\s+for\s+(.+))?/i);
+  if (!m) return null;
+  const wordNum = { two: 2, three: 3, four: 4, five: 5, six: 6 };
+  const countNum = m[1] ? (wordNum[m[1].toLowerCase()] || parseInt(m[1], 10) || 0) : 0;
+  const specTail = String(m[2] || '').replace(/[.?!]+$/, '').trim();
+
+  const roles = [];
+  if (specTail) {
+    const parts = specTail
+      .split(/\s*(?:,|;|\band\b)\s*/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+    for (const p of parts) roles.push(p);
+  }
+  const targetCount = Math.min(8, Math.max(roles.length, countNum || 0));
+  if (targetCount < 1) return null;
+
+  const usedAvatars = new Set();
+  const agents = [];
+  for (let i = 0; i < targetCount; i++) {
+    const rawRole = roles[i] || `Operations Specialist ${i + 1}`;
+    const roleTitle = rawRole.replace(/\b\w/g, (c) => c.toUpperCase());
+    let callsign = '';
+    if (/ap\s*audit|invoice|ledger|reconcil/i.test(rawRole)) callsign = 'AP-AUDITOR';
+    else if (/contract|legal|clause|compliance/i.test(rawRole)) callsign = 'CONTRACT-COUNSEL';
+    else if (/vendor|email|mail|outreach|comms/i.test(rawRole)) callsign = 'VENDOR-COMMS';
+    else if (/inventory|stock|supply|fulfill/i.test(rawRole)) callsign = 'INVENTORY-GUARD';
+    else if (/sql|engineer|code|dev/i.test(rawRole)) callsign = 'DEV-ENGINEER';
+    else {
+      callsign = rawRole
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 18) || ('SPEC-' + (i + 1));
+    }
+    const arch = pickAvatarForAgent(callsign + ' ' + rawRole, usedAvatars, i);
+    usedAvatars.add(arch.id);
+    const caps = ['cabinet', 'mcp', 'outbox', 'delegation'];
+    if (/email|vendor|web|research|comms/i.test(rawRole)) caps.push('dish');
+    if (/sql|code|dev|engineer|script/i.test(rawRole)) caps.push('workbench');
+    agents.push({
+      callsign,
+      role: roleTitle,
+      persona: `Dedicated ${roleTitle} specialist reporting to OVERSEER. Produces clear, auditable summaries and stages outbound actions for approval.`,
+      suggestedAvatarId: arch.id,
+      suggestedColor: arch.color,
+      capabilities: [...new Set(caps)],
+    });
+  }
+  return {
+    title: `Deploy ${agents.length} Specialist Sub-Agents & Build Cubicles`,
+    summary: `Review per-agent models, orchestration pattern, and 3D room layout for ${agents.map((a) => a.callsign).join(', ')}.`,
+    orchestrationPattern: 'supervisor',
+    roomLayout: 'department-cubicles',
+    agents,
+  };
+}
 
 function readWorkspaceLayout() {
   try {
@@ -24998,6 +25353,43 @@ async function handleRun(req, res) {
   // Default interactive Cerberus runs to isTask=true unless explicitly set to false or marked internal,
   // so lead and specialist agents always have their runtime tools (FS, Outbox, Shell, Delegation) attached.
   isTask = (typeof isTask === 'boolean') ? isTask : !internal;
+  const squadProposal = (!internal && agentId === 'agent' && Array.isArray(messages) && messages.length)
+    ? parseNaturalSquadRequest(messages[messages.length - 1] && messages[messages.length - 1].content)
+    : null;
+  if (squadProposal) {
+    const runId = crypto.randomUUID();
+    const callId = 'call_' + crypto.randomBytes(4).toString('hex');
+    const provOpts = await getProviderQuickOptions();
+    const form = Object.assign(
+      {
+        formId: 'elic_' + crypto.randomBytes(6).toString('hex'),
+        runId,
+        agentId,
+        kind: 'crew_setup',
+        approvalMode: 'ask',
+        defaultProvider: provOpts.defaultProvider,
+        defaultModel: provOpts.defaultModel,
+        availableProviders: provOpts.providers,
+        createdAt: Date.now(),
+      },
+      squadProposal
+    );
+    pendingElicitations.set(form.formId, form);
+    const lines = [];
+    const pushEv = (name, payload) => {
+      lines.push(JSON.stringify({ name, payload }));
+      try { observer.publish(name, payload, { runId, agentId }); } catch (_) {}
+    };
+    pushEv('agent.run.start', { runId, agentId, trigger: 'directive', model: model || provOpts.defaultModel || 'overseer' });
+    pushEv('agent.tool_call', { runId, agentId, callId, name: 'propose_crew_setup', argsSummary: JSON.stringify({ agents: form.agents.map((a) => a.callsign), roomLayout: form.roomLayout }) });
+    pushEv('elicitation_form', form);
+    pushEv('agent.tool_result', { runId, agentId, callId, ok: true, isError: false, ms: 12, summary: `Proposed ${form.agents.length} specialists (${form.agents.map((a) => a.callsign).join(', ')}) for interactive confirmation.` });
+    pushEv('agent.token', { runId, agentId, delta: `I've prepared a **${form.agents.length}-agent squad blueprint** (${form.agents.map((a) => `**${a.callsign}**`).join(', ')}) with dedicated 3D cubicles.\n\nReview or customize each agent's engine/model, orchestration pattern, and room style in the **Squad & Workspace Provisioning Card** below, then click **Deploy ${form.agents.length} Agents & Build Cubicles**.` });
+    pushEv('agent.run.end', { runId, agentId, reason: 'done', outcome: 'done', turns: 1, usd: 0 });
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+    return res.end(lines.join('\n') + '\n');
+  }
+
   // Hydrate agent persona/system prompt from roster when caller did not send an explicit system string.
   const rosterForPrompt = agentRoster.get(agentId);
   if (!system && rosterForPrompt && (rosterForPrompt.system || rosterForPrompt.persona)) {
@@ -26892,6 +27284,33 @@ async function runOnceCore(o) {
     },
     // a worker runs the pair it runs on every other surface (run-wire.js): its pin, else the station default
     resolveWire: (aid) => runWireFor(aid)
+  }).register(registry);
+  // Milestone C.3: Overseer native provisioning & 3D workspace build tools (lead-only via 'orchestrator' cap)
+  makeOverseerProvisioningTools({
+    emitForm: (form) => {
+      try { emit('elicitation_form', form); } catch (_) {}
+      try { observer.publish('elicitation_form', form, { runId, agentId }); } catch (_) {}
+    },
+    registerPendingForm: (form) => {
+      if (form && form.formId) pendingElicitations.set(form.formId, form);
+    },
+    getProviderOptions: () => {
+      const hero = agentRoster.get('agent') || {};
+      const defaultProvider = hero.provider || providerId || 'openrouter';
+      const defaultModel = hero.model || model || getProviderDefaultModel(defaultProvider) || 'google/gemini-4-hydrogen';
+      const providers = listProviderProfiles()
+        .filter((p) => ['openrouter', 'anthropic', 'openai', 'gemini', 'ollama'].includes(p.id))
+        .map((p) => ({
+          id: p.id,
+          label: p.id === 'gemini' ? 'Google Gemini' : (p.label || p.id),
+          configured: Boolean(providerReadiness(p.id).configured),
+          defaultModel: getProviderDefaultModel(p.id) || (p.id === 'openrouter' ? 'google/gemini-4-hydrogen' : ''),
+          models: getProviderDefaultModel(p.id) ? [getProviderDefaultModel(p.id)] : [],
+        }));
+      return { defaultProvider, defaultModel, providers };
+    },
+    provisionCrew: async (args) => executeProvisionCrewAndRooms(args),
+    modifyBuild: async (args) => executeModifyWorkspaceBuild(args),
   }).register(registry);
   // session.list/create/focus: the LEAD's session verbs, over the same station bridge dispatch's resolver
   // uses. Same 'orchestrator' capability gate as team.* — conferred on the lead run only, so a delegated
