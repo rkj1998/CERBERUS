@@ -53,6 +53,8 @@ const BillingClass = require('./billing-class.js');   // ONE BILLING CLASS: who 
 const RunSpendPool = require('./run-spend-pool.js');   // one PER RUN cap shared by a run and every worker it starts (bug d3a76db3)
 const { makeCredits } = require('./credits.js');   // managed-credit backend adapter (inert unless STARNET_CREDITS_URL is set)
 const { makeTierList } = require('./tierlist.js');   // editorial model tier list from the linked cloud (picker badges)
+const { makeProviderCatalog, canonicalCatalogProvider } = require('./provider-catalog.js');
+const providerCatalog = makeProviderCatalog();
 const { makeCreditsLink } = require('./credits-link.js');   // device-pairing client + durable link config (inert unless STARNET_CLOUD_URL is set)
 const limitsRegistry = require('./limits-registry.js');
 const budgetCaps = require('./budgetcaps.js');   // pure resolve(env,overrides) + validate patch — SETTINGS→Budget (P0-2)
@@ -15380,7 +15382,8 @@ const ROUTES = [
   { m: 'POST', exact: '/api/providers/probe', h: handleProviderProbe },
   { m: 'POST', exact: '/api/providers/validate', h: handleProviderValidate },
   { m: 'POST', exact: '/api/providers/engine-key', h: handleEngineKeySet },   // #89: the page's key, kept for unattended runs
-  { m: 'POST', exact: '/api/providers/save', h: handleProviderSave },         // save provider key + default model config
+  { m: 'POST', exact: '/api/providers/save', h: handleProviderSave },         // save provider key + default model + reasoningEffort
+  { m: 'GET', rx: /^\/api\/providers\/([A-Za-z0-9_-]{1,40})\/models(?:\?.*)?$/, h: (req, res, m) => handleProviderCatalogModels(req, res, m[1]) },
   { m: 'POST', exact: '/api/providers/connect', h: handleProviderConnect },   // the terminal's /connect: a key saved through the page
   { m: 'POST', exact: '/api/providers/connect/take', h: handleProviderConnectTake },   // ...which collects it here, once
   // /api/models/openrouter is served by this same prefix (id='openrouter'). handleProviderModels answers 200
@@ -18907,38 +18910,93 @@ async function handleSetKey(req, res) {
    a save leaves routines without the change (chat in the page still works — it sends its key with every run); a failed
    REMOVE leaves the station's copy in use — the page has already forgotten its own. */
 const PROVIDER_MODELS_FILE = path.join(WORKSPACES, 'provider-models.json');
+const VALID_REASONING_EFFORTS = new Set(['low', 'medium', 'high', 'max']);
+
+function normalizeReasoningEffort(raw) {
+  const s = String(raw == null ? '' : raw).trim().toLowerCase();
+  return VALID_REASONING_EFFORTS.has(s) ? s : '';
+}
+
 function readProviderModelsMap() {
   try {
     const raw = JSON.parse(fs.readFileSync(PROVIDER_MODELS_FILE, 'utf8'));
     return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
   } catch (_) { return {}; }
 }
-function getProviderDefaultModel(providerId) {
-  const id = normalizeProviderIdFromRegistry(providerId, '');
-  if (!id) return '';
+
+function getProviderSavedEntry(providerId) {
+  const alias = String(providerId || '').trim().toLowerCase() === 'google' ? 'gemini' : providerId;
+  const id = normalizeProviderIdFromRegistry(alias, '');
+  if (!id) return { model: '', reasoningEffort: '' };
   const map = readProviderModelsMap();
-  return String(map[id] || '').trim();
+  const v = map[id];
+  if (typeof v === 'string') return { model: v.trim(), reasoningEffort: '' };
+  if (v && typeof v === 'object') {
+    return {
+      model: String(v.model || '').trim(),
+      reasoningEffort: normalizeReasoningEffort(v.reasoningEffort),
+    };
+  }
+  return { model: '', reasoningEffort: '' };
 }
-function setProviderDefaultModel(providerId, model) {
-  const id = normalizeProviderIdFromRegistry(providerId, '');
-  const m = String(model == null ? '' : model).trim().slice(0, 200);
-  if (!id || !m) return '';
+
+function getProviderDefaultModel(providerId) {
+  return getProviderSavedEntry(providerId).model;
+}
+
+function getProviderDefaultReasoningEffort(providerId) {
+  return getProviderSavedEntry(providerId).reasoningEffort;
+}
+
+function setProviderDefaultModel(providerId, model, reasoningEffort) {
+  const alias = String(providerId || '').trim().toLowerCase() === 'google' ? 'gemini' : providerId;
+  const id = normalizeProviderIdFromRegistry(alias, '');
+  if (!id) return { model: '', reasoningEffort: '' };
   const map = readProviderModelsMap();
-  map[id] = m;
+  const prev = getProviderSavedEntry(id);
+  const nextModel = (model != null && String(model).trim()) ? String(model).trim().slice(0, 200) : prev.model;
+  const nextEffort = reasoningEffort !== undefined ? normalizeReasoningEffort(reasoningEffort) : prev.reasoningEffort;
+  if (!nextModel && !nextEffort) return { model: '', reasoningEffort: '' };
+  map[id] = nextEffort ? { model: nextModel, reasoningEffort: nextEffort } : nextModel;
   fs.mkdirSync(path.dirname(PROVIDER_MODELS_FILE), { recursive: true });
   fs.writeFileSync(PROVIDER_MODELS_FILE, JSON.stringify(map, null, 2) + '\n', 'utf8');
   const hero = agentRoster.get('agent');
   if (hero && (!hero.model || hero.provider === id)) {
-    agentRoster.set('agent', Object.assign({}, hero, { model: m, provider: id }));
+    agentRoster.set('agent', Object.assign({}, hero, {
+      model: nextModel || hero.model,
+      provider: id,
+      ...(nextEffort ? { reasoningEffort: nextEffort } : {}),
+    }));
     try { saveAgentRoster(); } catch (_) {}
   }
-  return m;
+  return { model: nextModel, reasoningEffort: nextEffort };
+}
+
+async function handleProviderCatalogModels(req, res, rawProvider) {
+  const u = new URL(req.url, 'http://127.0.0.1');
+  const refresh = u.searchParams.get('refresh') === '1';
+  const queryBaseUrl = String(u.searchParams.get('baseUrl') || '').trim();
+  const catalogProv = canonicalCatalogProvider(rawProvider);
+  if (!catalogProv) {
+    return respondJson(res, 400, { ok: false, provider: String(rawProvider || ''), models: [], error: 'unsupported provider' });
+  }
+  const internalId = catalogProv === 'google' ? 'gemini' : catalogProv;
+  const apiKey = providerRuntimeKey(internalId, '');
+  const savedBaseUrl = providerRuntimeBaseUrl(internalId, '');
+  const result = await providerCatalog.fetchLiveModels({
+    provider: catalogProv,
+    apiKey,
+    baseUrl: queryBaseUrl || savedBaseUrl,
+    refresh,
+  });
+  return respondJson(res, 200, Object.assign({ ok: true, provider: catalogProv }, result));
 }
 
 async function handleProviderSave(req, res) {
   const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
   let body; try { body = JSON.parse(await readBody(req, 1 << 16)) || {}; } catch (_) { return json(400, { ok: false, error: 'bad json' }); }
-  const id = normalizeProviderIdFromRegistry(body.provider, '');
+  const normalizedInput = String(body.provider || '').trim().toLowerCase() === 'google' ? 'gemini' : body.provider;
+  const id = normalizeProviderIdFromRegistry(normalizedInput, '');
   if (!id || !getProviderProfile(id)) return json(400, { ok: false, error: 'unknown provider' });
   const hasKeyInput = typeof body.key === 'string' && body.key.trim().length > 0;
   const hasBaseInput = typeof body.baseUrl === 'string' && body.baseUrl.trim().length > 0;
@@ -18948,11 +19006,20 @@ async function handleProviderSave(req, res) {
     const r = credStore.putPage(id, { key: body.key, keyPool: body.keyPool, baseUrl: body.baseUrl }, { boot: body.boot === true, ifRev: typeof body.ifRev === 'string' ? body.ifRev : '' });
     if (r.invalid) return json(400, { ok: false, provider: id, error: r.error });
     if (!r.ok) return json(500, { ok: false, provider: id, persisted: false, error: 'could not persist provider credentials to disk' });
+    providerCatalog.clearCache();
   }
   const requestedModel = String(body.model || '').trim();
   const effectiveModel = requestedModel || (id === 'openrouter' ? (getProviderDefaultModel(id) || 'google/gemini-4-hydrogen') : getProviderDefaultModel(id));
-  if (effectiveModel) setProviderDefaultModel(id, effectiveModel);
-  return json(200, Object.assign({ ok: true, provider: id, model: effectiveModel || '', applied: true, persisted: true }, engineKeyPresence(id)));
+  const effortArg = body.reasoningEffort !== undefined ? body.reasoningEffort : undefined;
+  const saved = setProviderDefaultModel(id, effectiveModel, effortArg);
+  return json(200, Object.assign({
+    ok: true,
+    provider: id,
+    model: saved.model || effectiveModel || '',
+    reasoningEffort: saved.reasoningEffort || '',
+    applied: true,
+    persisted: true,
+  }, engineKeyPresence(id)));
 }
 
 async function handleEngineKeySet(req, res) {
@@ -23089,6 +23156,7 @@ function formatRosterAgentPublic(agentId, a) {
     role: (a && (a.role || a.specId)) || '',
     model: (a && a.model) || '',
     provider: (a && a.provider) || '',
+    reasoningEffort: (a && a.reasoningEffort) || '',
     approvalMode: (a && a.approvalMode) || 'ask',
     executionProfile: (a && a.executionProfile) || 'trusted-project',
     capabilities: normalizeCapabilitiesList(a && (Array.isArray(a.capabilities) ? a.capabilities : (Array.isArray(a.objects) ? a.objects : undefined)), primary),
@@ -23242,7 +23310,9 @@ async function handleRosterPatch(req, res, agentId) {
   const nextRole = typeof body.role === 'string' ? body.role.trim().slice(0, 120) : prev.role;
   const nextPersona = typeof body.persona === 'string' ? body.persona.trim().slice(0, 4000) : (prev.persona || '');
   const nextModel = body.model !== undefined ? (String(body.model || '').trim() || null) : prev.model;
-  const nextProvider = body.provider !== undefined ? normalizeProviderId(body.provider || '') : prev.provider;
+  const rawProvider = body.provider !== undefined ? (String(body.provider || '').trim().toLowerCase() === 'google' ? 'gemini' : body.provider) : undefined;
+  const nextProvider = rawProvider !== undefined ? normalizeProviderId(rawProvider || '') : prev.provider;
+  const nextReasoningEffort = body.reasoningEffort !== undefined ? (normalizeReasoningEffort(body.reasoningEffort) || null) : prev.reasoningEffort;
   const nextCaps = Array.isArray(body.capabilities)
     ? normalizeCapabilitiesList(body.capabilities, primary)
     : normalizeCapabilitiesList(prev.capabilities, primary);
@@ -23258,6 +23328,7 @@ async function handleRosterPatch(req, res, agentId) {
     system: nextSystem,
     model: nextModel,
     provider: nextProvider,
+    reasoningEffort: nextReasoningEffort,
     approvalMode: nextApproval,
     executionProfile: nextProfile,
     capabilities: nextCaps,
@@ -24885,9 +24956,14 @@ async function handleRun(req, res) {
   // the body's key, endpoint and key pool belong to the provider it NAMED. A body that names none meant OpenRouter (what a
   // provider-less body always ran on), so they serve this run only when it runs there — never a provider it borrowed.
   const bodyCredential = !!provider || runProvider === normalizeProvider('');
-  // only the body's OWN effort pick rides to runOnce: runOnceCore resolves the rest WITH the pair the run really uses (the
-  // ONE effort rule, run-wire.js) — resolving it here against a provider default would shadow the agent's own effort
-  const reasoningEffort = String((body && (body.reasoningEffort || body.reasoning_effort || (body.reasoning && body.reasoning.effort))) || '').trim() || undefined;
+  // only the body's OWN effort pick rides to runOnce; fall back to the agent's or provider's saved default reasoningEffort
+  const rosterForEffort = agentRoster.get(agentId);
+  const reasoningEffort = String(
+    (body && (body.reasoningEffort || body.reasoning_effort || (body.reasoning && body.reasoning.effort))) ||
+    (rosterForEffort && rosterForEffort.reasoningEffort) ||
+    getProviderDefaultReasoningEffort(runProvider) ||
+    ''
+  ).trim() || undefined;
   const preloadSkills = Array.isArray(body && body.preloadSkills) ? body.preloadSkills.map(s => String(s || '').trim()).filter(Boolean).slice(0, 8) : [];
   const streamId = (body && body.streamId && /^[A-Za-z0-9_-]{1,64}$/.test(String(body.streamId))) ? String(body.streamId) : null;   // M-mem.2b: the active workstream (bounded; bad → global)
   let connectorContinuationScope = null;
@@ -32408,6 +32484,7 @@ function handleProviders(req, res) {
     const now = engineKeyPresence(p.id);
     return Object.assign({}, p, providerReadiness(p.id), { credentialSource: now.credentialSource, envName: now.envName,
       model: getProviderDefaultModel(p.id) || (p.id === 'openrouter' ? 'google/gemini-4-hydrogen' : ''),
+      reasoningEffort: getProviderDefaultReasoningEffort(p.id) || '',
       currentBaseUrl: credStore.maskedUrl(providerRuntimeBaseUrl(p.id, '')) });   // its credential parts masked where they stand (S5)
   });
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
