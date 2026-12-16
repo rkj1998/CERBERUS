@@ -30,6 +30,7 @@ import {
 import { commandActions, useCommandStore } from '../store/commandStore';
 import { ENVIRONMENT_THEMES, THEME_LIST } from '../scene/themes';
 import type { CameraPreset, ViewMode } from '../types/cerberus';
+import { CaptureControls } from './CaptureControls';
 
 const PRESETS: Array<{ id: CameraPreset; key: string; label: string }> = [
   { id: 'overview', key: '1', label: 'Overview' },
@@ -108,7 +109,7 @@ export function TopBar() {
               {activeProject?.name || 'Default Workspace'}
             </span>
             {activeSession && (
-              <span className="hidden rounded bg-slate-800 px-1 py-0.2 text-[9px] text-slate-400 xl:inline">
+              <span className="hidden rounded bg-slate-800 px-1 py-0.2 text-[9px] text-slate-400 2xl:inline">
                 {activeSession.title}
               </span>
             )}
@@ -339,10 +340,11 @@ export function TopBar() {
         </div>
         <span className="h-3.5 w-px bg-slate-700/70" />
         <span
-          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] ${sseColor}`}
+          className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${sseColor}`}
         >
           <Radio className="h-3 w-3" />
-          SSE {store.sseStatus.toUpperCase()}
+          <span className="hidden 2xl:inline">SSE</span>
+          {store.sseStatus.toUpperCase()}
         </span>
         <span
           className={`hidden items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] 2xl:inline-flex ${
@@ -561,6 +563,8 @@ export function TopBar() {
             <span className="hidden xl:inline">{store.placementMode ? 'Building…' : 'Build'}</span>
           </button>
         )}
+
+        <CaptureControls />
 
         <button
           type="button"

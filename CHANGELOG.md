@@ -4,6 +4,14 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone G — Built-In Screen Recorder & HD Screenshot Capture for Demo & Pitch Decks (2026-12-16)
+- **Automatic Project Outbox Capture Storage & Optional FFmpeg Transcoding (`sidecar/index.js`):**
+  - Added `GET /api/captures`, `POST /api/captures` (raw binary up to 150 MB + base64 JSON fallback), `GET /api/captures/file`, and `POST /api/captures/open-folder`, saving timestamped `.png` screenshots and `.webm` recordings (plus automatic `.mp4` H.264/yuv420p conversion when `ffmpeg` is present on `PATH`) directly into the active project's `OUTBOX/captures/` folder with project & session metadata (`captures-index.json`).
+- **TopBar Studio Recorder, HD Screenshot & Recent Captures Popover (`frontend/src/components/CaptureControls.tsx`, `TopBar.tsx`, `CommandScene.tsx`, `api.ts`, `cerberus.ts`):**
+  - Enabled `preserveDrawingBuffer: true` on the Three.js WebGL `<Canvas>` in `CommandScene.tsx` for lossless full-resolution PNG screenshots and 60fps `canvas.captureStream(60)` stage capture.
+  - Added compact **Screenshot (`Camera`)** and **Record (`Video` / pulsing red `REC MM:SS` timer)** controls in `TopBar.tsx` supporting two 60fps / 8 Mbps recording modes: **Full Workspace** (`getDisplayMedia` with `preferCurrentTab: true`) and **Clean 3D Stage** (`canvas.captureStream(60)` without HUD overlays).
+  - Built the **Studio Recorder & Captures** popover with authenticated inline `<video>` / `<img>` playback previews, 1-click download, and native **Open Folder** action.
+
 ### Milestone F.1 — Delete Projects & Sessions From TopBar Dropdown (2026-12-16)
 - **Sidecar Project & Session Deletion (`sidecar/project-manager.js`, `sidecar/index.js`):**
   - Added `deleteProject(projectId)` and `DELETE /api/projects/:projectId`, refusing deletion of the sole remaining project (`400`), cleaning up `<projectsRoot>/<projectId>/` and its cache instance, and automatically activating the next available project + emitting `project.switched` over SSE when the active project is deleted.

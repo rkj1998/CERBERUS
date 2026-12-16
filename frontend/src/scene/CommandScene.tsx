@@ -96,7 +96,12 @@ export function CommandScene() {
         shadows
         dpr={[1, 2]}
         camera={{ position: [-14, 17, 22], fov: 42, near: 0.1, far: 140 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: theme.exposure }}
+        gl={{
+          antialias: true,
+          preserveDrawingBuffer: true,
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: theme.exposure,
+        }}
       >
         <color attach="background" args={[theme.background]} />
         <fog attach="fog" args={[theme.fogColor, theme.fogNear, theme.fogFar]} />

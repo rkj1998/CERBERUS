@@ -809,6 +809,100 @@ export async function resetAgentContextApi(
   return (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as Record<string, unknown>;
 }
 
+// ---- Milestone G: Built-In Screen Recorder & HD Screenshot Capture ----
+export async function fetchCaptures(): Promise<{
+  ok: boolean;
+  folderPath: string;
+  ffmpegAvailable: boolean;
+  captures: Array<Record<string, unknown>>;
+}> {
+  const res = await apiFetch('/api/captures');
+  if (!res.ok) return { ok: false, folderPath: '', ffmpegAvailable: false, captures: [] };
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    folderPath?: string;
+    ffmpegAvailable?: boolean;
+    captures?: Array<Record<string, unknown>>;
+  };
+  return {
+    ok: Boolean(data.ok !== false),
+    folderPath: String(data.folderPath || ''),
+    ffmpegAvailable: Boolean(data.ffmpegAvailable),
+    captures: Array.isArray(data.captures) ? data.captures : [],
+  };
+}
+
+export async function uploadCaptureBlob(
+  blob: Blob,
+  meta: {
+    kind: 'screenshot' | 'video';
+    mode: 'workspace' | 'stage';
+    durationMs?: number;
+    width?: number;
+    height?: number;
+  }
+): Promise<{
+  ok: boolean;
+  capture?: Record<string, unknown>;
+  folderPath?: string;
+  captures?: Array<Record<string, unknown>>;
+  error?: string;
+}> {
+  const params = new URLSearchParams({
+    kind: meta.kind,
+    mode: meta.mode,
+    durationMs: String(Math.round(meta.durationMs || 0)),
+    width: String(Math.round(meta.width || 0)),
+    height: String(Math.round(meta.height || 0)),
+  });
+  const res = await apiFetch(`/api/captures?${params.toString()}`, {
+    method: 'POST',
+    headers: { 'Content-Type': blob.type || (meta.kind === 'video' ? 'video/webm' : 'image/png') },
+    body: blob,
+  });
+  const data = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as {
+    ok?: boolean;
+    capture?: Record<string, unknown>;
+    folderPath?: string;
+    captures?: Array<Record<string, unknown>>;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    capture: data.capture,
+    folderPath: data.folderPath,
+    captures: Array.isArray(data.captures) ? data.captures : undefined,
+    error: data.error,
+  };
+}
+
+export async function fetchCaptureObjectUrl(filename: string): Promise<string | null> {
+  const res = await apiFetch(`/api/captures/file?name=${encodeURIComponent(filename)}`);
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function downloadCaptureFile(filename: string): Promise<void> {
+  const res = await apiFetch(`/api/captures/file?name=${encodeURIComponent(filename)}&download=1`);
+  if (!res.ok) return;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function openCapturesFolder(): Promise<{ ok: boolean; folderPath?: string; error?: string }> {
+  const res = await apiFetch('/api/captures/open-folder', { method: 'POST', body: '{}' });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; folderPath?: string; error?: string };
+  return { ok: Boolean(res.ok && data.ok !== false), folderPath: data.folderPath, error: data.error };
+}
+
 // ---- Phase 6: Outbox & Deliverables ----
 export async function fetchOutbox(): Promise<Array<Record<string, unknown>>> {
   const res = await apiFetch('/api/outbox');

@@ -384,6 +384,24 @@ export interface NightShiftStatus {
   lastBeatAt?: number;
 }
 
+export interface CaptureRecord {
+  id: string;
+  filename: string;
+  mp4Filename?: string | null;
+  kind: 'screenshot' | 'video';
+  mode: 'workspace' | 'stage';
+  mimeType: string;
+  bytes: number;
+  durationMs: number;
+  width: number;
+  height: number;
+  projectId: string;
+  projectName: string;
+  sessionId: string;
+  sessionTitle: string;
+  createdAt: number;
+}
+
 export interface OutboxItem {
   name: string;
   ext: string;
