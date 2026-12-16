@@ -652,7 +652,10 @@ export async function submitElicitationForm(payload: {
 }): Promise<{
   ok: boolean;
   formId?: string;
+  projectId?: string;
+  project?: Record<string, unknown>;
   orchestrationPattern?: string;
+  roster?: Array<Record<string, unknown>>;
   provisioned?: Array<Record<string, unknown>>;
   layout?: Record<string, unknown>;
   error?: string;
@@ -664,7 +667,10 @@ export async function submitElicitationForm(payload: {
   const data = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
     formId?: string;
+    projectId?: string;
+    project?: Record<string, unknown>;
     orchestrationPattern?: string;
+    roster?: Array<Record<string, unknown>>;
     provisioned?: Array<Record<string, unknown>>;
     layout?: Record<string, unknown>;
     error?: string;
@@ -672,7 +678,10 @@ export async function submitElicitationForm(payload: {
   return {
     ok: Boolean(res.ok && data.ok !== false),
     formId: data.formId,
+    projectId: data.projectId,
+    project: data.project && typeof data.project === 'object' ? data.project : undefined,
     orchestrationPattern: data.orchestrationPattern,
+    roster: Array.isArray(data.roster) ? data.roster : undefined,
     provisioned: Array.isArray(data.provisioned) ? data.provisioned : undefined,
     layout: data.layout,
     error: data.error,

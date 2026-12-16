@@ -642,8 +642,32 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
     }
     case 'roster.updated':
     case 'workspace.updated': {
-      void pollRoster();
-      void pollWorkspaceStatus();
+      const eventProjectId = typeof p.projectId === 'string' ? p.projectId.trim() : '';
+      const rawProject = p.project && typeof p.project === 'object' ? (p.project as Record<string, unknown>) : null;
+      const rawRoster = Array.isArray(p.roster)
+        ? (p.roster as Array<Record<string, unknown>>)
+        : (name === 'roster.updated' && Array.isArray(p.agents) ? (p.agents as Array<Record<string, unknown>>) : null);
+      const rawLayout = p.layout && typeof p.layout === 'object' ? (p.layout as Record<string, unknown>) : null;
+
+      // If this event belongs to a different project, only update its project summary metadata
+      if (eventProjectId && state.activeProjectId && eventProjectId !== state.activeProjectId) {
+        if (rawProject) applyProjectSummaryPatch(rawProject);
+        break;
+      }
+
+      if (rawRoster && rawRoster.length > 0) {
+        applyRosterSnapshot(rawRoster, true, eventProjectId || state.activeProjectId);
+      }
+      if (rawLayout) {
+        applyWorkspaceLayoutSnapshot(rawLayout);
+      }
+      if (rawProject) {
+        applyProjectSummaryPatch(rawProject);
+      }
+      // Fallback refresh if either roster or layout was not carried inline on the SSE event
+      if (!rawRoster || !rawLayout) {
+        void refreshWorkspaceState();
+      }
       break;
     }
     case 'cache.hit': {
@@ -1250,13 +1274,72 @@ function mapRawRosterAgents(raw: Array<Record<string, unknown>>, replaceAll: boo
   return nextAgents;
 }
 
+function applyProjectSummaryPatch(projectObj: Record<string, unknown>): void {
+  const pid = String(projectObj.id || '').trim();
+  if (!pid) return;
+  const nextProjects = state.projects.map((proj) =>
+    proj.id === pid
+      ? {
+          ...proj,
+          name: typeof projectObj.name === 'string' && projectObj.name ? projectObj.name : proj.name,
+          theme: (typeof projectObj.theme === 'string' && projectObj.theme ? projectObj.theme : proj.theme) as EnvironmentThemeId,
+          preset: (typeof projectObj.preset === 'string' && projectObj.preset ? projectObj.preset : proj.preset) as WorkspacePresetId,
+          agentsCount: typeof projectObj.agentsCount === 'number' ? projectObj.agentsCount : proj.agentsCount,
+        }
+      : proj
+  );
+  setState({ projects: nextProjects });
+}
+
+function applyRosterSnapshot(
+  raw: Array<Record<string, unknown>>,
+  replaceAll = true,
+  projectId?: string
+): void {
+  if (!raw.length) return;
+  const nextAgents = mapRawRosterAgents(raw, replaceAll);
+  const nextSelected = nextAgents[state.selectedAgentId]
+    ? state.selectedAgentId
+    : (Object.keys(nextAgents)[0] || 'agent');
+  const pid = projectId || state.activeProjectId;
+  const nextProjects = pid
+    ? state.projects.map((proj) =>
+        proj.id === pid ? { ...proj, agentsCount: Object.keys(nextAgents).length } : proj
+      )
+    : state.projects;
+  setState({ agents: nextAgents, selectedAgentId: nextSelected, projects: nextProjects });
+}
+
+function applyWorkspaceLayoutSnapshot(layout: Record<string, unknown>): void {
+  const patch: Partial<CommandState> = {};
+  const theme = (String(layout.theme || state.environmentTheme || 'midnight-slate')) as EnvironmentThemeId;
+  const preset = (String(layout.preset || state.workspacePreset || 'department-cubicles')) as WorkspacePresetId;
+  patch.environmentTheme = theme;
+  patch.workspacePreset = preset;
+  if (Array.isArray(layout.items)) {
+    patch.furnitureItems = (layout.items as Array<Record<string, unknown>>).map((it) => ({
+      id: String(it.id || nextId('furn')),
+      kind: String(it.kind || 'desk') as FurnitureKind,
+      x: Number(it.x || 0),
+      z: Number(it.z || 0),
+      rotation: Number(it.rotation || 0),
+      label: it.label ? String(it.label) : undefined,
+    }));
+  } else if (WORKSPACE_PRESETS[preset]) {
+    patch.furnitureItems = WORKSPACE_PRESETS[preset].items.map((it) => ({ ...it }));
+  }
+  setState(patch);
+}
+
+async function refreshWorkspaceState(): Promise<void> {
+  await Promise.all([pollRoster(true), pollWorkspaceStatus(), pollProjects()]);
+}
+
 async function pollRoster(replaceAll = false): Promise<void> {
   try {
     const raw = await fetchRoster();
     if (!raw.length) return;
-    const nextAgents = mapRawRosterAgents(raw, replaceAll);
-    const nextSelected = nextAgents[state.selectedAgentId] ? state.selectedAgentId : (Object.keys(nextAgents)[0] || 'agent');
-    setState({ agents: nextAgents, selectedAgentId: nextSelected });
+    applyRosterSnapshot(raw, replaceAll);
   } catch {
     // non-fatal
   }
@@ -1813,6 +1896,18 @@ export const commandActions = {
       theme: state.environmentTheme,
     });
     if (res.ok) {
+      // Hydrate roster, 3D cubicles/layout, and active project summary immediately with zero manual refresh
+      if (Array.isArray(res.roster) && res.roster.length > 0) {
+        applyRosterSnapshot(res.roster, true, res.projectId || state.activeProjectId);
+      } else if (Array.isArray(res.provisioned) && res.provisioned.length > 0) {
+        applyRosterSnapshot(res.provisioned, false, res.projectId || state.activeProjectId);
+      }
+      if (res.layout && typeof res.layout === 'object') {
+        applyWorkspaceLayoutSnapshot(res.layout);
+      }
+      if (res.project && typeof res.project === 'object') {
+        applyProjectSummaryPatch(res.project);
+      }
       setState({
         elicitationForms: state.elicitationForms.filter((f) => f.formId !== payload.formId),
         cameraPreset: 'overview',
@@ -1825,9 +1920,13 @@ export const commandActions = {
         text: `Deployed ${payload.agents.length} specialists (${names}) into new 3D cubicles [${payload.orchestrationPattern.toUpperCase()} · ${payload.roomLayout}].`,
       });
       playRunEndChime();
-      await Promise.all([pollRoster(), pollWorkspaceStatus()]);
+      // Background fallback sync to ensure full state parity
+      void refreshWorkspaceState();
     }
     return res;
+  },
+  refreshWorkspaceState() {
+    return refreshWorkspaceState();
   },
   refreshOutbox() {
     void pollOutbox();
