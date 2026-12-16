@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bot, Check, Pencil, Plus, Shield, Trash2, Users, X } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
-import type { AgentNode } from '../types/cerberus';
+import type { AgentNode, ReasoningEffort } from '../types/cerberus';
+import { ModelCatalogPicker } from './ModelCatalogPicker';
 
 const ROLE_PRESETS = [
   { role: 'AP Reconciliation Specialist', persona: 'Strict three-way AP auditor. Flags every unit price or quantity variance and never posts unapproved entries.' },
@@ -19,6 +20,15 @@ const CAPABILITY_LOADOUTS = [
   { id: 'browser', label: 'Headless Browser' },
   { id: 'outbox', label: 'Outbox Staging' },
   { id: 'delegation', label: 'Task Delegation' },
+];
+
+const PROVIDER_OPTIONS = [
+  { id: '', label: 'Inherit Default Provider' },
+  { id: 'openrouter', label: 'OpenRouter' },
+  { id: 'ollama', label: 'Local Ollama' },
+  { id: 'gemini', label: 'Google Gemini' },
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'anthropic', label: 'Anthropic' },
 ];
 
 type ProfileValue = 'safe-cell' | 'trusted-project' | 'this-computer' | 'station-gear';
@@ -45,7 +55,9 @@ export function CrewBuilderModal() {
   const [name, setName] = useState('');
   const [role, setRole] = useState(ROLE_PRESETS[0].role);
   const [persona, setPersona] = useState(ROLE_PRESETS[0].persona);
+  const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('');
   const [approvalMode, setApprovalMode] = useState<'ask' | 'auto' | 'full'>('ask');
   const [executionProfile, setExecutionProfile] = useState<ProfileValue>('trusted-project');
   const [capabilities, setCapabilities] = useState<string[]>(['cabinet', 'mcp', 'outbox', 'delegation']);
@@ -53,6 +65,9 @@ export function CrewBuilderModal() {
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const agents = Object.values(store.agents);
+  const defaultConfiguredProvider =
+    store.providers.find((p) => p.configured)?.id || 'openrouter';
+  const catalogProvider = provider || defaultConfiguredProvider;
 
   const toggleCap = (id: string) => {
     setCapabilities((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
@@ -63,7 +78,9 @@ export function CrewBuilderModal() {
     setName('');
     setRole(ROLE_PRESETS[0].role);
     setPersona(ROLE_PRESETS[0].persona);
+    setProvider('');
     setModel('');
+    setReasoningEffort('');
     setApprovalMode('ask');
     setExecutionProfile('trusted-project');
     setCapabilities(['cabinet', 'mcp', 'outbox', 'delegation']);
@@ -75,7 +92,9 @@ export function CrewBuilderModal() {
     setName(agent.label || agent.agentId);
     setRole(agent.role || (agent.agentId === 'agent' ? 'Primary Orchestrator' : ''));
     setPersona(agent.persona || '');
+    setProvider(agent.provider || '');
     setModel(agent.model || '');
+    setReasoningEffort(agent.reasoningEffort || '');
     setApprovalMode(agent.approvalMode || 'ask');
     setExecutionProfile(normalizeUiProfile(agent.executionProfile));
     setCapabilities(defaultCapsForAgent(agent));
@@ -93,7 +112,9 @@ export function CrewBuilderModal() {
           name: name.trim(),
           role: role.trim(),
           persona: persona.trim(),
+          provider,
           model: model.trim(),
+          reasoningEffort,
           approvalMode,
           executionProfile,
           capabilities,
@@ -115,7 +136,9 @@ export function CrewBuilderModal() {
           name: name.trim(),
           role: role.trim(),
           persona: persona.trim(),
+          provider: provider || undefined,
           model: model.trim() || undefined,
+          reasoningEffort: reasoningEffort || undefined,
           approvalMode,
           executionProfile,
           capabilities,
@@ -158,7 +181,7 @@ export function CrewBuilderModal() {
             exit={{ scale: 0.96, y: 12, opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700/70 bg-[#0b1019]/95 shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700/70 bg-[#0b1019]/95 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
               <div className="flex items-center gap-2.5">
@@ -230,15 +253,46 @@ export function CrewBuilderModal() {
                     />
                   </label>
                   <label className="space-y-1 font-mono text-[10px] text-slate-300">
-                    <span>Model Override (optional)</span>
-                    <input
-                      type="text"
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                      placeholder="e.g. google/gemini-4-hydrogen"
-                      className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400/70"
-                    />
+                    <span>Engine / Provider</span>
+                    <select
+                      value={provider}
+                      onChange={(e) => {
+                        setProvider(e.target.value);
+                        if (!e.target.value) setModel('');
+                      }}
+                      className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400/70"
+                    >
+                      {PROVIDER_OPTIONS.map((p) => (
+                        <option key={p.id || 'default'} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
                   </label>
+                </div>
+
+                {/* Live Searchable Model Catalog Picker for Specialist */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between font-mono text-[10px] text-slate-300">
+                    <span>Model Override ({provider ? provider.toUpperCase() : `INHERIT: ${catalogProvider.toUpperCase()}`})</span>
+                    {model && (
+                      <button
+                        type="button"
+                        onClick={() => { setModel(''); setReasoningEffort(''); }}
+                        className="text-[9px] text-slate-400 hover:text-rose-300"
+                      >
+                        Clear override
+                      </button>
+                    )}
+                  </div>
+                  <ModelCatalogPicker
+                    provider={catalogProvider === 'gemini' ? 'google' : catalogProvider}
+                    selectedModel={model}
+                    onSelectModel={(modelId) => setModel(modelId)}
+                    reasoningEffort={reasoningEffort}
+                    onChangeReasoningEffort={setReasoningEffort}
+                    compact
+                  />
                 </div>
 
                 <label className="block space-y-1 font-mono text-[10px] text-slate-300">
@@ -405,9 +459,11 @@ export function CrewBuilderModal() {
                         <div className="mt-1 truncate text-[10px] text-slate-400">
                           {a.role || 'Primary Orchestrator'}
                         </div>
-                        {a.model && (
+                        {(a.model || a.provider) && (
                           <div className="mt-0.5 truncate text-[9px] text-cyan-300/80">
-                            {a.model}
+                            {a.provider ? `[${a.provider}] ` : ''}
+                            {a.model || 'default'}
+                            {a.reasoningEffort ? ` · ${a.reasoningEffort}` : ''}
                           </div>
                         )}
                         <div className="mt-1 flex items-center gap-1.5 text-[9px] text-slate-500">

@@ -62,11 +62,14 @@ export interface ErpSkillInfo {
   instructions?: string;
 }
 
+export type ReasoningEffort = 'low' | 'medium' | 'high' | 'max' | '';
+
 export interface ProviderInfo {
   id: string;
   label: string;
   configured: boolean;
   model?: string;
+  reasoningEffort?: ReasoningEffort;
   unattendedReady?: boolean;
   credentialStatus?: string;
   credentialSource?: string;
@@ -78,6 +81,24 @@ export interface ModelInfo {
   id: string;
   name?: string;
   context_length?: number;
+}
+
+export interface CatalogModel {
+  id: string;
+  name: string;
+  provider: string;
+  context_length: number | null;
+  pricing?: {
+    promptPer1M: number | null;
+    completionPer1M: number | null;
+  };
+  free?: boolean;
+  local?: boolean;
+  supportsTools?: boolean;
+  supportsReasoning?: boolean;
+  parameterSize?: string;
+  quantization?: string;
+  tags?: string[];
 }
 
 export interface RunRecord {
@@ -124,6 +145,7 @@ export interface AgentNode {
   persona?: string;
   role?: string;
   provider?: string;
+  reasoningEffort?: ReasoningEffort;
   approvalMode?: 'ask' | 'auto' | 'full';
   executionProfile?: 'standard' | 'safe-cell' | 'full-access' | 'trusted-project' | 'this-computer' | 'station-gear';
   capabilities?: string[];

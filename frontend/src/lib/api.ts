@@ -58,6 +58,7 @@ export async function streamAgentRun(
     prompt: string;
     model?: string;
     provider?: string;
+    reasoningEffort?: string;
     placed?: string[];
     isTask?: boolean;
     signal?: AbortSignal;
@@ -70,6 +71,7 @@ export async function streamAgentRun(
     messages: [{ role: 'user', content: params.prompt }],
     ...(params.model ? { model: params.model } : {}),
     ...(params.provider ? { provider: params.provider } : {}),
+    ...(params.reasoningEffort ? { reasoningEffort: params.reasoningEffort } : {}),
     ...(Array.isArray(params.placed) && params.placed.length ? { placed: params.placed } : {}),
   };
 
@@ -156,8 +158,9 @@ export async function saveProviderEngineKey(
   provider: string,
   key: string,
   baseUrl?: string,
-  model?: string
-): Promise<{ ok: boolean; model?: string; error?: string }> {
+  model?: string,
+  reasoningEffort?: string
+): Promise<{ ok: boolean; model?: string; reasoningEffort?: string; error?: string }> {
   const res = await apiFetch('/api/providers/save', {
     method: 'POST',
     body: JSON.stringify({
@@ -165,10 +168,68 @@ export async function saveProviderEngineKey(
       ...(key ? { key } : {}),
       ...(baseUrl ? { baseUrl } : {}),
       ...(model ? { model } : {}),
+      ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
     }),
   });
-  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; model?: string; error?: string };
-  return { ok: Boolean(res.ok && data.ok !== false), model: data.model, error: data.error };
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    model?: string;
+    reasoningEffort?: string;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    model: data.model,
+    reasoningEffort: data.reasoningEffort,
+    error: data.error,
+  };
+}
+
+export async function fetchProviderCatalogModels(
+  provider: string,
+  opts?: { refresh?: boolean; baseUrl?: string }
+): Promise<{
+  ok: boolean;
+  provider: string;
+  models: Array<Record<string, unknown>>;
+  requiresKey?: boolean;
+  live?: boolean;
+  cached?: boolean;
+  fallback?: boolean;
+  unreachable?: boolean;
+  error?: string;
+}> {
+  const params = new URLSearchParams();
+  if (opts?.refresh) params.set('refresh', '1');
+  if (opts?.baseUrl) params.set('baseUrl', opts.baseUrl);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const apiProv = provider === 'gemini' ? 'google' : provider;
+  const res = await apiFetch(`/api/providers/${encodeURIComponent(apiProv)}/models${qs}`);
+  if (!res.ok) {
+    return { ok: false, provider: apiProv, models: [], error: `HTTP ${res.status}` };
+  }
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    provider?: string;
+    models?: Array<Record<string, unknown>>;
+    requiresKey?: boolean;
+    live?: boolean;
+    cached?: boolean;
+    fallback?: boolean;
+    unreachable?: boolean;
+    error?: string;
+  };
+  return {
+    ok: Boolean(data.ok !== false),
+    provider: String(data.provider || apiProv),
+    models: Array.isArray(data.models) ? data.models : [],
+    requiresKey: Boolean(data.requiresKey),
+    live: Boolean(data.live),
+    cached: Boolean(data.cached),
+    fallback: Boolean(data.fallback),
+    unreachable: Boolean(data.unreachable),
+    error: data.error,
+  };
 }
 
 export async function probeProvider(

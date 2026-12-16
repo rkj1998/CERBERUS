@@ -4,6 +4,14 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone A — Live Provider Model Catalog & Searchable Model Picker (2026-12-16)
+- **Live Provider Model Catalog (`sidecar/provider-catalog.js`, `sidecar/index.js`):**
+  - Added `GET /api/providers/:provider/models` (with 5-minute in-memory TTL cache and `?refresh=1` cache bypass) querying live upstream APIs for **OpenRouter** (`473` live models with per-1M prompt/completion pricing, `free`, `supportsTools`, `supportsReasoning`), **Ollama** (`127.0.0.1:11434/api/tags` with `parameterSize`, `quantization`, `local: true`), **Google Gemini** (`generateContent` filter + `inputTokenLimit`), **OpenAI** (chat/reasoning model filter sorted flagship-first), and **Anthropic** (`anthropic-version: 2026-10-21` with graceful fallback), returning `requiresKey: true` + curated preview lists when a cloud key is not yet saved.
+  - Upgraded `POST /api/providers/save`, `GET /api/providers`, `PATCH /api/roster/:agentId`, and `handleRun` to persist and apply both default `model` and `reasoningEffort` (`low` | `medium` | `high` | `max`).
+- **Searchable `ModelCatalogPicker` UI (`frontend/src/components/ModelCatalogPicker.tsx`, `ProviderModal.tsx`, `CrewBuilderModal.tsx`):**
+  - Built a fast searchable model browser with instant text search, filter chips (**All**, **Tool-Ready**, **Reasoning**, **Free / Local**), refresh button, context-window pills, per-1M pricing / **FREE** / **LOCAL** badges, Tools/Reasoning badges, and a **Reasoning Effort** segmented control (`Low` / `Medium` / `High` / `Max`) when a reasoning-capable model is selected.
+  - Embedded `ModelCatalogPicker` inside `ProviderModal.tsx` across all 5 provider tabs and inside `CrewBuilderModal.tsx` with a per-agent Engine/Provider selector so specialists can pick any live model in two clicks.
+
 ### Phase 7 — Flagship UI/UX Polish, Interactive Decision Cards & Cinematic 3D Lighting (2026-12-14)
 - **Interactive Decision & Approval Cards (`frontend/src/components/TranscriptCards.tsx`, `ApprovalBanner.tsx`, `InspectorDrawer.tsx`):**
   - Added floating glassmorphic `ApprovalBanner.tsx` for instant one-click **Approve & Continue**, **Session**, and **Deny** actions wired directly to `POST /api/consent`, with parsed file/command/dispatch previews instead of raw JSON.

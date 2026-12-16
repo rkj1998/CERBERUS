@@ -772,6 +772,7 @@ async function pollProviders(allowAutoPrompt = false): Promise<void> {
       label: String(p.label || p.id || ''),
       configured: Boolean(p.configured),
       model: p.model ? String(p.model) : undefined,
+      reasoningEffort: (p.reasoningEffort ? String(p.reasoningEffort) : '') as ProviderInfo['reasoningEffort'],
       unattendedReady: Boolean(p.unattendedReady),
       credentialStatus: p.credentialStatus ? String(p.credentialStatus) : undefined,
       credentialSource: p.credentialSource ? String(p.credentialSource) : undefined,
@@ -925,6 +926,7 @@ async function pollRoster(): Promise<void> {
         role: r.role ? String(r.role) : prev.role,
         model: r.model ? String(r.model) : prev.model,
         provider: r.provider ? String(r.provider) : prev.provider,
+        reasoningEffort: (r.reasoningEffort ? String(r.reasoningEffort) : prev.reasoningEffort || '') as AgentNode['reasoningEffort'],
         approvalMode: (r.approvalMode as AgentNode['approvalMode']) || prev.approvalMode,
         executionProfile: (r.executionProfile as AgentNode['executionProfile']) || prev.executionProfile,
         capabilities: Array.isArray(r.capabilities) ? r.capabilities.map(String) : prev.capabilities,
@@ -1113,6 +1115,7 @@ export const commandActions = {
     persona: string;
     model?: string;
     provider?: string;
+    reasoningEffort?: AgentNode['reasoningEffort'];
     approvalMode?: 'ask' | 'auto' | 'full';
     executionProfile?: AgentNode['executionProfile'];
     capabilities: string[];
@@ -1128,6 +1131,7 @@ export const commandActions = {
       persona: spec.persona,
       model: spec.model || '',
       provider: spec.provider || '',
+      reasoningEffort: spec.reasoningEffort || '',
       approvalMode: spec.approvalMode || 'ask',
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
@@ -1143,6 +1147,7 @@ export const commandActions = {
       persona: a.persona || '',
       model: a.model || '',
       provider: a.provider || '',
+      reasoningEffort: a.reasoningEffort || null,
       approvalMode: a.approvalMode || 'ask',
       executionProfile: a.executionProfile || 'trusted-project',
       capabilities: a.capabilities || [],
@@ -1160,6 +1165,7 @@ export const commandActions = {
       persona: string;
       model?: string;
       provider?: string;
+      reasoningEffort?: AgentNode['reasoningEffort'];
       approvalMode?: 'ask' | 'auto' | 'full';
       executionProfile?: AgentNode['executionProfile'];
       capabilities: string[];
@@ -1171,6 +1177,7 @@ export const commandActions = {
       persona: spec.persona,
       model: spec.model || '',
       ...(spec.provider !== undefined ? { provider: spec.provider } : {}),
+      ...(spec.reasoningEffort !== undefined ? { reasoningEffort: spec.reasoningEffort } : {}),
       approvalMode: spec.approvalMode || 'ask',
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
@@ -1186,6 +1193,7 @@ export const commandActions = {
         persona: String(srv.persona ?? spec.persona ?? prev.persona ?? ''),
         model: String(srv.model ?? spec.model ?? ''),
         provider: String(srv.provider ?? spec.provider ?? prev.provider ?? ''),
+        reasoningEffort: String(srv.reasoningEffort ?? spec.reasoningEffort ?? prev.reasoningEffort ?? '') as AgentNode['reasoningEffort'],
         approvalMode: (srv.approvalMode as AgentNode['approvalMode']) || spec.approvalMode || 'ask',
         executionProfile: (srv.executionProfile as AgentNode['executionProfile']) || spec.executionProfile || 'trusted-project',
         capabilities: Array.isArray(srv.capabilities) ? srv.capabilities.map(String) : spec.capabilities,
@@ -1378,11 +1386,13 @@ export const commandActions = {
         window.__CERBERUS_DEV__?.prov ||
         configuredProv?.id ||
         undefined;
+      const activeProvInfo = state.providers.find((p) => p.id === resolvedProvider) || configuredProv;
       const resolvedModel =
         selected?.model ||
         window.__CERBERUS_DEV__?.model ||
-        configuredProv?.model ||
+        activeProvInfo?.model ||
         (resolvedProvider === 'openrouter' ? 'google/gemini-4-hydrogen' : undefined);
+      const resolvedEffort = selected?.reasoningEffort || activeProvInfo?.reasoningEffort || undefined;
 
       const isPrimary = agentId === 'agent' || /^(overseer|gemini)$/i.test(agentId) || /^(overseer|gemini)$/i.test(selected?.label || '');
       const placed = placedFromCapabilities(selected?.capabilities, isPrimary);
@@ -1393,6 +1403,7 @@ export const commandActions = {
           prompt: trimmed,
           model: resolvedModel,
           provider: resolvedProvider,
+          reasoningEffort: resolvedEffort,
           placed,
           isTask: true,
           signal: runAbortController.signal,
