@@ -20,6 +20,7 @@ const { note: failNote } = require('../../failopen');
 
   const { parsePatch, hunkOldText, hunkNewText, addText } = require('./patchparse.js');
   const { fuzzyFindAndReplace } = require('./fuzzymatch.js');
+  const { sanitizeCsvRfc4180 } = require('./csv-sanitizer.js');
   const crypto = require('node:crypto');
   const { assertWorkspaceId } = require('../../workspace-reserved.js');
   const RunPaths = require('../../run-paths.js');
@@ -435,7 +436,20 @@ const { note: failNote } = require('../../failopen');
         const aid = (ctx && ctx.agentId) || 'agent';
         const resolvedTarget = await resolveInside(aid, args.path, { scope: 'write', ctx });
         const { abs, base } = resolvedTarget;
-        const data = Buffer.from(String(args.content), 'utf8');
+        let rawTextContent = String(args.content);
+        let csvNote = '';
+        if (/\.csv$/i.test(String(args.path || '').trim()) || /\.csv$/i.test(abs)) {
+          const sanitized = sanitizeCsvRfc4180(rawTextContent);
+          rawTextContent = sanitized.csv;
+          if (sanitized.stats && sanitized.stats.rows > 0) {
+            const fixes = [];
+            if (sanitized.stats.repairedQuotes > 0) fixes.push(sanitized.stats.repairedQuotes + ' inner quote(s) escaped');
+            if (sanitized.stats.paddedRows > 0) fixes.push(sanitized.stats.paddedRows + ' short row(s) padded');
+            if (sanitized.stats.mergedOverflowRows > 0) fixes.push(sanitized.stats.mergedOverflowRows + ' overflow row(s) normalized');
+            csvNote = ' [RFC-4180 CSV verified: ' + sanitized.stats.rows + ' rows x ' + sanitized.stats.cols + ' cols' + (fixes.length ? '; ' + fixes.join(', ') : '') + ']';
+          }
+        }
+        const data = Buffer.from(rawTextContent, 'utf8');
         if (data.length > WRITE_BYTES) throw new Error('file too large (' + data.length + ' > ' + WRITE_BYTES + ' bytes)');
         const signal = ctx && ctx.signal, lk = lockKey(abs);
         // the stamp check and the read both run UNDER the lock: checked before it, a write still landing from
@@ -485,7 +499,7 @@ const { note: failNote } = require('../../failopen');
           } catch (_) {}
         }
         return finishEditDiagnostics(diagnosticTicket,
-          { content: 'Wrote ' + args.path + ' (' + data.length + ' bytes).\n' + receiptLine(receipt) + locationLine(args.path, abs, ctx), summary: 'wrote ' + args.path + ' (' + kb(data.length) + ')', mutationReceipt: receipt, receipt }, ctx);
+          { content: 'Wrote ' + args.path + ' (' + data.length + ' bytes).' + csvNote + '\n' + receiptLine(receipt) + locationLine(args.path, abs, ctx), summary: 'wrote ' + args.path + ' (' + kb(data.length) + ')' + csvNote, mutationReceipt: receipt, receipt }, ctx);
       }
     };
 
