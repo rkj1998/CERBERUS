@@ -369,6 +369,14 @@
     'captures.updated': obj(['projectId'], {
       projectId: str, filename: str, capturesCount: int, capture: any
     }),
+    'browser.activity': obj(['id', 'agentId', 'action', 'status'], {
+      id: str, projectId: str, agentId: str, agentLabel: str, runId: str,
+      toolName: str, action: { enum: ['search', 'visit', 'extract'] },
+      query: str, url: str, title: str,
+      status: { enum: ['loading', 'done', 'error'] },
+      durationMs: num, extractedPreview: str,
+      links: { type: 'array' }, screenshotDataUrl: str, ts: num
+    }),
     'notify': str,                                  // payload is a bare string
     'stats': any, 'level': any, 'objectives': any,  // listeners read a snapshot the telemetry layer maintains
 

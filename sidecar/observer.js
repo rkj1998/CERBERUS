@@ -140,6 +140,27 @@ function observerView(name, payload, ctx) {
       if (p.capture && typeof p.capture === 'object') v.capture = p.capture;
       return v;
     }
+    case 'browser.activity': {
+      const v = Object.assign(base, {
+        id: str(p.id),
+        projectId: str(p.projectId),
+        agentLabel: str(p.agentLabel || p.agentId || 'AGENT'),
+        toolName: str(p.toolName),
+        action: str(p.action || 'visit'),
+        query: str(p.query).slice(0, 400),
+        url: str(p.url).slice(0, 1200),
+        title: str(p.title).slice(0, 240),
+        status: str(p.status || 'done'),
+        durationMs: num(p.durationMs),
+        extractedPreview: typeof p.extractedPreview === 'string' ? p.extractedPreview.slice(0, 6500) : '',
+        ts: num(p.ts) || Date.now(),
+      });
+      if (Array.isArray(p.links)) v.links = p.links.slice(0, 20);
+      if (typeof p.screenshotDataUrl === 'string' && p.screenshotDataUrl.startsWith('data:image/') && p.screenshotDataUrl.length <= 650000) {
+        v.screenshotDataUrl = p.screenshotDataUrl;
+      }
+      return v;
+    }
     case 'agent.thinking': {
       const v = Object.assign(base, {
         delta: typeof p.delta === 'string' ? p.delta.slice(0, 4000) : '',

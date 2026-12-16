@@ -15270,6 +15270,9 @@ const ROUTES = [
   { m: 'GET', qsplit: '/api/captures/file', h: handleCaptureFile },
   { m: 'POST', exact: '/api/captures/open-folder', h: handleCapturesOpenFolder },
   { m: 'GET', rx: /^\/api\/captures\/([^/?#]+)(?:\?.*)?$/, h: (req, res, m) => handleCaptureFile(req, res, decodeURIComponent(m[1])) },
+  { m: 'GET', exact: '/api/browser/session', h: handleBrowserSessionGet },
+  { m: 'POST', exact: '/api/browser/live-capture', h: handleBrowserLiveCapturePost },
+  { m: 'POST', exact: '/api/browser/session/clear', h: handleBrowserSessionClear },
   { m: 'GET', exact: '/api/roster', h: handleRosterGet },
   { m: 'POST', exact: '/api/roster', h: handleRoster },
   { m: 'PATCH', rx: /^\/api\/roster\/([A-Za-z0-9_-]{1,40})$/, h: (req, res, m) => handleRosterPatch(req, res, m[1]) },
@@ -29090,6 +29093,7 @@ async function runOnceCore(o) {
       });
     }
     let r;
+    const browserActivityMeta = beginBrowserActivityTelemetry(realName, c, agentId, runId, emit);
     try {
       // Keep the first dispatch explicit at this security boundary: the taint gate above is visibly and
       // mechanically before execution. Recovery can only repeat this call after the pure policy proves it is a
@@ -29102,6 +29106,9 @@ async function runOnceCore(o) {
         call: c, ctx: dctx, tool: liveTool, signal: dctx && dctx.signal,
         onRecovery: recordRunRecoveryAttempt
       });
+      if (browserActivityMeta) {
+        try { finishBrowserActivityTelemetry(browserActivityMeta, r, emit); } catch (_) {}
+      }
       if (!internalBriefControl) {
         const progressDecision = execution.observeProgress(c, r, liveTool);
         if (progressDecision && progressDecision.action === 'warn' && r && typeof r.content === 'string') {
@@ -35604,6 +35611,317 @@ async function handleCaptureChunk(req, res) {
   } catch (e) {
     const code = (e && e.statusCode) || 500;
     return respondJson(res, code, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+// ---- Milestone I: Live Agent Web Browser & Search Stream ----
+const browserActivityByProject = new Map();
+let liveBrowserPreviewEnabled = false;
+let _playwrightModuleChecked = false;
+let _playwrightModule = null;
+
+function resolvePlaywrightModule() {
+  if (_playwrightModuleChecked) return _playwrightModule;
+  _playwrightModuleChecked = true;
+  for (const modName of ['playwright', 'playwright-core']) {
+    try {
+      const m = require(modName);
+      if (m && m.chromium) {
+        _playwrightModule = m;
+        break;
+      }
+    } catch (_) {}
+  }
+  return _playwrightModule;
+}
+
+function getBrowserActivityBucket(projectId) {
+  const pid = String(projectId || 'default');
+  let list = browserActivityByProject.get(pid);
+  if (!list) {
+    list = [];
+    browserActivityByProject.set(pid, list);
+  }
+  return list;
+}
+
+function upsertBrowserActivityEntry(entry) {
+  const bucket = getBrowserActivityBucket(entry.projectId);
+  const idx = bucket.findIndex((e) => e.id === entry.id);
+  if (idx >= 0) bucket[idx] = entry;
+  else bucket.unshift(entry);
+  if (bucket.length > 80) bucket.length = 80;
+  return entry;
+}
+
+function isWebOrBrowserToolName(name) {
+  const n = String(name || '').toLowerCase();
+  return (
+    n === 'web.search' ||
+    n === 'web_search' ||
+    n === 'web.fetch' ||
+    n === 'web_fetch' ||
+    n === 'web.request' ||
+    n === 'web_request' ||
+    n.startsWith('browser.') ||
+    n.startsWith('browser_')
+  );
+}
+
+function classifyBrowserAction(toolName) {
+  const n = String(toolName || '').toLowerCase();
+  if (n.includes('search')) return 'search';
+  if (
+    n.includes('fetch') ||
+    n.includes('navigate') ||
+    n.includes('goto') ||
+    n.includes('open') ||
+    n.includes('back') ||
+    n.includes('request')
+  ) {
+    return 'visit';
+  }
+  return 'extract';
+}
+
+function stripUntrustedFences(raw) {
+  return String(raw || '')
+    .replace(/<\/?untrusted_content[^>]*>/gi, '')
+    .replace(/<\/?external_content[^>]*>/gi, '')
+    .replace(/--- BEGIN UNTRUSTED[\s\S]*?---\n?/gi, '')
+    .replace(/--- END UNTRUSTED[\s\S]*?---\n?/gi, '')
+    .replace(/<strategy_guard>[\s\S]*?<\/strategy_guard>/gi, '')
+    .trim();
+}
+
+function extractBrowserLinksAndPreview(rawContent, fallbackUrl, fallbackQuery) {
+  const clean = stripUntrustedFences(rawContent);
+  const links = [];
+  const seen = new Set();
+
+  const pushLink = (title, url, snippet) => {
+    const u = String(url || '').trim().replace(/[),.;]+$/, '');
+    if (!/^https?:\/\//i.test(u) || seen.has(u) || links.length >= 16) return;
+    seen.add(u);
+    links.push({
+      title: String(title || u).trim().slice(0, 140),
+      url: u.slice(0, 600),
+      snippet: String(snippet || '').trim().slice(0, 220),
+    });
+  };
+
+  // Match markdown links: [Title](https://...)
+  const mdRe = /\[([^\]\n]{1,140})\]\((https?:\/\/[^\s)]+)\)/g;
+  let m;
+  while ((m = mdRe.exec(clean)) !== null && links.length < 16) {
+    pushLink(m[1], m[2], '');
+  }
+
+  // Match numbered search results or bare URLs with adjacent line context
+  const lines = clean.split(/\r?\n/);
+  for (let i = 0; i < lines.length && links.length < 16; i++) {
+    const line = lines[i].trim();
+    const urlMatch = line.match(/https?:\/\/[^\s<>)"']+/);
+    if (urlMatch) {
+      const prevLine = i > 0 ? lines[i - 1].replace(/^[\d#*\-\s.]+/, '').trim() : '';
+      const nextLine = i + 1 < lines.length ? lines[i + 1].trim() : '';
+      const title = prevLine && !/^https?:\/\//i.test(prevLine) ? prevLine : urlMatch[0];
+      const snippet = nextLine && !/^https?:\/\//i.test(nextLine) ? nextLine : '';
+      pushLink(title, urlMatch[0], snippet);
+    }
+  }
+
+  // Derive a clean human title
+  let title = '';
+  const titleMatch = clean.match(/^(?:Title:\s*|#\s+)(.+)$/m);
+  if (titleMatch && titleMatch[1]) {
+    title = titleMatch[1].trim().slice(0, 200);
+  } else if (fallbackQuery) {
+    title = `Search: ${fallbackQuery}`.slice(0, 200);
+  } else if (fallbackUrl) {
+    try {
+      const parsed = new URL(fallbackUrl);
+      title = `${parsed.hostname}${parsed.pathname === '/' ? '' : parsed.pathname}`.slice(0, 200);
+    } catch (_) {
+      title = fallbackUrl.slice(0, 200);
+    }
+  }
+
+  return {
+    title,
+    extractedPreview: clean.slice(0, 6000),
+    links,
+  };
+}
+
+function extractToolScreenshotDataUrl(result) {
+  if (!result || typeof result !== 'object') return '';
+  if (typeof result.screenshotDataUrl === 'string' && result.screenshotDataUrl.startsWith('data:image/')) {
+    return result.screenshotDataUrl;
+  }
+  const imgs = Array.isArray(result.images) ? result.images : [];
+  for (const img of imgs) {
+    if (!img) continue;
+    if (typeof img === 'string' && img.startsWith('data:image/')) return img;
+    if (typeof img.dataUrl === 'string' && img.dataUrl.startsWith('data:image/')) return img.dataUrl;
+    if (typeof img.data === 'string' && img.data.length > 64) {
+      const mime = String(img.mimeType || img.mediaType || 'image/jpeg');
+      return `data:${mime};base64,${img.data}`;
+    }
+    if (typeof img.base64 === 'string' && img.base64.length > 64) {
+      const mime = String(img.mimeType || img.mediaType || 'image/jpeg');
+      return `data:${mime};base64,${img.base64}`;
+    }
+  }
+  return '';
+}
+
+async function capturePlaywrightScreenshotAsync(entry, emit) {
+  const pw = resolvePlaywrightModule();
+  if (!pw || !entry || !entry.url || !/^https?:\/\//i.test(entry.url)) return;
+  // Never navigate Playwright to private/loopback addresses
+  try {
+    const parsed = new URL(entry.url);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.local') || /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(host)) {
+      return;
+    }
+  } catch (_) {
+    return;
+  }
+  let browser = null;
+  try {
+    browser = await pw.chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await page.goto(entry.url, { waitUntil: 'domcontentloaded', timeout: 8000 });
+    await page.waitForTimeout(450);
+    const buf = await page.screenshot({ type: 'jpeg', quality: 65 });
+    if (buf && buf.length > 0 && buf.length <= 460000) {
+      const updated = Object.assign({}, entry, {
+        screenshotDataUrl: 'data:image/jpeg;base64,' + buf.toString('base64'),
+      });
+      upsertBrowserActivityEntry(updated);
+      try { observer.publish('browser.activity', updated, { agentId: updated.agentId, runId: updated.runId }); } catch (_) {}
+      try { if (typeof emit === 'function') emit('browser.activity', updated); } catch (_) {}
+    }
+  } catch (_) {
+    // Optional live screenshot capture is strictly fail-open
+  } finally {
+    if (browser) {
+      try { await browser.close(); } catch (_) {}
+    }
+  }
+}
+
+function beginBrowserActivityTelemetry(toolName, call, agentId, runId, emit) {
+  if (!isWebOrBrowserToolName(toolName)) return null;
+  const pm = getProjectManager();
+  const activeProj = pm ? pm.getActiveProject() : { id: 'default' };
+  const args = (call && call.args && typeof call.args === 'object') ? call.args : {};
+  const rec = agentRoster.get(agentId) || {};
+  const agentLabel = String(rec.name || (agentId === 'agent' ? 'OVERSEER' : agentId || 'AGENT')).toUpperCase();
+  const action = classifyBrowserAction(toolName);
+  const query = String(args.query || args.q || args.search || '').trim().slice(0, 400);
+  const url = String(args.url || args.href || '').trim().slice(0, 1200);
+  const title = query ? `Searching: ${query}` : (url || toolName);
+  const entry = {
+    id: 'ba_' + crypto.randomBytes(4).toString('hex'),
+    projectId: activeProj.id || 'default',
+    agentId: String(agentId || 'agent'),
+    agentLabel,
+    runId: String(runId || ''),
+    toolName: String(toolName || ''),
+    action,
+    query,
+    url,
+    title: title.slice(0, 200),
+    status: 'loading',
+    durationMs: 0,
+    extractedPreview: '',
+    links: [],
+    screenshotDataUrl: '',
+    ts: Date.now(),
+  };
+  upsertBrowserActivityEntry(entry);
+  try { observer.publish('browser.activity', entry, { agentId: entry.agentId, runId: entry.runId }); } catch (_) {}
+  try { if (typeof emit === 'function') emit('browser.activity', entry); } catch (_) {}
+  return { entry, startedAt: Date.now() };
+}
+
+function finishBrowserActivityTelemetry(meta, result, emit) {
+  if (!meta || !meta.entry) return;
+  const durationMs = Math.max(1, Date.now() - meta.startedAt);
+  const rawContent = result && typeof result.content === 'string'
+    ? result.content
+    : (result && result.summary ? String(result.summary) : '');
+  const parsed = extractBrowserLinksAndPreview(rawContent, meta.entry.url, meta.entry.query);
+  const screenshotDataUrl = extractToolScreenshotDataUrl(result);
+  const updated = Object.assign({}, meta.entry, {
+    status: result && !result.isError ? 'done' : 'error',
+    durationMs,
+    title: parsed.title || meta.entry.title,
+    extractedPreview: parsed.extractedPreview,
+    links: parsed.links,
+    screenshotDataUrl,
+    ts: Date.now(),
+  });
+  upsertBrowserActivityEntry(updated);
+  try { observer.publish('browser.activity', updated, { agentId: updated.agentId, runId: updated.runId }); } catch (_) {}
+  try { if (typeof emit === 'function') emit('browser.activity', updated); } catch (_) {}
+
+  // Optional background Playwright screenshot capture for web_fetch URLs when enabled by user
+  if (
+    liveBrowserPreviewEnabled &&
+    !screenshotDataUrl &&
+    updated.status === 'done' &&
+    updated.action === 'visit' &&
+    updated.url
+  ) {
+    void capturePlaywrightScreenshotAsync(updated, emit);
+  }
+}
+
+function handleBrowserSessionGet(_req, res) {
+  try {
+    const pm = getProjectManager();
+    const activeProj = pm ? pm.getActiveProject() : { id: 'default' };
+    const entries = getBrowserActivityBucket(activeProj.id || 'default');
+    return respondJson(res, 200, {
+      ok: true,
+      projectId: activeProj.id || 'default',
+      liveCaptureEnabled: liveBrowserPreviewEnabled,
+      playwrightAvailable: Boolean(resolvePlaywrightModule()),
+      entries,
+    });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+async function handleBrowserLiveCapturePost(req, res) {
+  try {
+    const raw = await readBody(req, 16 * 1024, res);
+    const body = raw && raw.trim() ? (JSON.parse(raw) || {}) : {};
+    liveBrowserPreviewEnabled = Boolean(body.enabled);
+    return respondJson(res, 200, {
+      ok: true,
+      liveCaptureEnabled: liveBrowserPreviewEnabled,
+      playwrightAvailable: Boolean(resolvePlaywrightModule()),
+    });
+  } catch (e) {
+    if (res.headersSent) return;
+    return respondJson(res, 400, { ok: false, error: String((e && e.message) || e) });
+  }
+}
+
+function handleBrowserSessionClear(_req, res) {
+  try {
+    const pm = getProjectManager();
+    const activeProj = pm ? pm.getActiveProject() : { id: 'default' };
+    browserActivityByProject.set(activeProj.id || 'default', []);
+    return respondJson(res, 200, { ok: true, projectId: activeProj.id || 'default', entries: [] });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
   }
 }
 
