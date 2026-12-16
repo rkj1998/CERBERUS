@@ -58,7 +58,7 @@
      the run go unasked, and "always" did that for every run forever. A command class grant is now bound to the EXACT
      call it was given for: the tool and its whole arguments, hashed. "For this session" re-allows only that same call
      in that same run; "always" is never recorded for a command (any yes to it approves this call once); and no grant
-     keyed by the CLASS (an "always" an older StarNet saved, or one this process holds) reads as a yes for a command:
+     keyed by the CLASS (an "always" an older Cereberus saved, or one this process holds) reads as a yes for a command:
      it asks. Exported so every surface names the same rule (index.js stamps the ask; approvals.js, the page, the
      terminal and the bridges read the stamp or the same tool list). */
   const EXACT_CLASSES = Object.freeze({ 'workbench:execute': true });
@@ -251,7 +251,7 @@
 
     function consent(call, tool) {
       const scope = scopeOf(tool);
-      // FULL POWER: the Commander's explicit host-wide authority outranks StarNet policy floors, the .env/.git hardline
+      // FULL POWER: the Commander's explicit host-wide authority outranks Cereberus policy floors, the .env/.git hardline
       // included (DECISIONS.md "FULL POWER MEANS THE WHOLE LOCAL COMPUTER" names both; 0.15.2/0.15.3 moved the hardline
       // above this return, GHSA-2hpj #2, and a Full Power agent could no longer write a project's .env: owner decision
       // 2026-11-19 restores the order). Host-wide only: a fenced or remote Full Access agent reaches the bypass tier
@@ -287,7 +287,7 @@
       // card the Commander answers per call when they are in ASK — one "always" used to approve every later escalation.
       // Full Access (tier 2) is the Commander's zero-prompt posture and still covers it; taint.js keeps the lock on it.
       // A COMMAND (GHSA-2hpj #4) is looked up by its exact key only, never by its class: a class-wide "always" or
-      // "session" (an older StarNet's, or any held in this process) reads as ask, never as allow.
+      // "session" (an older Cereberus's, or any held in this process) reads as ask, never as allow.
       if (!(tool && tool.freshConsent === true)) {
         if (exactCommand(tool)) { if (grantedExact(call, tool)) return { allow: true, scope: scope, reason: 'previously granted for this exact command' }; }
         else if (granted(dangerKey(tool))) return { allow: true, scope: scope, reason: 'previously granted' };

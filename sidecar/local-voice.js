@@ -10,7 +10,7 @@ const { pathToFileURL } = require('node:url');
    (local, not roaming: 150-330 MB of downloaded weights) and ~/Library/Application Support/ai.skynet.harness/models on
    macOS, the two platforms we ship. Never inside the repo or the install folder, and PRIVACY.md and the troubleshooting
    page document this path and the legacy one for manual removal. `legacy` is where an older build left the download: on
-   Windows %LOCALAPPDATA%\StarNet is the NSIS per-user install folder, so an uninstall orphaned the weights there and
+   Windows %LOCALAPPDATA%\Cereberus is the NSIS per-user install folder, so an uninstall orphaned the weights there and
    they kept the folder alive. Linux keeps its cache folder and has nothing to move. A chosen STARNET_MODEL_CACHE wins
    and pulls no legacy root in. test/fixtures/voice-cache-roots.json pins this one rule against erase_all.rs
    voice_model_cache_roots, which is how ERASE EVERYTHING deletes both. */
@@ -169,7 +169,7 @@ let ttsBusy = 0;
 let lastTtsMs = null;
 const monotonicMs = () => Number(process.hrtime.bigint() / 1000000n);
 
-// Transformers eagerly loads Sharp even though StarNet's offline voice paths are audio/text only. Sharp
+// Transformers eagerly loads Sharp even though Cereberus's offline voice paths are audio/text only. Sharp
 // <0.35 inherits vulnerable libvips loaders; upstream's documented compatible workaround is to disable
 // GIF, TIFF, and VIPS decoding. Apply it before either Transformers copy is imported so future call sites
 // cannot accidentally turn an unused image surface into an untrusted-input decoder.

@@ -78,7 +78,7 @@
        deps.normalize(value)          canonical id, unknown -> 'openrouter' (index.js normalizeProvider)
        deps.normalizeId(value)        canonical id, unknown -> '' (the registry's normalizeProviderId(value, ''))
        deps.usesCodex(id)             the ChatGPT sign-in, whose bearer this store never holds
-       deps.linked()                  { url, apiKey } of the linked StarNet account
+       deps.linked()                  { url, apiKey } of the linked Cereberus account
        deps.envFirst(names)           the first set name's value, trimmed: the bare name, then STARNET_/SKYNET_; '' when none
        deps.envName(names)            the variable envFirst(names) reads, '' when none: a readout, never a value (optional)
        deps.env(suffix)               STARNET_<suffix>, else SKYNET_<suffix> (index.js ENV)
@@ -215,7 +215,7 @@
        webRung(run)        web_search's paid OpenRouter rung for one run ({ providerId, runKey, baseUrl, model }), or null:
                            on an OpenRouter run the run's own key and endpoint (and its model); on any other run
                            credentialFor('openrouter') with no model, so web.js sends OpenRouter's search model; never on a
-                           StarNet-credits run (decision 2: the image route's rule — a credits run never spends a BYOK key)
+                           Cereberus-credits run (decision 2: the image route's rule — a credits run never spends a BYOK key)
 
    CHANNELS (step S8; family B1). A channel record kept its bot's provider key and endpoint, so a rotated key stayed in
    channels/secrets.json and its .bak and the bot went on spending it (probe-channel-key), a key a sync replaced lingered in the
@@ -578,7 +578,7 @@
        Commander's own servers (CUSTOM, Ollama) and a cloud provider's override (an OpenRouter-compatible proxy, a corporate
        gateway) alike: the page sends no key on the desktop, so a per-run endpoint never rides the keychain key (baseUrl),
        and a cloud override held for this session only sent every chat after a respawn to the provider's default until the
-       window's hand-over landed. A sign-in (ChatGPT, Grok, Kimi) and StarNet's linked account resolve their own endpoints:
+       window's hand-over landed. A sign-in (ChatGPT, Grok, Kimi) and Cereberus's linked account resolve their own endpoints:
        never kept. The host writes main AND .bak and reads both back: an endpoint the Commander replaced or cleared (a URL
        can carry a token in its query) must not survive in the recovery copy. */
     function keepsEndpoint(id) {
@@ -645,7 +645,7 @@
           const label = (profileOf(id) || {}).label || id;
           warn('[credentials] the ' + label + ' key was removed from this station\'s keychain, but ' +
             (after.envName ? 'the environment variable ' + after.envName : 'an environment variable') + ' still holds one, so ' + label +
-            ' keeps running on it — unset it in the environment that starts StarNet to stop that');
+            ' keeps running on it — unset it in the environment that starts Cereberus to stop that');
         }
       }
       if (own(patch, 'baseUrl')) {
@@ -692,7 +692,7 @@
       };
     }
     // the ONE layer key(id, '') reads, named, and the variable when that is the environment (S2). A sign-in's bearer and
-    // StarNet's device token are not keys this store holds for a run: they read 'sign-in' and 'linked' (or 'none').
+    // Cereberus's device token are not keys this store holds for a run: they read 'sign-in' and 'linked' (or 'none').
     function layerOf(id) {
       const profile = profileOf(id);
       const named = (credentialSource, name) => ({ credentialSource, envName: name || null });
@@ -1129,7 +1129,7 @@
        key (the variable envFirst reads, so a keychain push never hides it) or the page copy's key, or a key in the pool of
        a layer that holds a key of its own (S4: a pool whose layer holds no key is unused, so a run that rotated onto it
        stops once its layer's key is removed). Never another provider's, never a provider this station does not know, and
-       never StarNet's linked token or a sign-in's bearer: those are not keys a layer here holds (layerOf). */
+       never Cereberus's linked token or a sign-in's bearer: those are not keys a layer here holds (layerOf). */
     function holds(provider, k) {
       const id = normalizeId(provider), v = String(k || '').trim(), profile = profileOf(id);
       if (!id || !v || id === 'starnet' || usesCodex(id) || (profile && profile.authType === 'oauth_device_code')) return false;

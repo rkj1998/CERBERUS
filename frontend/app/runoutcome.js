@@ -1,4 +1,4 @@
-/* STARNET — runoutcome.js : HOW A RUN ENDED, as ONE code every surface reads (typed-outcomes lane, 2026-10-29).
+/* CEREBERUS — runoutcome.js : HOW A RUN ENDED, as ONE code every surface reads (typed-outcomes lane, 2026-10-29).
 
    THE FAMILY. COMMS, a channel reply, a routine's history, /v1, ACP, the terminal, the Live Doctor, the phone, the run
    history and the notifications each decided on its own, from the end reason and the error's WORDS, whether a run
@@ -48,7 +48,7 @@
   const REFUSAL_CODES = new Set(['content_policy_blocked', 'model_refusal']);
   /* The provider classifier's reasons (sidecar/providers/errorClass.js REASONS — test/outcome-roundtrip.table.test.js
      keeps the two in step) and the loop's own provider stops. A code here means the MODEL PROVIDER failed the call, not
-     StarNet: an ACP editor or a phone must never read "the run failed inside StarNet" for a provider's rate limit. */
+     Cereberus: an ACP editor or a phone must never read "the run failed inside Cereberus" for a provider's rate limit. */
   const PROVIDER_CODES = new Set(['auth', 'billing', 'rate_limit', 'quota_exhausted', 'overloaded', 'server_error', 'timeout',
     'context_overflow', 'output_cap', 'call_too_expensive', 'call_timeout', 'model_not_found', 'content_policy_blocked', 'format_error',
     'tls_certificate', 'local_error', 'local_memory', 'local_timeout', 'endpoint_mismatch', 'template_refusal', 'unreachable',
@@ -188,7 +188,7 @@
   const PHRASE = Object.freeze({
     succeeded: 'finished', asked: 'asked a question', cut_short: 'the reply was cut short', failed: 'failed',
     refused: 'the model declined the request', stopped: 'stopped before it finished', out_of_budget: 'hit a spending limit',
-    step_limit: 'reached the step limit', empty: 'the model sent back an empty reply', interrupted: 'interrupted when StarNet stopped',
+    step_limit: 'reached the step limit', empty: 'the model sent back an empty reply', interrupted: 'interrupted when Cereberus stopped',
     blocked: 'held: the work was not accepted'
   });
   function line(o) {
@@ -251,7 +251,7 @@
        partial_join / joiner_lost          a JOINER sent the job on without every branch / lost the branches it waited for
        stopped / station_fault             someone stopped it (STOP, E-STOP) / the station's own fault containment did
        blocked                             a reviewer's VERDICT: blocked held the work at a gate
-       not_steppable / refused / restart   the step-through test cannot carry it / refused before it ran / StarNet restarted mid-step
+       not_steppable / refused / restart   the step-through test cannot carry it / refused before it ran / Cereberus restarted mid-step
      LINE_OUTCOMES — the job's end: running · paused (a step-through test waiting on you) · delivered (an OUTBOX reached, no stop) ·
      stopped_short · stopped · blocked · failed (it never ran) · interrupted.
        lineOutcomeOf(x)  a stop code -> the outcome it ends a job with (no code = delivered: the walk reached its OUTBOX); a job
@@ -310,7 +310,7 @@
     return named === 'failed' || named === 'succeeded' || named === 'blocked' ? null : named;
   }
   const SPEND_PAUSE_CODE = 'spend_history_unavailable';
-  const SPEND_PAUSE_WORDS = 'StarNet paused this unattended run: its spend history is incomplete. Settle it with COUNT AS in SETTINGS › SPENDING LIMITS';
+  const SPEND_PAUSE_WORDS = 'Cereberus paused this unattended run: its spend history is incomplete. Settle it with COUNT AS in SETTINGS › SPENDING LIMITS';
   const clipTo = (s, n) => { const t = str(s); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
   // a hold is the verdict only while it is NEWER than the last fire (a real fire clears it: cron-store markRun); no fire at all = held
   function holdIsNewer(hold, ranAt) {

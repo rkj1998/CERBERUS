@@ -1,4 +1,4 @@
-/* sidecar/observer.js — the station's LIVE FEED for a watching client (the `starnet` terminal dashboard).
+/* sidecar/observer.js — the station's LIVE FEED for a watching client (the `cerberus` terminal dashboard).
 
    Why it exists: a run the page starts (POST /api/run) writes its events only down its own NDJSON response, and the
    SSE bus (/api/channels/events) carries only server-initiated runs, name-only. So nothing outside the page that

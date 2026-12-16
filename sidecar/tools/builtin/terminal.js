@@ -72,7 +72,7 @@ function makeTerminalTools(deps) {
   }
   function safety(command, cwd, ctx, exactCwd) {
     if (remoteOwner(ctx)) return null;
-    // StarNet's own hooks.json by its resolved path (fix-sec2 F2), from where this terminal runs
+    // Cereberus's own hooks.json by its resolved path (fix-sec2 F2), from where this terminal runs
     // a new terminal's folder is known, so the floor is asked from it (shell.js floorVerdict); text typed later is held to the plain text check
     const env = exactCwd === true ? envFor(ctx && ctx.surface) : undefined;
     const floor = Shell.floorVerdict(command, isWin ? 'cmd' : 'posix', exactCwd === true ? { fs, pathMod: P, cwd, exactCwd: true, roots: [cwd], isWin, env } : undefined);
@@ -125,7 +125,7 @@ function makeTerminalTools(deps) {
     name: 'terminal.start', capability: 'workbench', impact: 'workspace-process', scope: 'execute', requiresConsent: true,
     description: 'Start a named interactive terminal session in your workspace using a real PTY/ConPTY. Use this '
       + 'for REPLs, interactive CLIs, and long-running commands that need terminal behavior. The session survives '
-      + 'agent turns while this StarNet process lives; use terminal.read/write/resize/interrupt/stop to control it.',
+      + 'agent turns while this Cereberus process lives; use terminal.read/write/resize/interrupt/stop to control it.',
     schema: {
       type: 'object', required: ['name', 'command'],
       properties: {

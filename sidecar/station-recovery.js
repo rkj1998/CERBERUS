@@ -80,7 +80,7 @@ function escapesStation(rel) {
   if (!p || p.charAt(0) === '/' || /^[a-z]:(?:\/|$)/i.test(p)) return true;
   return p.split('/').some(seg => !seg || seg === '.' || seg === '..' || /^\.{1,2}\s[\s.]*$/.test(seg));
 }
-// never in any bundle StarNet writes, and each would change how the restored station boots or who owns it
+// never in any bundle Cereberus writes, and each would change how the restored station boots or who owns it
 function plantedPath(rel) {
   const p = slash(rel).toLowerCase();
   const top = p.split('/')[0];
@@ -229,11 +229,11 @@ function sanitizeManagedJson(rel, raw, options = {}) {
     const machinePaths = allow.filter(x => x.indexOf('path:') === 0);
     // an "always" was a click on this station, and a restored file saying so was never that click: none of them travel
     value = Object.assign({}, doc, { allow: [], meta: {} });
-    for (const key of allow) if (key.indexOf('path:') !== 0) reauthentication.push({ kind: 'approval', id: key, reason: 'This "always allow" is off after a restore. StarNet asks again the next time an agent needs it.', fields: ['permissions.allow'] });
+    for (const key of allow) if (key.indexOf('path:') !== 0) reauthentication.push({ kind: 'approval', id: key, reason: 'This "always allow" is off after a restore. Cereberus asks again the next time an agent needs it.', fields: ['permissions.allow'] });
     for (const key of machinePaths) reauthentication.push({ kind: 'project-path', id: key.slice(5), reason: 'Machine-specific path authority is not transferable; restore or relocate the project, then re-authorize it.', fields: ['permissions.allow'] });
   } else if (p === 'connectors/state.json') {
     if (typeof doc.format === 'string' && doc.format.startsWith('starnet.connector-vault.')) {
-      if (typeof options.readConnectorState !== 'function') throw new Error('Encrypted connector export requires the running StarNet app and its unlocked OS credential store.');
+      if (typeof options.readConnectorState !== 'function') throw new Error('Encrypted connector export requires the running Cereberus app and its unlocked OS credential store.');
       doc = options.readConnectorState();
       if (!doc || doc.version !== 2 || !Array.isArray(doc.configs) || !isObj(doc.oauth)) throw new Error('Encrypted connector export could not verify the original settings.');
     }
@@ -369,13 +369,13 @@ function quietStore(rel, raw) {
       if (!isObj(j)) return j;
       let out = j;
       /* A ROUTINE'S UNATTENDED GRANTS DO NOT TRAVEL (final review #6, 2026-11-08). They are the Commander's yes at this
-         station's desk, bound to the routine's model, script and settings here; a bundle saying so (an older StarNet's, a
+         station's desk, bound to the routine's model, script and settings here; a bundle saying so (an older Cereberus's, a
          hand-edited one, or this computer's own) was never that yes. Each comes back without them, listed, and is granted
          again in SCHEDULES, confirmed at the desk. What bound them (the script's digest, the model it was given for) goes too. */
       const grants = Array.isArray(j.unattendedGrants) ? j.unattendedGrants.filter(g => typeof g === 'string' && g) : [];
       if (grants.length || j.scriptDigest !== undefined || j.grantDrive !== undefined) {
         const id = safeId(j.id, 'routine-' + i);
-        if (grants.length) rows.push({ kind: 'approval', id: 'routine:' + id, reason: 'Routine "' + name(j, id) + '" runs without its unattended grants (' + grants.slice(0, 4).join(', ').slice(0, 80) + ') after a restore. Grant them again in SCHEDULES if you want them (StarNet asks you to confirm at the desk).', fields: ['unattendedGrants'] });
+        if (grants.length) rows.push({ kind: 'approval', id: 'routine:' + id, reason: 'Routine "' + name(j, id) + '" runs without its unattended grants (' + grants.slice(0, 4).join(', ').slice(0, 80) + ') after a restore. Grant them again in SCHEDULES if you want them (Cereberus asks you to confirm at the desk).', fields: ['unattendedGrants'] });
         out = Object.assign({}, out, { unattendedGrants: [] });
         delete out.scriptDigest;
         delete out.grantDrive;
@@ -475,7 +475,7 @@ function classifyPolicy(rel, st) {
   // (sidecar/authority-seal.js): a seal made with this computer's key does not travel (fix-sec2, review 10)
   if (SEAL_BOOKKEEPING.test(p)) return { action: 'skip', reason: 'the permission seal\'s bookkeeping belongs to the computer that made it' };
   if (CREDENTIAL_FILE.test(p)) return { action: 'skip', reason: CREDENTIAL_ROW, reauth: credentialReauth(p) };
-  // these names are StarNet's own bookkeeping only among its own stores: agent/thesis.bak and draft.tmp.md are someone's work
+  // these names are Cereberus's own bookkeeping only among its own stores: agent/thesis.bak and draft.tmp.md are someone's work
   const store = budgetTier(p) < 2;
   if (EPHEMERAL_FILES.has(p.toLowerCase()) || /(?:^|\/)\.owner\.lock$/.test(p.toLowerCase()) || (store && siblingNames.isTemp(p))) return { action: 'skip', reason: 'ephemeral lock/process/temp state' };
   // persist's names grammar (sidecar/persist/names.js) knows every forensic generation, new and legacy: .corrupt-<n>,
@@ -571,7 +571,7 @@ const BUNDLE_MAX_CHARS = Math.min(448 * 1024 * 1024, Math.floor(require('buffer'
 const SKIP_ROWS_LISTED = 1000;
 // the same limit met by a bundle a person asked for (no shorter pre-update budget: only the one-string cap applies)
 const EXPLICIT_BUDGET_REASON = 'too large for one recovery bundle';
-const CREDENTIAL_STORE_HOW_TO_GET = 'Open StarNet with this OS account and create the bundle from SETTINGS > APP & BACKUP > RECOVERY BUNDLE: the running app can read its own encrypted store and keeps the connector list without its credentials. Otherwise add these connectors again after restoring.';
+const CREDENTIAL_STORE_HOW_TO_GET = 'Open Cereberus with this OS account and create the bundle from SETTINGS > APP & BACKUP > RECOVERY BUNDLE: the running app can read its own encrypted store and keeps the connector list without its credentials. Otherwise add these connectors again after restoring.';
 const HEX64 = '0'.repeat(64);
 const BIG = Number.MAX_SAFE_INTEGER;   // stands in for any size/count when a row's largest possible text is reserved
 // the characters one array element adds to JSON.stringify(bundle, null, 2) at `depth` (files/browser rows 2, report
@@ -996,8 +996,8 @@ function capture(opts) {
 
 function validate(bundle) {
   const errors = [];
-  if (!bundle || bundle.schema !== SCHEMA) errors.push('not a StarNet station recovery bundle');
-  if (bundle && Number(bundle.version) > VERSION) errors.push('bundle was created by a newer StarNet recovery format');
+  if (!bundle || bundle.schema !== SCHEMA) errors.push('not a Cereberus station recovery bundle');
+  if (bundle && Number(bundle.version) > VERSION) errors.push('bundle was created by a newer Cereberus recovery format');
   const files = bundle && Array.isArray(bundle.files) ? bundle.files : [];
   const browser = bundle && Array.isArray(bundle.browser) ? bundle.browser : [];
   const seen = new Set();
@@ -1005,7 +1005,7 @@ function validate(bundle) {
     const rel = slash(row && row.path);
     if (escapesStation(rel)) { errors.push('unsafe bundle path: ' + rel); continue; }
     if (systemSecretPath(rel)) errors.push('bundle contains forbidden system credential path: ' + rel);
-    if (plantedPath(rel)) errors.push('bundle contains a path StarNet never writes: ' + rel);
+    if (plantedPath(rel)) errors.push('bundle contains a path Cereberus never writes: ' + rel);
     // exact only: a case-sensitive station can hold Foo and foo. restore() refuses them on a disk that cannot.
     if (seen.has(rel)) errors.push('duplicate bundle path: ' + rel);
     seen.add(rel);
@@ -1016,7 +1016,7 @@ function validate(bundle) {
   for (const dir of bundle && Array.isArray(bundle.directories) ? bundle.directories : []) {
     const rel = slash(dir);
     if (typeof dir !== 'string' || escapesStation(rel)) errors.push('unsafe bundle path: ' + rel);
-    else if (systemSecretPath(rel) || plantedPath(rel)) errors.push('bundle contains a path StarNet never writes: ' + rel);
+    else if (systemSecretPath(rel) || plantedPath(rel)) errors.push('bundle contains a path Cereberus never writes: ' + rel);
   }
   for (const row of browser) {
     const data = Buffer.from(String(row.value == null ? '' : row.value), 'utf8');
@@ -1228,7 +1228,7 @@ function restore(opts) {
     }
     if (e && typeof e === 'object') {
       if (rollbackError) e.rollbackError = rollbackError;
-      // the one state a person must hear about: their station is not where StarNet will look for it
+      // the one state a person must hear about: their station is not where Cereberus will look for it
       if (targetMoved && !fs.existsSync(target) && fs.existsSync(rollback)) e.stationDisplaced = { target, rollback };
     }
     throw e;
@@ -1266,7 +1266,7 @@ function semanticFingerprint(bundle) {
 
 /* A REHEARSAL NEVER TOUCHES A STATION (#119). The bundle is restored into a folder the caller made for this and nothing
    else, captured again the way a backup is, and compared by content; the folder is removed whatever happens. What it
-   proves: this bundle restores, and what lands is what was captured. What it cannot prove: that a StarNet opens it. */
+   proves: this bundle restores, and what lands is what was captured. What it cannot prove: that a Cereberus opens it. */
 function rehearse(opts) {
   const o = opts || {}, fs = o.fs || fsNative, path = o.path || pathNative;
   if (!o.scratchRoot) throw new Error('rehearse requires scratchRoot');

@@ -2035,7 +2035,7 @@
       try { onRecovery(Object.assign({ sequence: ++recoveryAttemptSequence }, row || {})); } catch (e) { failNote('loop.onRecovery', e); }
     }
     // mid-stream retry backoff schedule (same shape as the adapters' pre-stream RETRY_DELAYS).
-    // Widened 2026-08-11 after the installed Hermes parity run: ~16.6s still lost all three StarNet
+    // Widened 2026-08-11 after the installed Hermes parity run: ~16.6s still lost all three Cereberus
     // attempts inside one real Codex overload window while valid Hermes turns took up to ~102s. The
     // final 30s/60s rungs give the same model turn ~106s of bounded patience. This never re-dispatches
     // completed tools: the retry loop sits wholly inside the current model call, after prior tool
@@ -2799,7 +2799,7 @@
           // GHSA-2hpj #8: the shipped daily limit nobody chose pauses unattended work (budget.js paused) rather than refusing a
           // limit "you set": say that, and keep "can’t be checked." before the way out (friendlyerror.js reads the exit after it)
           const message = b.paused === true
-            ? what + ', so StarNet pauses unattended work (routines, lines, background workers) while the daily spending limit can’t be checked. ' + exit.charAt(0).toUpperCase() + exit.slice(1) + '.'
+            ? what + ', so Cereberus pauses unattended work (routines, lines, background workers) while the daily spending limit can’t be checked. ' + exit.charAt(0).toUpperCase() + exit.slice(1) + '.'
             : what + ', so the spending limits you set can’t be checked. ' + exit.charAt(0).toUpperCase() + exit.slice(1) + '.';
           emit('agent.run.error', { agentId, runId, message, transient: false, failureCode: 'spend_history_unavailable' });
           return end('error', { failureStage: 'budget', failureCode: 'spend_history_unavailable' });
@@ -2967,7 +2967,7 @@
          'provider_stalled'). Any other failure class resets the count, and so does a fallback switch. */
       let idleStalls = 0;
       /* A BUSY LOCAL SERVER GETS ONE RE-SEND (local-runtime-profile review M1). A local /v1 server that went silent while
-         another StarNet call was open there marks its error localBusy (openai-compatible.js LOCAL SILENCE): ours may only
+         another Cereberus call was open there marks its error localBusy (openai-compatible.js LOCAL SILENCE): ours may only
          have been queued. The next rung says it is that ONE re-send (req.localBusyResent), and the adapter ends a silence
          on it as local_timeout instead of handing the ladder another 300 s wait. A fallback switch starts over. */
       let localBusyResent = false;

@@ -1,6 +1,6 @@
 /* sidecar/usage-receipts.js — USAGE RECEIPTS: one record per model call (W1.1, cost audit 2026-11-08).
 
-   StarNet could not prove what it spent. A run row keeps total tokens and cache reads; per call nothing was kept, cache
+   Cereberus could not prove what it spent. A run row keeps total tokens and cache reads; per call nothing was kept, cache
    writes never left cost.js, and a subscription's window readings kept only the latest value. So nobody — not the
    user, not an audit — could tell which calls drained a plan window, or which harness did. This is the receipt:
 
@@ -55,7 +55,7 @@
      records() -> receipt[]                             oldest first (the rotated pair, or the in-memory list without a file)
      clear()                                            the in-memory list only (tests)
      windowShare(subscriptions, now) -> { [providerId]: { [account]: { [windowId]: share } } }
-       share = { from, tokens, cacheRead, calls, since }: StarNet's own booked tokens on that sign-in since the window
+       share = { from, tokens, cacheRead, calls, since }: Cereberus's own booked tokens on that sign-in since the window
        opened (from = resetsAt - its length). since > from means the receipts begin after the window opened (first
        install, or rotated away): the tokens are a floor, and the reader must say "since <since>". No receipt at all:
        since is null. Never a percentage of the window: the window's % is the provider's word for EVERY client on it.

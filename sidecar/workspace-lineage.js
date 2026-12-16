@@ -1,4 +1,4 @@
-/* sidecar/workspace-lineage.js — bounded evidence that this machine had StarNet state before this boot. */
+/* sidecar/workspace-lineage.js — bounded evidence that this machine had Cereberus state before this boot. */
 'use strict';
 // Whether a workspace holds a station, was erased or was reset is ONE fact: the station record (station-record.js, the
 // lifecycle's one module). Every question below asks it through read(), which applies P1: a save or roster file under any

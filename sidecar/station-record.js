@@ -507,7 +507,7 @@ function makeView(ctx, init) {
       if (disk.status === 'torn') {
         s.problem = 'torn';
         s.record = activate(ctx, s.record, by);
-        s.writeError = 'the station record on disk is unreadable; the next StarNet boot sets it aside and records this station';
+        s.writeError = 'the station record on disk is unreadable; the next Cereberus boot sets it aside and records this station';
         return view;
       }
       if (disk.status === 'ok' && disk.record.state === 'active' && sameRoot(disk.record.root, ctx.root, p, ctx.platform)) {

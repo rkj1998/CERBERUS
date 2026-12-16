@@ -8,7 +8,7 @@
 
    FOUR PAYERS (billingClassOf):
      'metered'       the Commander's own key: real dollars per call.
-     'managed'       StarNet credits: the starnet relay on a linked station, or every metered run on an operator's
+     'managed'       Cereberus credits: the starnet relay on a linked station, or every metered run on an operator's
                      CREDITS_URL deployment (the operator fronts the keys there). Reserved and settled on that account.
      'subscription'  a sign-in plan: ChatGPT (Codex), Grok OAuth, Kimi OAuth, and Claude Code when its call reports a
                      subscription login. Nothing is billed per call; every call draws on the plan's usage window.
@@ -28,7 +28,7 @@
      imageUnknownCaps      #164: images of unknown cost are counted (spend.js: 10 per run family, 50 in 24 hours)
      ledgerMetered         the run's ledger row counts toward the metered dollar totals (a row's unmetered = !ledgerMetered)
 
-   The host binds what only it knows ONCE (makeBilling: the provider profile table, whether StarNet credits are
+   The host binds what only it knows ONCE (makeBilling: the provider profile table, whether Cereberus credits are
    configured, the CREDITS_URL deployment) and every call site asks the bound object:
      classOf / policyOf(providerId)      a route's payer before any call, and its POLICY row
      classifierFor(providerId)           the per-attempt classifier the loop calls on every booked attempt (o.billingClassOf,
@@ -105,7 +105,7 @@
   /* runRowClass({ routes, attempts }) -> the class a finished run's rows carry: what its calls really were.
      routes: every route the run ran on, in order ({ cls, perCall }: the run's classifier, then each provider fallback's);
      attempts: the classes its booked attempts reported (the loop's result.billingClasses). A route with a fixed payer (a
-     key, StarNet credits, a sign-in plan, a local model) counts at it, whatever its attempts did. A per-call route (Claude
+     key, Cereberus credits, a sign-in plan, a local model) counts at it, whatever its attempts did. A per-call route (Claude
      Code) counts at what its attempts reported when it is the run's only route; otherwise, or when none reported, at its
      class before any call (metered: unknown is never a sign-in). The most-paying class wins. */
   function runRowClass(o) {
@@ -234,7 +234,7 @@
     const n = v => (Number(v) || 0).toLocaleString('en-US'), usd = v => '$' + (Number(v) || 0).toFixed(2);
     if (r.gate === 'tokens') return { why: 'the 24-hour background token ceiling is reached on this route (' + n(r.used) + ' of ' + n(r.ceiling) + ' tokens)',
       exit: 'it lifts as the 24 hours roll on, or raise BACKGROUND TOKEN CEILING in an agent’s MEMORY tab (0 = off)' };
-    if (r.gate === 'check') return { why: 'the spending check failed (' + r.error + ')', exit: 'restart StarNet; ' + LIMITS + ' shows what the spend record holds' };
+    if (r.gate === 'check') return { why: 'the spending check failed (' + r.error + ')', exit: 'restart Cereberus; ' + LIMITS + ' shows what the spend record holds' };
     // budget.js names the way out of every refusal over unknown spend (unknownExit): COUNT AS or the charge, a restart, the files
     if (r.unknown) return { why: 'spend history is unavailable (' + (r.cause || 'unknown') + ')', exit: r.exit ? String(r.exit) : 'see ' + LIMITS };
     // a cap reached while unknown spend is counted names its own way on (settling it: RESUME is closed until then)

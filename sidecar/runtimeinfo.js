@@ -79,7 +79,7 @@
   }
 
   // the block's closing instruction: the same bytes on every run, the only line of it that is not a fact about this run
-  const ANSWER_LINE = 'If the Commander asks what StarNet build, model, provider, run, surface, or session you are using, answer from this block. For mutable harness state such as scheduler health, routines, connectors, or errors, call station.inspect. Do not guess or invent a CLI command.';
+  const ANSWER_LINE = 'If the Commander asks what Cereberus build, model, provider, run, surface, or session you are using, answer from this block. For mutable harness state such as scheduler health, routines, connectors, or errors, call station.inspect. Do not guess or invent a CLI command.';
   function runtimeIdentityBlock(o) {
     o = o || {};
     const provider = oneLine(o.provider, 'unknown', 80);
@@ -93,8 +93,8 @@
     const fallbacks = listLine(o.fallbackModels, 6).filter(x => x !== model);
     const lines = [
       '[RUNTIME]',
-      'StarNet app version at run start: ' + app,
-      'StarNet harness build at run start: ' + harness,
+      'Cereberus app version at run start: ' + app,
+      'Cereberus harness build at run start: ' + harness,
       'Provider: ' + provider,
       'Requested model at run start: ' + model,
       'Agent id: ' + agentId,

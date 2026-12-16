@@ -89,7 +89,7 @@
     const spineBoundMs = timeoutMs + KILL_SETTLE_MS + SPINE_SLACK_MS;
 
     /* THE SEAL (GHSA-2hpj #3). With deps.seal (sidecar/authority-seal.js, keyed from the OS credential store) both
-       files carry a seal StarNet writes, and one changed outside StarNet reads as its default (no hooks, nothing
+       files carry a seal Cereberus writes, and one changed outside Cereberus reads as its default (no hooks, nothing
        approved): a process that can write the workspace cannot approve a hook by writing hooks-allowed.json. */
     const sealer = (deps.seal && typeof deps.seal.open === 'function' && typeof deps.seal.seal === 'function') ? deps.seal : null;
     const sealed = (file, value) => sealer ? sealer.seal(P.basename(file), value) : value;

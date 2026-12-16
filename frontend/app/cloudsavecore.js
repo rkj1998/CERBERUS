@@ -1,4 +1,4 @@
-/* STARNET — cloudsavecore.js : the pure, testable brain of the durable-mirror sync.
+/* CEREBERUS — cloudsavecore.js : the pure, testable brain of the durable-mirror sync.
 
    cloudsave.js does the I/O (fetch/beacon/timers); THIS module holds the state machine that
    decides "when do we retry?" and "is the durable mirror stale?" — no browser globals, no
@@ -42,7 +42,7 @@ const CloudSaveCore = (() => {
        writeFailed       the write failed with another errno (a locked file, …): never called the disk
        unreadable        the station file could not be read, so it was not overwritten
        conflict          refused as another window's change
-       degraded          the workspace was written by a newer StarNet
+       degraded          the workspace was written by a newer Cereberus
        growthStale       refused until this window catches up on rating history
        growthUnavailable the rating history could not be read
        refused           any other refusal (an answer without ok:true) */
@@ -77,13 +77,13 @@ const CloudSaveCore = (() => {
       case 'diskDenied': return 'the station file’s folder refused the write (check its permissions)';
       case 'writeFailed': return 'the station file could not be written';
       case 'unreadable': return 'the station file could not be read right now, so it was not overwritten';
-      case 'forbidden': return 'StarNet refused this window’s connection — reload the window';
+      case 'forbidden': return 'Cereberus refused this window’s connection — reload the window';
       case 'growthStale': return 'this window is catching up on rating history first';
       case 'growthUnavailable': return 'the rating history could not be read';
-      case 'degraded': return 'this station’s data was written by a newer StarNet';
+      case 'degraded': return 'this station’s data was written by a newer Cereberus';
       case 'conflict': return 'another window saved newer station changes';
       case 'refused': return 'the station refused the save';
-      default: return 'StarNet’s station service did not answer';
+      default: return 'Cereberus’s station service did not answer';
     }
   }
 
@@ -177,7 +177,7 @@ const CloudSaveCore = (() => {
     return { v: 1, top, rows, gone };
   }
   /* A REFUSED MERGE, BY KIND: 'permanent' — asking again cannot help (another station, a copy from before a reset, a newer
-     save format, a workspace written by a newer StarNet): the window stops merging and its saves take the plain path, where
+     save format, a workspace written by a newer Cereberus): the window stops merging and its saves take the plain path, where
      a refusal stands as a conflict, as before; 'tooLarge' — this save, merged, is over the 16 MiB the station file takes:
      said as "too large" and asked again with the backoff (a smaller save can land; a whole-save boot merge treats it as
      permanent); 'absent' — there is no station file: the plain save puts this window's save there; anything else is passing

@@ -396,7 +396,7 @@
       // reads $0 for any custom/uncatalogued slug. cost.js then takes this authoritative cost over the estimate.
       const reasoning = reasoningFor(req.model, req.reasoningEffort);
       // ONE pre-send normalization (provider.js prepareWireMessages) — for this wire, exactly repairToolPairs.
-      // Strict upstreams behind OpenRouter must never see StarNet's own bookkeeping keys on a message (ts, streamId,
+      // Strict upstreams behind OpenRouter must never see Cereberus's own bookkeeping keys on a message (ts, streamId,
       // agentId, sourceRunId, error, stopped, attachments) — only Chat Completions message keys leave, projected
       // BEFORE applyCacheControl so its cache_control anchors are stamped inside the content parts of clean copies.
       // A model the catalog (or its own earlier refusal) calls text-only gets each image as a short note instead: OpenRouter
@@ -600,7 +600,7 @@
         try {
           res = await doFetch(baseUrl + '/chat/completions', {
             method: 'POST',
-            headers: { 'Authorization': 'Bearer ' + (key || ''), 'Content-Type': 'application/json', 'HTTP-Referer': referer, 'X-Title': 'STARNET' },
+            headers: { 'Authorization': 'Bearer ' + (key || ''), 'Content-Type': 'application/json', 'HTTP-Referer': referer, 'X-Title': 'CEREBERUS' },
             body: wireJson(body),
             signal: guard.signal   // caller-cancel + a disarmable connect-timeout ceiling on the POST itself
           });

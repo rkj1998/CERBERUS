@@ -1,9 +1,9 @@
 /* sidecar/breakaway.js — open an app FOR the person so that it is never the station's.
 
    On Windows the desktop shell holds the station's whole process tree in a kill-on-close Job Object
-   (src-tauri/src/process_job.rs): a station's children end with the station, even when StarNet is killed hard. That
+   (src-tauri/src/process_job.rs): a station's children end with the station, even when Cereberus is killed hard. That
    is right for the station's own work (the station browser, MCP and language servers, shells, dev servers) and WRONG
-   for an app the station opened for the person on their screen — a browser, Resolve, Notepad: closing StarNet must
+   for an app the station opened for the person on their screen — a browser, Resolve, Notepad: closing Cereberus must
    never close it, let alone lose its unsaved work. Node cannot ask Windows for that (libuv has no
    CREATE_BREAKAWAY_FROM_JOB), so the shell offers a launcher: its own exe run as
    `--starnet-breakaway <hex spec>` starts the program outside the job, passes its output through, and exits with

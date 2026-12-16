@@ -46,7 +46,7 @@
   const idOk = (s) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(String(s || ''));
 
   /* SCREENS — a plugin's own windows (2026-09-29, plugin extensions phase 1). Each one is an HTML entry inside the
-     plugin folder that the station opens in a real StarNet window: a sandboxed frame under the station's own glass
+     plugin folder that the station opens in a real Cereberus window: a sandboxed frame under the station's own glass
      chrome (sidecar /plugin-ui/ route + frontend/app/pluginhost.js). The manifest only NAMES them; nothing here
      runs them. Validated hard because every field ends up in the page: the id keys a window, the title is
      rendered, the entry becomes a URL path.
@@ -294,13 +294,13 @@
       const id = String((spec && spec.id) || '').trim();
       if (!idOk(id)) return { ok: false, error: 'use letters, numbers, dot, dash or underscore (max 64)' };
       const name = String((spec && spec.name) || '').trim() || id;
-      const description = String((spec && spec.description) || '').trim() || 'A StarNet plugin.';
+      const description = String((spec && spec.description) || '').trim() || 'A Cereberus plugin.';
       const base = P.join(dir, id);
       try { await fsp.stat(base); return { ok: false, error: 'a plugin folder named "' + id + '" already exists' }; }
       catch (_) { /* good — it does not exist yet */ }
 
       const source = [
-        '/* ' + name + ' — a StarNet plugin.',
+        '/* ' + name + ' — a Cereberus plugin.',
         ' *',
         ' * register(api) runs once at station boot. api.on(event, handler) is the whole surface:',
         ' *   pre_tool_call    before a tool runs — return {decision:"block", reason:"…"} to stop it',
@@ -369,13 +369,13 @@
       return true;
     }
 
-    /* THE SEAL (GHSA-2hpj #3): with deps.seal the allowlist carries a seal StarNet writes; one changed outside StarNet
+    /* THE SEAL (GHSA-2hpj #3): with deps.seal the allowlist carries a seal Cereberus writes; one changed outside Cereberus
        reads as empty (every plugin waits for approval again), so writing plugins-allowed.json approves nothing. */
     const sealer = (deps.seal && typeof deps.seal.open === 'function' && typeof deps.seal.seal === 'function') ? deps.seal : null;
     const sealed = value => sealer ? sealer.seal(P.basename(allowFile), value) : value;
     /* A MISSING allowlist is not a changed one (final review B1). readJson turned an absent plugins-allowed.json into {}, which
        the seal reads as a file with no seal, so every keyed launch of a station that never approved a plugin said
-       "plugins-allowed.json was changed outside StarNet" and taught people to dismiss the one real tamper warning. Absent
+       "plugins-allowed.json was changed outside Cereberus" and taught people to dismiss the one real tamper warning. Absent
        now reaches the seal as absent (its default, nothing approved, no notice); a file that is there but does not parse is
        still refused as changed. */
     const readAllow = async () => {

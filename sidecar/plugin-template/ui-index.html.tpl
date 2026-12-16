@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>{{NAME_HTML}}</title>
-<!-- The station kit (sn-* classes, glass tokens, VT323, the `starnet` bridge) is added to this page automatically.
+<!-- The station kit (sn-* classes, glass tokens, VT323, the `cerberus` bridge) is added to this page automatically.
      Your own CSS always wins over it — restyle anything you like. -->
 <style>
   .note-time { color: var(--ph); font-size: 15px; white-space: nowrap; }

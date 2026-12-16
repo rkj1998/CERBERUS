@@ -17,7 +17,7 @@
         The words must equal the ones the station issued, so a page cannot show one thing and approve another;
         browser only ('page' mode, no desktop shell): the station cannot tell a browser from another local process,
         so a click proves nothing there. Each page challenge carries a DESK CODE, six digits the station prints only
-        in its own console (the terminal it runs in, or over the IPC channel to the `starnet` terminal that started
+        in its own console (the terminal it runs in, or over the IPC channel to the `cerberus` terminal that started
         it) and never puts in any API body. The page asks the person to type it (fix-sec2, review 2);
      3. the page replays the request with X-StarNet-Desk-Proof: <id> (and X-StarNet-Desk-Code in page mode); the route
         consumes the challenge (single use, same action, same scope, unexpired, approved by the shell in desktop mode,
@@ -168,7 +168,7 @@ function makeDeskProof(deps) {
     const id = 'dc_' + Buffer.from(randomBytes(18)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const c = {
       id, action, scope: String(q.scope == null ? '' : q.scope).slice(0, CAPS.scope),
-      title: cleanWords(q.title || 'StarNet — confirm', CAPS.title),
+      title: cleanWords(q.title || 'Cereberus — confirm', CAPS.title),
       summary: cleanWords(q.summary || '', CAPS.summary),
       verb: cleanWords(q.verb || 'Confirm', CAPS.verb),
       expiresAt: now() + TTL_MS,

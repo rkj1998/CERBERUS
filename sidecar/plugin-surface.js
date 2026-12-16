@@ -1,6 +1,6 @@
 /* sidecar/plugin-surface.js — what a plugin's WINDOW touches on the sidecar (plugin extensions phase 1, 2026-09-29).
 
-   A plugin screen is the plugin's own HTML, opened inside a real StarNet window (frontend/app/pluginhost.js). This
+   A plugin screen is the plugin's own HTML, opened inside a real Cereberus window (frontend/app/pluginhost.js). This
    module serves those files and the plugin's private key/value store. It is deliberately the SAME shape as
    /workshop-run/ (the one other place the station runs pages it did not write):
 
@@ -16,7 +16,7 @@
      with credentials. Everything it may do to the station goes through the host bridge, where the host names the
      plugin (the page never gets to say which plugin it is).
    · THE KIT: every HTML page is served with starnet-kit.css + starnet-kit.js injected at the top of <head> —
-     the glass tokens and components, and the `starnet` bridge. The CSS sits in `@layer starnet`, so anything the
+     the glass tokens and components, and the `cerberus` bridge. The CSS sits in `@layer starnet`, so anything the
      author writes wins: the kit is the default look, never a cage.
 
    Pure: fs/path/clock/apitickets/loader are injected; no ambient state beyond what a factory call creates. */

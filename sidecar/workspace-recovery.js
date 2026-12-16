@@ -418,8 +418,8 @@ function landInPlace(fs, path, stage, current) {
   dropStage(fs, stage);
 }
 
-/* A HOLDER STARNET MAY END. On Windows any open handle under a generation refuses its move aside (EPERM, EBUSY, EACCES), and
-   one holder is StarNet's own: a station browser process left on this generation's profile. Chromium can start one as the
+/* A HOLDER CEREBERUS MAY END. On Windows any open handle under a generation refuses its move aside (EPERM, EBUSY, EACCES), and
+   one holder is Cereberus's own: a station browser process left on this generation's profile. Chromium can start one as the
    last sidecar closes its browser, and it outlives the browser holding no lock file (start-fresh-browser.e2e.test.js caught
    it); a crash leaves the whole browser. After the first refusal the processes on that profile are ended, each by its own pid
    (o.sweepProfile: index.js passes browser-orphans.js sweepSync), and the move is tried again for a few seconds. A generation
@@ -436,7 +436,7 @@ function holderOf(o, fs, path, now, current) {
     end() {
       if (workspaceBusy(o, fs, path, now, current)) return false;
       const profile = path.join(current, '.browser-profile');
-      if (!fs.existsSync(profile)) return true;   // no station browser ever ran on this generation: nothing of StarNet's to end
+      if (!fs.existsSync(profile)) return true;   // no station browser ever ran on this generation: nothing of Cereberus's to end
       try {
         const receipt = o.sweepProfile(profile);
         if (receipt && (receipt.found || receipt.error)) failNote('lineage.activation.holder', new Error(require('./tools/builtin/browser-orphans.js').describeSweep(receipt)));
@@ -548,7 +548,7 @@ function resumeActivation(o) {
       return finish();
     } catch (error) {
       return strandedResult(fs, path, now, current, Object.assign({}, tag, kind === 'fresh' ? { code: 'FRESH_ACTIVATION_FAILED' } : {}, {
-        error: ACTIVATIONS[kind].word + ' could not finish: ' + String(error && error.message || error) + '. The generation it set aside is at ' + j.aside + '. StarNet tries again at its next start.' }));
+        error: ACTIVATIONS[kind].word + ' could not finish: ' + String(error && error.message || error) + '. The generation it set aside is at ' + j.aside + '. Cereberus tries again at its next start.' }));
     }
   }
   return null;
@@ -567,7 +567,7 @@ function failRequest(fs, path, now, current, requestPath, fields) {
 function staleFreshRequest(request, facts, buildVersion) {
   const again = ' Nothing was moved. Press START FRESH again if you still want a new station.';
   if (String(request.fromVersion || '') !== String(buildVersion || '')) return { code: 'FRESH_REQUEST_BUILD_CHANGED',
-    error: 'StarNet changed version after START FRESH was requested (' + String(request.fromVersion || 'unknown') + ' to ' + String(buildVersion || 'unknown') + ').' + again };
+    error: 'Cereberus changed version after START FRESH was requested (' + String(request.fromVersion || 'unknown') + ' to ' + String(buildVersion || 'unknown') + ').' + again };
   if (facts.markerAt !== (request.markerAt === undefined ? null : request.markerAt)) return { code: 'FRESH_REQUEST_MARKER_CHANGED',
     error: 'this workspace was reset again after START FRESH was requested.' + again };
   const changed = Array.from(new Set(Object.keys(request.pinned).concat(Object.keys(facts.pinned)))).filter(name => request.pinned[name] !== facts.pinned[name]).sort();
@@ -593,7 +593,7 @@ function freshFailure(fs, path, platform, current, error) {
   const holder = inUse ? freshHolder(fs, path, platform, current) : null;
   const what = inUse && !stranded ? 'this workspace could not be set aside (' + code + '): a program may still have a file in it open.' : String(error && error.message || error);
   const next = inUse ? ' Close what is using it, then press START FRESH again.' : ' Press START FRESH again once that is fixed.';
-  const fields = { code: 'FRESH_ACTIVATION_FAILED', error: stranded ? what + '. StarNet finishes this at its next start.' : what + ' Nothing was moved.' + next };
+  const fields = { code: 'FRESH_ACTIVATION_FAILED', error: stranded ? what + '. Cereberus finishes this at its next start.' : what + ' Nothing was moved.' + next };
   return holder ? Object.assign(fields, { holder }) : fields;
 }
 
@@ -697,7 +697,7 @@ function applyPendingRecovery(opts) {
   if (!attempt.ran) {
     return {
       ok: false, applied: false, lockUnavailable: true, code: 'RECOVERY_LOCK_UNAVAILABLE',
-      error: 'another StarNet process holds the workspace recovery lock'
+      error: 'another Cereberus process holds the workspace recovery lock'
     };
   }
   return attempt.result;
@@ -780,7 +780,7 @@ function applyPendingRecoveryLocked(opts) {
     activateGeneration(fs, path, current, stage, rollback, holderOf(o, fs, path, now, current));
     return finishActivation(fs, path, now, current, requestPath, result);
   } catch (error) {
-    if (error && error.stranded) return strandedResult(fs, path, now, current, { error: String(error.message) + '. StarNet finishes this at its next start.' });
+    if (error && error.stranded) return strandedResult(fs, path, now, current, { error: String(error.message) + '. Cereberus finishes this at its next start.' });
     dropStage(fs, stage);
     return fail(error);
   }

@@ -1,6 +1,6 @@
 /* sidecar/parent-watch.js — a station never outlives the process that owns it.
 
-   A station is started by an owner: the desktop shell (src-tauri main.rs sidecar_command) or the `starnet` terminal
+   A station is started by an owner: the desktop shell (src-tauri main.rs sidecar_command) or the `cerberus` terminal
    (bin/starnet.js spawnSidecar). Every graceful stop goes through that owner, but a HARD end of the owner — a crash,
    End Task, `taskkill /F`, `kill -9`, a closed terminal window — runs none of its stop code, and the station kept
    running as an orphan: it still held the workspace-owner claim, the Codex token file and the station browser, so
@@ -10,7 +10,7 @@
    process_job.rs), so the OS ends it with the shell. macOS and Linux have no such object, and a station the terminal
    booted is in no job at all. So the station watches its owner itself and runs its OWN graceful shutdown (release the
    claim, close the station browser, reap its children) the moment the owner is gone:
-     · IPC — an owner that spawned the station with an ipc channel (the `starnet` terminal) is gone when the channel
+     · IPC — an owner that spawned the station with an ipc channel (the `cerberus` terminal) is gone when the channel
        disconnects. Works on every OS, and a parent cannot vanish without closing it.
      · PID — the desktop shell names itself in STARNET_PARENT_PID (both spellings). The owner is gone when this
        process has been re-parented away from it (POSIX: launchd / init / a subreaper adopted it) or the OS says no
@@ -56,11 +56,11 @@ function makeParentWatch(deps) {
     if (!owner || fired) return null;
     const ppid = Number(proc.ppid) || 0;
     if (platform !== 'win32' && ppid && ppid !== owner) {
-      return 'the StarNet app that started this station (pid ' + owner + ') is gone — this station was re-parented to pid ' + ppid;
+      return 'the Cereberus app that started this station (pid ' + owner + ') is gone — this station was re-parented to pid ' + ppid;
     }
     try { proc.kill(owner, 0); }
     catch (e) {
-      if (e && e.code === 'ESRCH') return 'the StarNet app that started this station (pid ' + owner + ') is gone';
+      if (e && e.code === 'ESRCH') return 'the Cereberus app that started this station (pid ' + owner + ') is gone';
     }
     return null;
   }

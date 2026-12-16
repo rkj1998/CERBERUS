@@ -40,7 +40,7 @@ const FileBytes = require('./skills/file-bytes.js');
 // what a granted run does with an input
 //   sealed   — part of what the desk confirmed (cron-store RUN_FIELDS, sealed in cron.jobs.json): a change drops the grants
 //   bound    — confirmed with the grant through grantDrive (instructionsDigest): a change drops the grants at the next run
-//   host     — written by StarNet itself (constants, tool ground truth, labels the host derives); no client-key text in it
+//   host     — written by Cereberus itself (constants, tool ground truth, labels the host derives); no client-key text in it
 //   taint    — the run starts tainted, so the grants are revoked before any tool runs
 //   withheld — left out of a granted run
 const INPUTS = Object.freeze([

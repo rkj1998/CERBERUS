@@ -132,7 +132,7 @@
   // a .gitignore line the walk may prune by: one plain name, optionally `/`-anchored or `**/`-prefixed, optionally `/`-ended
   // (a folder only)
   const PLAIN_IGNORE_RE = /^(\*\*\/)?(\/)?([A-Za-z0-9._-]+)(\/)?$/;
-  const EXCLUDE_HEADER = '# StarNet checkpoints: links (junctions, symbolic links, mount points) left out of restore points,\n'
+  const EXCLUDE_HEADER = '# Cereberus checkpoints: links (junctions, symbolic links, mount points) left out of restore points,\n'
     + '# and, for a rewind\'s own capture, the folders only the restore point\'s .gitignore files exclude.\n'
     + '# Rewritten before every capture (sidecar/checkpoint-store.js prepareCapture).\n';
 

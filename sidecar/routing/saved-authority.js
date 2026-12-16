@@ -29,7 +29,7 @@
      held        anything else, because the source cannot be proved right now. status says why: absent (a primary gone beside
                  a .bak or a quarantine copy), corrupt, unreadable, future, invalid, unvouched, migration-required,
                  unsupported-geometry, unstamped, unavailable, changed or writerless (right in every other way, but no
-                 writer named: never trusted, and its words say to open StarNet once).
+                 writer named: never trusted, and its words say to open Cereberus once).
    Doubt is held: a probe that cannot tell whether a copy exists, a stat that cannot be taken, a source that is not plainly
    one of the above. Only a clean listing that shows no copy makes a missing primary unfloored.
 

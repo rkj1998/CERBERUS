@@ -1,4 +1,4 @@
-/* sidecar/cli-link.js — TERMINAL MODE on macOS: put `starnet` where a terminal finds it.
+/* sidecar/cli-link.js — TERMINAL MODE on macOS: put `cerberus` where a terminal finds it.
 
    On Windows the installer's hooks put the app's bin folder on the user PATH (src-tauri/installer/hooks.nsh). A Mac app
    is dragged into Applications — there is no installer to touch PATH — so the PACKAGED app does it when it starts, the

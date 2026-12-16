@@ -31,7 +31,7 @@
        until someone at the desk approves it there, seeing its fingerprint (activate). A row from before this rule has
        no `pending` and stays as it was.
      · With deps.seal (fix-sec2 review 4a; sidecar/authority-seal.js, keyed from the OS credential store) the file
-       carries a seal StarNet writes. One changed outside StarNet (a hand-written row with no `pending`, an askFirst
+       carries a seal Cereberus writes. One changed outside Cereberus (a hand-written row with no `pending`, an askFirst
        switched off) keeps the station's own identity and holds every phone: pending, asking first, remote access off. */
 'use strict';
 
@@ -153,7 +153,7 @@ function makeDevices(deps) {
       p.tries += 1;
       if (p.tries >= PAIR_MAX_TRIES) pairings.delete(p.pairingId);
       // final review B11: an older phone app (or the short code typed by hand) proves with the code, which no longer pairs
-      return { ok: false, error: 'wrong pairing code: this phone could not prove the pairing link. Scan the QR code on the desktop (or open its COPY LINK) with an up-to-date StarNet phone app; typing the short code alone no longer pairs a phone.' };
+      return { ok: false, error: 'wrong pairing code: this phone could not prove the pairing link. Scan the QR code on the desktop (or open its COPY LINK) with an up-to-date Cereberus phone app; typing the short code alone no longer pairs a phone.' };
     }
     const s = load();
     if (s.devices.some(d => d.publicKey === pub)) { p.used = true; return { ok: false, error: 'this phone is already paired' }; }

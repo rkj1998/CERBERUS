@@ -54,7 +54,7 @@ function isAgentId(s) { return typeof s === 'string' && AGENT_ID_RE.test(s); }
 const CODES = Object.freeze({
   // the token gate (index.js refuseAtGate); its bodies stay the legacy text an older page's recovery reads
   token_stale: 403,         // a key or a ticket rode and was wrong: a page from before a restart (reload it)
-  token_missing: 403,       // no key and no ticket rode: a page the station withheld its key from, or not a StarNet page
+  token_missing: 403,       // no key and no ticket rode: a page the station withheld its key from, or not a Cereberus page
   forbidden_origin: 403,    // a browser page from an origin that is not this station's
   forbidden_host: 403,      // a Host that is not loopback (the DNS-rebinding floor)
   // routes
@@ -65,7 +65,7 @@ const CODES = Object.freeze({
   forbidden: 403,
   wrong_owner: 403,
   desk_confirm_required: 403,   // an authority change needs a fresh desk confirmation (index.js deskGate); the body carries the challenge
-  desk_only: 403,              // an authority change refused to the served page's client key: it is made in the StarNet window
+  desk_only: 403,              // an authority change refused to the served page's client key: it is made in the Cereberus window
   desk_locked: 403,            // page mode, after five wrong desk codes: no authority change until the lockout ends (index.js deskGate).
                                // Its own name so every "fall back to once" path (terminal, ACP, MCP, the page) reads it as the desk's no
   path_refused: 403,

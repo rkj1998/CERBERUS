@@ -215,7 +215,7 @@
       /* A RUN THAT READ OUTSIDE CONTENT DOES NOT WRITE THE HOST UNASKED (fix-sec2, review 5). This Computer and Full
          Power let a run reach every host path with no card. After the run read a web page, a connector or another
          untrusted source (o.tainted, the host's latch), that would let the page's author write a Startup entry, a
-         LaunchAgent, ~/.bashrc or StarNet's own data (a routine's terminal grant) with no prompt. So a tainted WRITE
+         LaunchAgent, ~/.bashrc or Cereberus's own data (a routine's terminal grant) with no prompt. So a tainted WRITE
          gets no host-wide pass: its own workspace and the trusted projects still flow; anything else asks a watched run
          for this one access (never a standing grant), and is refused to an unattended one. Reads are unchanged. */
       // o.tainted() may name the source (review2 #12: the card says what the run read); any truthy answer is taint
@@ -233,7 +233,7 @@
 
       const raw = String(absPath == null ? '' : absPath);
       const norm = P.resolve(raw);
-      // NUL and UNC are not local filesystem targets StarNet can pass to Node safely. Full Power removes
+      // NUL and UNC are not local filesystem targets Cereberus can pass to Node safely. Full Power removes
       // policy restrictions, not path syntax validity or the distinction between this computer and a share.
       if (raw.indexOf('\0') >= 0) throw new Error('illegal path (NUL): ' + raw);
       if (/^[\\/]{2}/.test(raw)) throw new Error('network paths (UNC) are not local computer paths: ' + raw);

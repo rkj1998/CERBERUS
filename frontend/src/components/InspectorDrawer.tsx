@@ -48,13 +48,13 @@ export function InspectorDrawer() {
 
   const approvalCount = store.approvals.length;
 
-  const handleImportStarNet = async () => {
+  const handleImportLegacyWorkspace = async () => {
     setImportBusy(true);
     setImportMsg(null);
     try {
       const r = await commandActions.importStarNetWorkspace();
       if (r.ok) {
-        setImportMsg(`Imported ${r.copiedFiles || 0} files (${r.agentsCount || 0} agents) from StarNet.`);
+        setImportMsg(`Imported ${r.copiedFiles || 0} files (${r.agentsCount || 0} agents) from legacy workspace.`);
       } else {
         setImportMsg(r.error || 'Import failed');
       }
@@ -292,15 +292,15 @@ export function InspectorDrawer() {
                       </div>
                       {store.workspaceStatus.legacyStarNetFound && (
                         <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2">
-                          <span className="text-[9px] text-amber-300/90">Upstream StarNet workspace detected</span>
+                          <span className="text-[9px] text-amber-300/90">Legacy workspace detected</span>
                           <button
                             type="button"
                             disabled={importBusy}
-                            onClick={() => void handleImportStarNet()}
+                            onClick={() => void handleImportLegacyWorkspace()}
                             className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2 py-1 text-[9px] text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-45"
                           >
                             <Download className="h-3 w-3" />
-                            {importBusy ? 'Importing…' : 'Import StarNet Workspace'}
+                            {importBusy ? 'Importing…' : 'Import Legacy Workspace'}
                           </button>
                         </div>
                       )}

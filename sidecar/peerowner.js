@@ -1,6 +1,6 @@
 /* sidecar/peerowner.js — WHO is on the other end of a loopback connection? (2026-10-10 security pass)
 
-   Why this exists. The served page (`GET /`) carries the per-launch master token so the browser UI, the `starnet`
+   Why this exists. The served page (`GET /`) carries the per-launch master token so the browser UI, the `cerberus`
    CLI and the ACP/MCP bridges can authenticate. Loopback TCP has NO per-user access control: any process on the
    machine — including one running under a DIFFERENT OS account (a second Windows user, a sandbox account, another
    login on a shared Linux box) — could connect, read the page and act as the owner. The Host pin and Origin list

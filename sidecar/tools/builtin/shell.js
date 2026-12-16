@@ -76,7 +76,7 @@
     // hooks and their approvals, plugin approvals, the seal record) are named too: a stopgap beside their seal, which is
     // what actually refuses a changed one (sidecar/authority-seal.js); this text check only stops the plain spelling.
     // The one GENERIC name among them, hooks.json, is not here (fix-sec2 F2): plenty of projects have their own, so it
-    // is refused only where it names StarNet's own data directory, by its resolved path (authorityFileRisk below).
+    // is refused only where it names Cereberus's own data directory, by its resolved path (authorityFileRisk below).
     { re: /\.checkpoints|permissions\.allow|permissions\.bypass|agent\.roster\.json|hooks-allowed\.json|plugins-allowed|authority-seal\.json|channel-owners\.json|\.notebook\.json|channels[\\/]+secrets|codex[\\/]+tokens|ledger\.jsonl|cron\.jobs\.json/i, why: 'that path is a protected harness control file', names: [] }
   ].map(function (r) { return Object.freeze({ re: r.re, why: r.why, names: Object.freeze(r.names), winShell: r.winShell === true }); }));
   /* escapesWorkspace(cmd, shellDialect, ctx?) -> the refusal text, or null.
@@ -332,9 +332,9 @@
     return null;
   }
 
-  /* STARNET'S OWN hooks.json, BY ITS RESOLVED PATH (fix-sec2 F2, 2026-11-08). The authority stopgap (GHSA-2hpj #3) named
+  /* CEREBERUS'S OWN hooks.json, BY ITS RESOLVED PATH (fix-sec2 F2, 2026-11-08). The authority stopgap (GHSA-2hpj #3) named
      hooks.json in the text floor above, which refused every command that so much as mentioned a project's own hooks.json
-     (git hooks managers, editor and CI configs use the name). StarNet's file is <data directory>/hooks.json (and its
+     (git hooks managers, editor and CI configs use the name). Cereberus's file is <data directory>/hooks.json (and its
      .sealed-last copy), so that is what is refused now: every word of the command that names hooks.json is resolved
      (against the command's real working folder, and against every other path the command names, which covers
      `cd <dir> && …`, `git -C <dir>` and the like; ~, $HOME, %USERPROFILE%, $env:LOCALAPPDATA and kin expanded) and
@@ -1473,7 +1473,7 @@
     return out.length ? out : null;
   }
   const GUI_RUNTIME_REFUSAL = 'launches a GUI/native runtime on the user\'s interactive desktop';
-  const UNPROVEN_HEAD = 'runs a local program StarNet could not confirm is a console tool, so it may open a window on the user\'s desktop.';
+  const UNPROVEN_HEAD = 'runs a local program Cereberus could not confirm is a console tool, so it may open a window on the user\'s desktop.';
   const UNPROVEN_PROGRAM_REFUSAL = UNPROVEN_HEAD + ' Use shell.exec with a known working directory and name an existing console program; a live terminal write cannot prove its current directory, and scripts need readable source, for example `python x.py` or `powershell -File x.ps1`';
   // A Docker Safe Cell or a Remote SSH agent has no desktop of the user's to open a window on: a refusal there does not say it has.
   function sandboxReason(reason) {
@@ -1510,7 +1510,7 @@
   }
 
   /* ===================================================================================================================
-     THE ONE RESOLVER (2026-11-22; GitHub #167, #184, #163 and the "works in my terminal, refused in StarNet" family).
+     THE ONE RESOLVER (2026-11-22; GitHub #167, #184, #163 and the "works in my terminal, refused in Cereberus" family).
      Every question this floor asks about a command is one question: WHAT FILE DOES THIS WORD RUN, FROM WHICH FOLDER. It
      used to be answered in four places with four sets of exceptions, and wherever one of them could not answer, the
      command was refused: every command after the first in a chain (`git status && git log`, `cd src && node app.js`),
@@ -1529,7 +1529,7 @@
        - the folder or PATH moved somewhere the command does not spell out (`cd %TEMP%`, `set PATH=...`);
        - an earlier command writes the very file a later one runs (`copy x git.exe & git.exe`, `echo .. > run.cmd & run.cmd`);
        - an earlier command brings outside files into the folder (git pull / clone / checkout, tar, curl ...) and a later
-         one runs a script or a program from the project: StarNet has not read what arrived. A console program found
+         one runs a script or a program from the project: Cereberus has not read what arrived. A console program found
          on PATH still runs after it, and the run then leaves the working folder out of cmd's search (pinSearch), so a
          git.cmd that arrived with the checkout cannot stand in for git.
      ON A POSIX RUN (a POSIX host, a Docker Safe Cell, Remote SSH) the last two are narrower (2026-11-27): writing a file and
@@ -1560,7 +1560,7 @@
   }
   function scriptVerdict(file, spelled, kind, how, fs) {
     const script = commandScript(file, fs);
-    if (!script) return V('unproven', 'unreadable-script', { file: file, spelled: spelled, note: 'a script StarNet could not read' });
+    if (!script) return V('unproven', 'unreadable-script', { file: file, spelled: spelled, note: 'a script Cereberus could not read' });
     return V('script', null, { file: file, files: [file], spelled: spelled, how: how, script: { text: script.text, kind: kind.kind, dialect: kind.dialect } });
   }
   const CMD_SCRIPT = { kind: 'shell', dialect: 'cmd' }, PS_SCRIPT = { kind: 'shell', dialect: 'powershell' };
@@ -1646,7 +1646,7 @@
     if (NATIVE_MAGIC.includes(fileMagic(real, fs))) return V('console', null, { file: real, files: [real], spelled: value, how: 'named' });
     const script = commandScript(real, fs);
     // (a path not spelled ./x that cannot be read, a file over the scan's size among them, is left unjudged: v0.15.4 never read such a path)
-    if (!script) return explicit ? V('unproven', 'unreadable-script', { file: real, spelled: value, note: 'a script StarNet could not read' }) : V('none');
+    if (!script) return explicit ? V('unproven', 'unreadable-script', { file: real, spelled: value, note: 'a script Cereberus could not read' }) : V('none');
     const shebang = /^#![^\n]*?(?:[\\/]|\s)(\w[\w.+-]*)\s*(?:\n|$)/.exec(script.text.slice(0, 300));
     const byName = sourceKindOf(real);
     const kind = shebang ? (/^(?:sh|bash|zsh|dash|ksh|ash)$/.test(shebang[1]) ? { kind: 'shell', dialect: 'posix' } : { kind: 'code', dialect: null })
@@ -1922,7 +1922,7 @@
       // a batch script runs in THIS cmd: what it sets or where it moves stays for the commands after it
       if (verdict && verdict.kind === 'script' && verdict.script && verdict.script.dialect === 'cmd') {
         const fx = batchEffects(verdict.script.text, st.env || opts.env || process.env, String(verdict.file || ''), opts.pathMod);
-        if (fx.path === null) { st.pathKnown = false; st.pathWhy = clip(String(verdict.spelled || raw0), 60) + ' changes PATH in a way StarNet could not follow, so which program a later name runs is not known; run that program by its path instead'; }
+        if (fx.path === null) { st.pathKnown = false; st.pathWhy = clip(String(verdict.spelled || raw0), 60) + ' changes PATH in a way Cereberus could not follow, so which program a later name runs is not known; run that program by its path instead'; }
         else if (typeof fx.path === 'string') {
           // the PATH the script leaves is the PATH the commands after it search
           const base = st.env || opts.env || process.env, next = {};
@@ -2076,7 +2076,7 @@
        spelled as a path was never read at all. So on a POSIX run a program that is not there yet, or that an earlier command
        of the line writes, is not refused for that; what stays is the fetched-script rule (at.importer, posixFetches). */
     const posixRun = isPosixRun(opts);
-    const afterImport = function () { return out(UNPROVEN_HEAD + ' An earlier command in this line (`' + at.importer + '`) brings in files StarNet has not read, and this one runs a script or a program StarNet would have to read first; run it as a separate command', 'chain/after-import'); };
+    const afterImport = function () { return out(UNPROVEN_HEAD + ' An earlier command in this line (`' + at.importer + '`) brings in files Cereberus has not read, and this one runs a script or a program Cereberus would have to read first; run it as a separate command', 'chain/after-import'); };
     if (v.kind === 'absent') {
       // nothing ran before it, so nothing can have made it: the shell reports the missing program itself
       if (heads.slice(0, at.index).every(function (h) { return h.wrapper === true; })) return null;
@@ -2250,7 +2250,7 @@
     if (analysis.opaqueWrapper || analysis.opaqueBody) return { reason: UNPROVEN_PROGRAM_REFUSAL, rule: 'unproven-program/unreadable-command', resolved: 'the command text could not be read with certainty, so no program in it was resolved' };
     const isBrowser = h => BROWSER_NAMES.has(exeName((headTokens(h)[0] || {}).value));
     if (heads.some(isBrowser)) {
-      return { reason: 'launches a browser outside StarNet\'s synthetic-input CDP sandbox — use browser.test_navigate/browser.test_input', rule: 'browser-launch', resolved: culprit(isBrowser) };
+      return { reason: 'launches a browser outside Cereberus\'s synthetic-input CDP sandbox — use browser.test_navigate/browser.test_input', rule: 'browser-launch', resolved: culprit(isBrowser) };
     }
     const entries = commandSourceEntries(c, Object.assign({}, opts, { chain: chain }));
     const sources = entries.map(e => e.text);
@@ -2265,14 +2265,14 @@
       return { reason: 'can inject/capture input, launch opaque code, or alter the user\'s interactive session', rule: 'input-or-session', resolved: culprit(isActive) || inSource };
     }
     if (sources.some(s => /(?:^|\s)--open(?:[=\s]|$)/i.test(s))) return { reason: 'opens a framework/browser window on the user\'s screen — keep dev servers headless', rule: 'opens-window-flag', resolved: culprit(h => /(?:^|\s)--open(?:[=\s]|$)/i.test(h.text)) || inSource };
-    if (BROWSER_AUTOMATION_RE.test(expanded)) return { reason: 'runs browser automation outside StarNet\'s owned pointer-lock emulator — use browser.test_*', rule: 'browser-automation', resolved: culprit(h => BROWSER_AUTOMATION_RE.test(h.text)) || inSource };
+    if (BROWSER_AUTOMATION_RE.test(expanded)) return { reason: 'runs browser automation outside Cereberus\'s owned pointer-lock emulator — use browser.test_*', rule: 'browser-automation', resolved: culprit(h => BROWSER_AUTOMATION_RE.test(h.text)) || inSource };
     if (entries.some(e => e.kind === 'code' ? guiRuntimeInCode(e.text) : guiRuntimeInCommand(e.text, e.dialect, isPosixRun(opts)))) {
       return { reason: GUI_RUNTIME_REFUSAL, rule: 'gui-runtime-by-name', resolved: culprit(h => guiRuntimeInCommand(h.text, h.dialect)) || inSource };
     }
     if (opts.floorsOnly) return null;
     if (entries.stale) {
       const st = entries.stale;
-      return { reason: UNPROVEN_HEAD + ' An earlier command in this line ' + (st.importer ? '(`' + st.importer + '`) brings in files StarNet has not read' : 'writes ' + exeName(st.ref))
+      return { reason: UNPROVEN_HEAD + ' An earlier command in this line ' + (st.importer ? '(`' + st.importer + '`) brings in files Cereberus has not read' : 'writes ' + exeName(st.ref))
         + ', so ' + clip(st.ref, 80) + ' cannot be read before it runs; run it as a separate command', rule: st.importer ? 'chain/after-import' : 'chain/names-its-source', resolved: describeStep(st.step) };
     }
     for (const step of chain.steps) { const refusal = programRefusal(heads, step, opts); if (refusal) return refusal; }
@@ -2280,7 +2280,7 @@
     if (pinned) {
       // leaving the working folder out of cmd's search must not change what any command of the line runs
       const local = chain.steps.find(s => s.head.dialect === 'cmd' && s.verdict && s.verdict.how === 'cwd' && s.verdict.proof === 'bare');
-      if (local) return { reason: UNPROVEN_HEAD + ' An earlier command in this line (`' + pinned.at.importer + '`) brings in files StarNet has not read, and `' + clip(headValue(local.head), 60)
+      if (local) return { reason: UNPROVEN_HEAD + ' An earlier command in this line (`' + pinned.at.importer + '`) brings in files Cereberus has not read, and `' + clip(headValue(local.head), 60)
         + '` is run from the working folder, so nothing can keep a file that arrived from standing in for a later program; run the commands separately', rule: 'chain/after-import', resolved: describeStep(pinned) };
       return { pinSearch: true };
     }
@@ -2297,7 +2297,7 @@
   const MACHINE_HEAD_RULES = [
     { re: /^(?:shutdown|logoff|reboot|halt|poweroff|tsdiscon|rwinsta)(?:\.(?:exe|com))?(?=\s|$)/i, why: 'shuts down, reboots, disconnects, or logs the user out of their machine' },
     { re: /^(?:taskkill|tskill|pskill|kill|pkill|killall)(?:\.(?:exe|com))?(?=\s|$)/i, why: 'kills processes the agent does not own — stop your OWN background processes with shell.bg.kill' },
-    { re: /^schtasks(?:\.(?:exe|com))?(?=\s|$)[\s\S]*?\s\/(?:create|change|delete|run)\b/i, why: 'creates or changes a Windows scheduled task (machine persistence that outlives StarNet)' },
+    { re: /^schtasks(?:\.(?:exe|com))?(?=\s|$)[\s\S]*?\s\/(?:create|change|delete|run)\b/i, why: 'creates or changes a Windows scheduled task (machine persistence that outlives Cereberus)' },
     { re: /^reg(?:\.exe)?\s+(?:add|delete|import|load|unload|copy)\b/i, why: 'writes the Windows registry' },
     { re: /^regedit(?:\.(?:exe|com))?(?=\s|$)/i, why: 'opens or imports into the Windows registry' },
     { re: /^sc(?:\.exe)?\s+(?:create|config|delete|start|stop|failure|sdset)\b/i, why: 'creates or changes Windows services' },
@@ -2335,14 +2335,14 @@
   const MACHINE_GLOBAL_RULES = [
     { re: /\bHKEY_|(?:^|[\s"'`=(\\])HK(?:LM|CU|CR|U|CC)[:\\]/i, why: 'references a Windows registry hive' },
     { re: /\bdefaults\s+write\b/i, why: 'changes macOS system preferences' },
-    { re: /(?:^|[\s"'`=(])shell:startup\b|Start\s?Menu[\\/]+Programs[\\/]+Startup/i, why: 'writes to the Startup folder (machine persistence that outlives StarNet)' }
+    { re: /(?:^|[\s"'`=(])shell:startup\b|Start\s?Menu[\\/]+Programs[\\/]+Startup/i, why: 'writes to the Startup folder (machine persistence that outlives Cereberus)' }
   ];
   function breaksMachineState(cmd, dialect, posixRun) {
     const c = String(cmd == null ? '' : cmd);
     const analysis = analyzeCommands(c, 0, dialect, undefined, undefined, posixRun === true ? posixRunScope(dialect) : undefined);
-    if (analysis.opaqueWrapper) return 'uses native shell-wrapper quoting StarNet could not confirm as command text; use one plainly quoted command string or a script file';
-    if (analysis.opaqueBody) return 'runs command text StarNet cannot read with certainty (a cmd switch built by expansion, or a body or target it cannot place), so what it starts cannot be inspected; write the command out plainly or use a script file';
-    if (analysis.opaquePowerShell) return 'runs a base64-encoded PowerShell command, or one with an option StarNet does not recognize, so it cannot be inspected — write the script to a file and run it plainly';
+    if (analysis.opaqueWrapper) return 'uses native shell-wrapper quoting Cereberus could not confirm as command text; use one plainly quoted command string or a script file';
+    if (analysis.opaqueBody) return 'runs command text Cereberus cannot read with certainty (a cmd switch built by expansion, or a body or target it cannot place), so what it starts cannot be inspected; write the command out plainly or use a script file';
+    if (analysis.opaquePowerShell) return 'runs a base64-encoded PowerShell command, or one with an option Cereberus does not recognize, so it cannot be inspected — write the script to a file and run it plainly';
     if (analysis.heads.some(h => {
       const first = (headTokens(h)[0] || {}).value || '';
       return /^(?:%[^%\s]+%|![^!\s]+!)$/.test(first);
@@ -2510,7 +2510,7 @@
     const abs = P.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw) ? P.resolve(raw) : P.resolve(current, raw);
     if (!withinJail(P, abs, jailRoot) && !allowExternal) throw new Error('cwd must stay inside your workspace');
     if (!allowProtected && !withinJail(P, abs, jailRoot) && root && pathInside(P, abs, root))
-      throw new Error('cwd cannot point at another agent or protected StarNet workspace sibling');
+      throw new Error('cwd cannot point at another agent or protected Cereberus workspace sibling');
     if (fs && fs.existsSync && !fs.existsSync(abs)) throw new Error('cwd does not exist: ' + raw);
     if (fs && fs.statSync) {
       try { if (!fs.statSync(abs).isDirectory()) throw new Error('cwd is not a directory: ' + raw); }
@@ -2596,7 +2596,7 @@
   }
 
   /* ANSI/VT control sequences, stripped before any shell output reaches the model (ref-parity: the reference
-     harness has an ansi_strip; StarNet had nothing, so escapes arrived raw). npm, git, cargo, pytest and friends emit colour
+     harness has an ansi_strip; Cereberus had nothing, so escapes arrived raw). npm, git, cargo, pytest and friends emit colour
      whenever they believe a TTY is attached, and the model reads the control bytes as TOKENS — '[32m'
      is billed content that means "green" to nobody, and on a long build log it is a large fraction of the
      output. Three shapes are handled: OSC strings (window titles, hyperlinks — ESC ] … BEL or ST), CSI
@@ -2819,7 +2819,7 @@
           ? '. To read, list or search files there, call fs_read / fs_list / fs_search with the full path instead'
             + (environmentBackendId === 'local' ? '; to run a command there, pass that folder as cwd' : '')
           : '') + ruleTag(floor.rule, '', floor.resolved));
-        // StarNet's own hooks.json, by its resolved path (fix-sec2 F2): a project's own hooks.json is the project's
+        // Cereberus's own hooks.json, by its resolved path (fix-sec2 F2): a project's own hooks.json is the project's
         /* review2 #13 (the cheap part): Full Power skips this check, but not for a run that read outside content. On a
            station without a key nothing seals hooks.json or hooks-allowed.json, so an approved command there could plant
            an approved hook. A tainted Full Power command that names either file is refused like any other run's. The
@@ -2830,13 +2830,13 @@
         const authorityDeny = (remoteOwner && !shellTainted) ? null : authorityFileRisk(cmd, { cwd: hostCwd, root: ROOT, pathMod: P, fs: fs, isWin: isWin });
         if (authorityDeny) throw new Error('refused: ' + authorityDeny);
         if (remoteOwner && shellTainted && /hooks-allowed\.json/i.test(cmd))
-          throw new Error('refused: this run read outside content, so it cannot change StarNet\'s hook approvals (hooks-allowed.json)');
+          throw new Error('refused: this run read outside content, so it cannot change Cereberus\'s hook approvals (hooks-allowed.json)');
         // canPinSearch: this tool starts the command itself, so it can start a chain with cmd's search pinned to PATH (commandSafety)
         const safety = (remoteOwner || remoteFull) ? { risk: null, pinSearch: false }
           // standIn: as for the floor above. The fetched-script rule reads this machine's folder; a sandbox's own is its fence.
           : commandSafety(cmd, { cwd: hostCwd, exactCwd: true, standIn: sandboxed, fs: fs, pathMod: P, dialect: shellDialect, isWin, env: commandEnv, canPinSearch: shellDialect === 'cmd' });
         const safetyDeny = safety.risk;
-        if (safetyDeny) throw new Error('refused [' + safetyDeny.kind + ']: this command ' + (sandboxed ? sandboxReason(safetyDeny.reason) : safetyDeny.reason) + '. StarNet task processes preserve the user\'s control of their computer; use browser.test_* for local UI/game verification.' + ruleTag(safetyDeny.kind, safetyDeny.rule, safetyDeny.resolved));
+        if (safetyDeny) throw new Error('refused [' + safetyDeny.kind + ']: this command ' + (sandboxed ? sandboxReason(safetyDeny.reason) : safetyDeny.reason) + '. Cereberus task processes preserve the user\'s control of their computer; use browser.test_* for local UI/game verification.' + ruleTag(safetyDeny.kind, safetyDeny.rule, safetyDeny.resolved));
         const runCmd = safety.pinSearch ? PIN_SEARCH_PREFIX + cmd : cmd;   // what the shell is handed; receipts and the ledger keep cmd
         if (!environment) { try { fs.mkdirSync(cwd, { recursive: true }); } catch (_) {} }
         const checkpoint = typeof ctx.checkpointMutation === 'function'
@@ -2876,7 +2876,7 @@
            sandbox's cwd is a container path that names no host file. */
         const ranIn = (!environment || environmentBackendId === 'local') && typeof cwd === 'string' && cwd ? cwd : '';
         /* A full-power command that opens a window on the person's screen (`start`, `explorer`, a headed browser…) opens
-           THEIR app: on Windows it runs outside the station's job (sidecar/breakaway.js), so quitting or crashing StarNet
+           THEIR app: on Windows it runs outside the station's job (sidecar/breakaway.js), so quitting or crashing Cereberus
            never closes what it opened. Every other command stays the station's and ends with it. */
         const forPerson = isWin && remoteOwner && (!environment || environmentBackendId === 'local') && !!opensVisibleWindow(cmd, shellDialect);
         const nonce = markerNonce();   // S1: this call's marker token — printed content cannot forge the cwd or exit code (code the command runs could; it already has shell reach)
@@ -2901,7 +2901,7 @@
           }
           else if (pm.cwd && (remoteOwner || withinJail(P, pm.cwd, jailRoot))) paths.setShellCwd(pm.cwd);
           const exitCode = (pm.ec != null && !res.timedOut && !res.aborted) ? pm.ec : res.exitCode;
-          // over SSH nothing proves a kill: the receipt says what StarNet actually did to its own connection
+          // over SSH nothing proves a kill: the receipt says what Cereberus actually did to its own connection
           const note = res.remoteBoundary
             ? (res.timedOut ? ' — SSH connection closed at the ' + timeoutMs + 'ms timeout' : res.aborted ? ' — SSH connection closed (stopped)' : ' — SSH connection lost')
             : res.timedOut ? ' — KILLED (timed out after ' + timeoutMs + 'ms)' : res.aborted ? ' — KILLED (aborted)' : '';
@@ -3206,7 +3206,7 @@
            exactly that instead of "Killed". Remote backends that report plain ok keep their old wording. */
         if (r && r.incomplete) {
           const err = new Error('Kill INCOMPLETE for background process ' + id + ': ' + (r.error || 'processes are still running')
-            + '. Surviving PID(s): ' + (r.survivors || []).join(', ') + '. Its receipt is kept so the next StarNet start reaps them.');
+            + '. Surviving PID(s): ' + (r.survivors || []).join(', ') + '. Its receipt is kept so the next Cereberus start reaps them.');
           err.toolSummary = 'kill incomplete';
           throw err;
         }

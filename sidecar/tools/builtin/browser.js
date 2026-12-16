@@ -683,9 +683,9 @@
     if (r && r.code === 'DIAL_FAILED') {
       const every = /^could not reach any of /.test(reason);
       return { code: 'NAVIGATION_FAILED', text: reason + ' from this computer: ' + (every ? 'every address its DNS gave was tried and none answered' : 'the address was found but did not answer') +
-        '. A firewall, VPN or security app may be blocking StarNet\'s connection to ' + host + '.' };
+        '. A firewall, VPN or security app may be blocking Cereberus\'s connection to ' + host + '.' };
     }
-    return { code: 'NETWORK_REFUSED', text: 'StarNet\'s browser safety check refused it: ' + reason };
+    return { code: 'NETWORK_REFUSED', text: 'Cereberus\'s browser safety check refused it: ' + reason };
   }
   // Separate from assertSafeUrl: public browsing retains its SSRF boundary. Only the workbench-
   // scoped browser.test_navigate tool may use this validator, and only for an agent's local dev UI.
@@ -703,7 +703,7 @@
   // different browser surface (no plugins/window.chrome and HeadlessChrome Client Hints) even when
   // its legacy UA is overridden. A shell remains a compatibility fallback when no full build exists.
   // Returns { path, headless } where headless=true means a visible window is impossible.
-  /* The Chromium StarNet downloaded itself (sidecar/browser-install.js) for a computer with no Chrome, Edge or
+  /* The Chromium Cereberus downloaded itself (sidecar/browser-install.js) for a computer with no Chrome, Edge or
      Chromium installed. The composition root registers the finder; it is used only when nothing installed exists. */
   let extraChrome = () => null;
   function setExtraChrome(fn) { extraChrome = typeof fn === 'function' ? fn : () => null; }
@@ -1357,7 +1357,7 @@
     }
     /* HELD PROFILE (customer report 2026-10-08, Windows 10, v0.13.1: the station browser never started — "spawned
        Chromium exited before CDP ownership was established", six launch retries, lockfile never free). Some process
-       StarNet cannot see by command line (a chrome.exe started as administrator, an antivirus lock) holds the durable
+       Cereberus cannot see by command line (a chrome.exe started as administrator, an antivirus lock) holds the durable
        profile, so every Chromium we start hands off to it and exits; the orphan sweep finds nothing to end. Bounded:
        ONCE per driver, when the launch on the PERSISTENT profile failed by hand-off AND the profile is still held,
        start on a fresh temporary profile (signed out — usingPersistentProfile() turns false and profileFallback() says
@@ -1372,8 +1372,8 @@
     }
     function profileHeldError(cause) {
       const err = new Error('The station browser could not start: another process is holding the station browser\'s profile — '
-        + 'open SETTINGS › BROWSER › RESET STATION BROWSER, or end any chrome.exe that StarNet started (one started as '
-        + 'administrator can\'t be closed by StarNet), then try again');
+        + 'open SETTINGS › BROWSER › RESET STATION BROWSER, or end any chrome.exe that Cereberus started (one started as '
+        + 'administrator can\'t be closed by Cereberus), then try again');
       err.code = 'BROWSER_PROFILE_HELD';
       err.cause = cause;
       return err;
@@ -1454,7 +1454,7 @@
         // tab beside its startup one, and the driver could bind to the tab that then went away — its first command hung
         // for a full CDP timeout (measured: 2 of 3 relaunches stalled 15 s). Only a crash bubble is disabled on top.
         args.push('--hide-crash-restore-bubble');
-        /* A COVERED WINDOW MUST KEEP DRAWING. Measured 2026-09-30 in the desktop app: StarNet's own window sits on top of
+        /* A COVERED WINDOW MUST KEEP DRAWING. Measured 2026-09-30 in the desktop app: Cereberus's own window sits on top of
            the station's Chrome window, Chrome's native occlusion tracking decides nobody can see it and stops painting,
            and the in-app BROWSER view froze on the old page (0 frames/s) while the agent kept browsing. The BROWSER
            window IS somebody watching, so a covered station window keeps rendering. Only the two flags that fix that:
@@ -1960,7 +1960,7 @@
         /* A TUNNEL FAILURE IS A REFUSAL, NOT A DEAD PROXY (the Etsy reports, 2026-10-08). Measured with real Chromium:
            ERR_TUNNEL_CONNECTION_FAILED is our LIVE proxy answering the CONNECT with a refusal (its DNS answer was
            private, the lookup failed, the address did not answer). Restarting the browser changes none of that, and
-           "not answering" sent users hunting for a VPN or a remote gateway StarNet does not have. Name the reason. */
+           "not answering" sent users hunting for a VPN or a remote gateway Cereberus does not have. Name the reason. */
         const refusal = (attachPort === null && networkProxy && typeof networkProxy.refusalsSince === 'function' &&
           /ERR_TUNNEL_CONNECTION_FAILED/i.test(navError)) ? pickRefusal(networkProxy.refusalsSince(refusalMark), url) : null;
         if (refusal) {
@@ -1974,7 +1974,7 @@
         const viaProxy = /ERR_PROXY|ERR_TUNNEL_CONNECTION_FAILED|ERR_MANDATORY_PROXY/i.test(navError);
         if (viaProxy && attachPort === null) proxyFailed = true;   // alive() turns false: the session starts a fresh browser + proxy
         const err = new Error('could not load ' + host + ': ' + navError + (viaProxy
-          ? ' - the station browser network proxy is not answering' + (attachPort === null ? '; StarNet is restarting the browser' : ' (this browser was started by an earlier StarNet session: run browser.reset)')
+          ? ' - the station browser network proxy is not answering' + (attachPort === null ? '; Cereberus is restarting the browser' : ' (this browser was started by an earlier Cereberus session: run browser.reset)')
           : ''));
         err.code = viaProxy ? 'STATION_PROXY_DOWN' : 'NAVIGATION_FAILED';
         err.navigationError = navError;
@@ -3661,14 +3661,14 @@
         }
         return { ok: true, browser: String(v.Browser || 'Chrome'), port: port };
       } catch (e) {
-        return { ok: false, error: 'browser.attach: nothing is listening on 127.0.0.1:' + port + '. Use browser.login for a saved StarNet session. Advanced attachment requires Chrome launched with --remote-debugging-port=' + port + ' and a separate --user-data-dir; current Chrome does not expose its default profile this way.' };
+        return { ok: false, error: 'browser.attach: nothing is listening on 127.0.0.1:' + port + '. Use browser.login for a saved Cereberus session. Advanced attachment requires Chrome launched with --remote-debugging-port=' + port + ' and a separate --user-data-dir; current Chrome does not expose its default profile this way.' };
       }
     }
     /* RESET (#61): the supported way out of a wedged station browser - what an agent used to try with a shell kill
        (refused, rightly) and had no other path for. Ends THIS session's own browser (and its network proxy), then
-       ends any ORPHANED Chromium on the durable station profile (one a previous StarNet process started and left
+       ends any ORPHANED Chromium on the durable station profile (one a previous Cereberus process started and left
        behind) and clears that profile's stale locks. Never touches the Commander's own Chrome (exact profile match)
-       nor a live browser this StarNet started (ancestry check). The next browser call starts a fresh browser and
+       nor a live browser this Cereberus started (ancestry check). The next browser call starts a fresh browser and
        proxy. Saved sign-ins live in the profile's files and are kept. Returns a truthful receipt. */
     async function reset() {
       const out = { closedOwn: false, closeError: null, sweep: null, attached: attachedToUserBrowser };
@@ -4219,7 +4219,7 @@
          this file drives a browser the station owns; this one drives the Commander's, where every account
          they have is already signed in. The consent card is the only place a human sees that difference
          before it happens, so `false` is never passed for the consent flag here. */
-      exec('browser.attach', 'Attach to an explicitly prepared Chrome debugging session. Prefer browser.login for guided sign-in with a reusable StarNet profile. Advanced attachment requires --remote-debugging-port=<port> and a separate --user-data-dir; current Chrome refuses debugging its default profile. Only accounts signed into that separate profile are available. Use this when a task needs a real logged-in session that browser.login cannot supply. browser.eval stays refused while attached. browser.detach lets go without closing their browser.',
+      exec('browser.attach', 'Attach to an explicitly prepared Chrome debugging session. Prefer browser.login for guided sign-in with a reusable Cereberus profile. Advanced attachment requires --remote-debugging-port=<port> and a separate --user-data-dir; current Chrome refuses debugging its default profile. Only accounts signed into that separate profile are available. Use this when a task needs a real logged-in session that browser.login cannot supply. browser.eval stays refused while attached. browser.detach lets go without closing their browser.',
         { type: 'object', required: ['port'], properties: { port: { type: 'number' } } },
         async a => {
           const r = await session.attach(a.port);
@@ -4233,15 +4233,15 @@
         async () => ({ content: await session.detach(), summary: 'detached' }), false),
       // #61: the supported recovery when the browser is wedged (navigations fail with proxy/connection errors, a new
       // browser "exited before CDP ownership", the profile is locked). An agent never needs a shell kill for this.
-      exec('browser.reset', 'Recover a stuck station browser: closes the browser this run started (and its network proxy), ends any ORPHANED StarNet browser left running on the station profile by an earlier StarNet process, and clears that profile\'s stale locks. Use it when pages fail with proxy or connection errors, or a new browser exits before it can be controlled. Never touches the Commander\'s own Chrome. Saved sign-ins are kept. The next browser call starts fresh.', { type: 'object', properties: {} },
+      exec('browser.reset', 'Recover a stuck station browser: closes the browser this run started (and its network proxy), ends any ORPHANED Cereberus browser left running on the station profile by an earlier Cereberus process, and clears that profile\'s stale locks. Use it when pages fail with proxy or connection errors, or a new browser exits before it can be controlled. Never touches the Commander\'s own Chrome. Saved sign-ins are kept. The next browser call starts fresh.', { type: 'object', properties: {} },
         async () => {
           if (typeof session.reset !== 'function') return { content: 'browser.reset is not available for this browser.', summary: 'reset unavailable' };
           const r = await session.reset();
-          if (r.attached) return { content: 'This run is attached to the Commander\'s own Chrome, which StarNet never closes. Use browser.detach to let go of it.', summary: 'attached: not reset' };
+          if (r.attached) return { content: 'This run is attached to the Commander\'s own Chrome, which Cereberus never closes. Use browser.detach to let go of it.', summary: 'attached: not reset' };
           const parts = [r.closedOwn ? 'Closed this run\'s browser and its network proxy.' : (r.closeError ? 'Could not close this run\'s browser: ' + r.closeError + '.' : 'This run had no browser open.')];
           parts.push(r.sweep ? 'Station profile: ' + Orphans.describeSweep(r.sweep) + '.' : 'No station profile sweep was available here.');
           const clean = !r.closeError && (!r.sweep || r.sweep.ok);
-          parts.push(clean ? 'The next browser call starts a fresh browser.' : 'The browser may still be stuck: the Commander can use Settings > BROWSER > RESET STATION BROWSER, or restart StarNet.');
+          parts.push(clean ? 'The next browser call starts a fresh browser.' : 'The browser may still be stuck: the Commander can use Settings > BROWSER > RESET STATION BROWSER, or restart Cereberus.');
           return { content: parts.join(' '), summary: clean ? 'browser reset' : 'browser reset incomplete' };
         }, false),
       read('browser.find', 'Find visible elements in the current viewport by text and/or role, and get refs you can click or type into. Prefer it over browser.snapshot on a busy viewport: snapshot lists the first 80 interactive elements; this scans up to 200 and returns only matches. It does not scan below the fold or inside closed menus (scroll or open the menu and retry). Refs from earlier snapshots expire, as after any snapshot.',
@@ -4430,12 +4430,12 @@
              each later browser action. Never "verified" bytes that can still change. */
           const keep = Math.max(1, Math.round(stage.keepMs / 60000)) + ' min';
           const life = !staged[0].doc
-            ? 'This browser cannot name the page, so StarNet keeps that copy only until this reply ends (an input still holding it is then emptied) and re-checks it before each later browser action: submit the form in this reply, or select the file again later. '
+            ? 'This browser cannot name the page, so Cereberus keeps that copy only until this reply ends (an input still holding it is then emptied) and re-checks it before each later browser action: submit the form in this reply, or select the file again later. '
             : outlivesRun()
-              ? 'StarNet keeps that copy while this page stays open, at most ' + keep + ', so the form can still be submitted after this reply (by you later, or by the person), and re-checks it before each later browser action. '
+              ? 'Cereberus keeps that copy while this page stays open, at most ' + keep + ', so the form can still be submitted after this reply (by you later, or by the person), and re-checks it before each later browser action. '
                 + 'When the page navigates away, its tab or the browser closes, another agent takes this browser, or ' + keep + ' pass, the copy is dropped and an input still holding it is emptied. '
               // its browser closes at the run end (upload-stage.js dropAll), and the copy with it: no later submit is promised
-              : 'This run browses in its own browser, which closes when this reply ends: StarNet keeps that copy until then (at most ' + keep + ') and re-checks it before each later browser action, so submit the form in this reply; after it, that page and its file are gone. '
+              : 'This run browses in its own browser, which closes when this reply ends: Cereberus keeps that copy until then (at most ' + keep + ') and re-checks it before each later browser action, so submit the form in this reply; after it, that page and its file are gone. '
                 + 'If the page navigates away or its tab closes first, the copy is dropped and an input still holding it is emptied. ';
           return { content: 'File selected for upload: the input was handed a checked copy of it. ' + life
             + (receipt.retained ? 'The input holds the requested ' + (receipt.files.length > 1 ? 'files' : 'file') + ' now. ' : 'The input was cleared, replaced, or no longer retains the selection after a file-selection event. ')
@@ -4681,7 +4681,7 @@
     const uploadAgent = ctx => (ctx && ctx.agentId) || 'agent';   // the agent browser.upload files a copy under
     const withUploadNotes = (stage, out, ctx) => {
       const said = stage.takeNotes(uploadAgent(ctx));
-      if (said.length && out && typeof out === 'object' && typeof out.content === 'string') out.content += '\n[StarNet, staged uploads] ' + said.join(' ');
+      if (said.length && out && typeof out === 'object' && typeof out.content === 'string') out.content += '\n[Cereberus, staged uploads] ' + said.join(' ');
       return out;
     };
     for (const tool of tools) {

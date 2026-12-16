@@ -38,7 +38,7 @@ function makeSessions(deps) {
     if (h.v !== C.VERSION) return { ok: false, error: 'unsupported protocol version' };
     const dev = devices.get(String(h.deviceId || ''));
     if (!dev) return { ok: false, error: 'unknown device' };
-    if (dev.pending === true) return { ok: false, error: 'this phone is waiting for approval: open StarNet on the computer, check the code in SETTINGS > REMOTE matches this phone, and approve it there' };
+    if (dev.pending === true) return { ok: false, error: 'this phone is waiting for approval: open Cereberus on the computer, check the code in SETTINGS > REMOTE matches this phone, and approve it there' };
     let keys, eph, nS;
     try {
       const station = devices.stationKeys();

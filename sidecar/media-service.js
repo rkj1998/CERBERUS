@@ -18,7 +18,7 @@ const STT_MAX_BYTES = 10 * 1024 * 1024;
 const STT_PROMPT = 'Transcribe this audio verbatim. Output ONLY the transcribed words, nothing else. If there is no speech, output nothing.';
 const STT_GROQ_MODEL = 'whisper-large-v3-turbo';
 const STT_OPENAI_MODEL = 'whisper-1';
-/* Every other provider StarNet holds a key for that can HEAR. Mistral (Voxtral) and Together (Whisper) take the same
+/* Every other provider Cereberus holds a key for that can HEAR. Mistral (Voxtral) and Together (Whisper) take the same
    multipart /audio/transcriptions upload as Groq and OpenAI; Gemini hears inline audio through generateContent. The rest
    (Anthropic, DeepSeek, xAI, Perplexity, Cerebras, Kimi, Fireworks' chat host, local Ollama) take no audio input at all.
    These are GAP legs (decision 1): they run after the local engine, so a station that transcribes for free keeps doing so. */
@@ -375,7 +375,7 @@ function makeMediaService(options) {
     try {
       response = await fetchFn(base + '/audio/speech', callOpts({
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://localhost', 'X-Title': 'STARNET' },
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://localhost', 'X-Title': 'CEREBERUS' },
         body: JSON.stringify(payload)
       }));
     } catch (error) { return thrown(error, 'network: '); }
@@ -816,7 +816,7 @@ function makeMediaService(options) {
   async function probeFloor(opts) {
     const o2 = opts || {};
     try {
-      const buf = await edgetts.synth(String(o2.text || 'StarNet voice check.'), { nowMs: now(), timeoutMs: o2.timeoutMs || EDGE_LEG_CAP_MS });
+      const buf = await edgetts.synth(String(o2.text || 'Cereberus voice check.'), { nowMs: now(), timeoutMs: o2.timeoutMs || EDGE_LEG_CAP_MS });
       if (!buf || !buf.length) throw Object.assign(new Error('edge: empty audio'), { speechCode: 'empty_audio' });
       speechStatus.record(SO.success('edge'), 'self-probe');
       if (typeof logger.log === 'function') logger.log('  · voice floor: the free Edge voice answered its startup check (' + buf.length + ' bytes)');
@@ -930,7 +930,7 @@ function makeMediaService(options) {
         try {
           response = await fetchFn(base + '/chat/completions', voiceFetchOpts({
             method: 'POST',
-            headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://localhost', 'X-Title': 'STARNET' },
+            headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://localhost', 'X-Title': 'CEREBERUS' },
             body: JSON.stringify({ model, messages: [{ role: 'user', content: [
               { type: 'input_audio', input_audio: { data: audio, format } }, { type: 'text', text: STT_PROMPT }
             ] }] })

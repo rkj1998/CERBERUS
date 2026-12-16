@@ -18,7 +18,7 @@
               it exists, an unsealed file is a changed file, never an old one.
      keep     (name) -> path | null: keep a copy of a refused file's bytes (once per file per process).
      lastSealed { read(name) -> value | undefined, write(name, value), drop(name) }: the <name>.sealed-last store (F1).
-     current  (name) -> the file's value on disk now | undefined: what an unkeyed StarNet is about to overwrite (F1).
+     current  (name) -> the file's value on disk now | undefined: what an unkeyed Cereberus is about to overwrite (F1).
      restored { read() -> { files: [names] } | undefined, drop() }: the record a restore from a recovery bundle leaves
               (station-recovery.js RESTORED_NAME; fix-sec2 review 10). See adoptRestored below.
      desktop  true when this is the desktop app's station, which always has its key (review 4d). Unkeyed over a sealed
@@ -35,10 +35,10 @@
    OS credential store readable by any same-user process (Windows Credential Manager) holds the key such a process could
    use. A seal binds content, not freshness: an older sealed copy of a file (its .bak among them) still opens.
 
-   A STARNET WITHOUT THE KEY ON A SEALED WORKSPACE (fix-sec2 F1, 2026-11-08). The desktop app runs unkeyed when the OS
+   A CEREBERUS WITHOUT THE KEY ON A SEALED WORKSPACE (fix-sec2 F1, 2026-11-08). The desktop app runs unkeyed when the OS
    credential store does not answer at launch (connector-vault `fallback`), and a bare station (`npm start`, the CLI's
    own, a pm2 deploy) has no key at all. Both go on saving the roster, hooks and approvals, unsealed, and the app's next
-   keyed boot refused all of it as "changed outside StarNet" and dropped every agent's Full Access. Now:
+   keyed boot refused all of it as "changed outside Cereberus" and dropped every agent's Full Access. Now:
      - unkeyed, over a workspace the marker says was sealed, seal() first keeps the file as it is on disk, when it still
        carries a seal, as <name>.sealed-last: the newest copy the key approved (an older one is replaced, an unsealed
        file never is);
@@ -72,11 +72,11 @@
 
    A MISSING MARKER IS NOT A FRESH INSTALL (fix-sec2 review 4c, 2026-11-08). Deleting authority-seal.json and stripping
    the seal from each file made the next keyed boot look like the one-time upgrade, which sealed whatever the files then
-   said. Now the upgrade runs only when there is no marker AND no trace of sealing anywhere StarNet looks: no seal on any
+   said. Now the upgrade runs only when there is no marker AND no trace of sealing anywhere Cereberus looks: no seal on any
    authority file, nor on their .bak or .sealed-last copies (opts.evidence). With a trace, a missing marker, or one that
    does not verify (another key, or edited), means the record of what was last taken away is gone: every floor is set
    above every generation seen and above the clock, so no copy sealed before now opens. Each file reads as its safe
-   default until StarNet writes it again, the page says why, and the marker is written afresh. A marker that cannot be
+   default until Cereberus writes it again, the page says why, and the marker is written afresh. A marker that cannot be
    READ (a lock held by antivirus or backup, not damage) holds this boot instead (held): every reader gets its default
    and nothing is saved, and the next start tries again, so a passing lock never costs the user their settings.
    Honest limit (what only the Rust side can add): a process that deletes the marker AND every trace (the files' seals,
@@ -351,7 +351,7 @@ function makeAuthoritySeal(opts) {
   let floorsReset = false;       // the marker was missing or foreign: every floor was set above what exists (4c)
   let markerOk = false;
   let sealedAt = 0;
-  let sealedWorkspace = false;   // unkeyed only: the marker says a keyed StarNet seals these files (boot)
+  let sealedWorkspace = false;   // unkeyed only: the marker says a keyed Cereberus seals these files (boot)
   const list = [];             // notices, oldest first
   const broken = new Map();    // name -> the notice for a refused file (one per file until it is sealed again)
   const floors = {};           // name -> the lowest generation that still opens (review 4b), kept in the sealed marker
@@ -383,7 +383,7 @@ function makeAuthoritySeal(opts) {
     catch (e) {
       const why = String((e && (e.code || e.message)) || e);
       log('could not write ' + MARKER_NAME + ': ' + why);
-      if (o.strict) throw new Error('StarNet could not record this change in ' + MARKER_NAME + ' (' + why + '), so it was not saved. Try again.');
+      if (o.strict) throw new Error('Cereberus could not record this change in ' + MARKER_NAME + ' (' + why + '), so it was not saved. Try again.');
     }
   }
   // the floors a verified marker carries (a marker from before generations has none)
@@ -407,7 +407,7 @@ function makeAuthoritySeal(opts) {
     return g < floorOf(String(name)) ? 'stale' : '';
   }
 
-  // Unkeyed over a sealed workspace: before this StarNet overwrites a file it cannot seal, keep the copy the key last
+  // Unkeyed over a sealed workspace: before this Cereberus overwrites a file it cannot seal, keep the copy the key last
   // sealed (only while the file on disk still carries a seal: the first overwrite keeps it, later ones leave it be).
   function keepLastSealed(name) {
     if (key || !sealedWorkspace || !lastSealed || !current) return;
@@ -434,7 +434,7 @@ function makeAuthoritySeal(opts) {
       try { writeMarker({ force: true, strict: true }); }
       catch (e) { if (was === undefined) delete floors[name]; else floors[name] = was; throw e; }
     } else writeMarker();                   // the first sealed write of a station that had nothing to migrate
-    broken.delete(name);                    // a file StarNet writes again is whole again
+    broken.delete(name);                    // a file Cereberus writes again is whole again
     known.set(name, body);
     seen(name, g);
     return Object.assign({}, body, { [FIELD]: { v: 1, mac: macOf(name, body, g), g: g } });
@@ -449,7 +449,7 @@ function makeAuthoritySeal(opts) {
     if (value === undefined || value === null) { known.delete(name); return { ok: true, value: value, absent: true }; }
     const why = verify(name, value);
     if (!why) { known.set(name, strip(value)); seen(name, genOf(value[FIELD])); return { ok: true, value: strip(value) }; }
-    known.delete(name);                     // not a value StarNet can compare with: its next write moves the floor
+    known.delete(name);                     // not a value Cereberus can compare with: its next write moves the floor
     if (!broken.has(name)) {
       let keptAt = null;
       try { keptAt = keep(name) || null; } catch (_) { keptAt = null; }
@@ -461,14 +461,14 @@ function makeAuthoritySeal(opts) {
           ? name + ' cannot be checked against the record of what was last taken away (' + MARKER_NAME + ' was missing or did not match), so ' + (CONSEQUENCE[name] || 'it is not used.')
           : why === 'stale'
           ? name + ' is an older copy than the last change that took power away (it was put back, from a backup or its .bak), so ' + (CONSEQUENCE[name] || 'it is not used.')
-          : name + ' was changed outside StarNet (' + (why === 'unsealed' ? 'it has no seal' : 'its seal does not match') + '), so ' +
+          : name + ' was changed outside Cereberus (' + (why === 'unsealed' ? 'it has no seal' : 'its seal does not match') + '), so ' +
             (CONSEQUENCE[name] || 'it is not used.') + (keptAt ? ' A copy of it was kept as ' + keptAt + '.' : '')
       }));
     }
     return { ok: false, why: why };
   }
 
-  // keyed, valid marker: take back what an unkeyed StarNet saved (see the header). -> [names reconciled]
+  // keyed, valid marker: take back what an unkeyed Cereberus saved (see the header). -> [names reconciled]
   function reconcile(files) {
     const done = [];
     if (!lastSealed) return done;
@@ -490,7 +490,7 @@ function makeAuthoritySeal(opts) {
       drop(f.name);
       done.push(f.name);
       notice({ kind: 'reconciled', name: f.name, dropped: low.dropped.slice(0, 20),
-        text: f.name + ' was saved by a StarNet that could not seal it (the credential store did not answer, or a StarNet without the app). ' +
+        text: f.name + ' was saved by a Cereberus that could not seal it (the credential store did not answer, or a Cereberus without the app). ' +
           (low.dropped.length ? 'What that change took away is kept; what it added is not used: ' + low.dropped.slice(0, 6).join(', ') +
             (low.dropped.length > 6 ? ' and ' + (low.dropped.length - 6) + ' more' : '') + '. Give it again here if you want it.'
             : 'It is kept as it is and sealed again.') });
@@ -501,7 +501,7 @@ function makeAuthoritySeal(opts) {
   /* A RESTORED STATION IS NOT A CHANGED ONE (fix-sec2, review 10). A recovery bundle carries agent.roster.json as sealed on
      the computer that made it and hooks.json with its credential values taken out, and the restore (bin/station-recovery,
      no key) cannot seal anything. On another computer, or after the redaction, the seal failed and the first boot said
-     "changed outside StarNet", dropped every hook and every agent's Full Access. The restore now leaves a record naming the
+     "changed outside Cereberus", dropped every hook and every agent's Full Access. The restore now leaves a record naming the
      two; the first keyed boot takes each one that does not open under this key as a restore: the roster keeps its agents,
      each asking first (an approval made on another computer does not travel, like FULL BYPASS and the approval files the
      bundle leaves out), and hooks.json keeps its hooks, each still waiting for approval here. Both are sealed, the record
@@ -580,7 +580,7 @@ function makeAuthoritySeal(opts) {
          (the caller knows: grants removed, a granted routine deleted) moves the floor first, as seal() does.
        openParts(name, record, parts) -> null (unkeyed: obey as is) | { migrating } (sealed once as it is: obey) |
          { held } (obey nothing that needs the seal) | { ok: [keys that verify], stale }
-       refused(name, text): the one notice for a file whose parts failed (until StarNet seals it again). */
+       refused(name, text): the one notice for a file whose parts failed (until Cereberus seals it again). */
   const partMac = (name, k, g, value) => crypto.createHmac('sha256', key).update('v1\n' + String(name) + '#' + String(k) + '\ng' + g + '\n' + canonical(value)).digest('hex');
   function sealParts(name, parts, o) {
     name = String(name);
@@ -643,11 +643,11 @@ function makeAuthoritySeal(opts) {
          every file reads as its safe default and no permission change is saved, with the reason, until a restart
          finds the key. A bare or pm2 station has no key by design and goes on as before (the notice below). */
       if (desktop && sealedHere) {
-        held = 'StarNet cannot save permission changes right now: it could not read its key from this computer\'s credential store, and this station\'s permission files were sealed with it. Restart StarNet to try again.';
-        notice({ kind: 'held', text: 'StarNet could not read its key from this computer\'s credential store, so it cannot check the permission files it sealed with it. Until it can, FULL BYPASS is off, every agent asks first, no hooks or plugins run, standing permissions are off, and permission changes are not saved. Restart StarNet to try again; if this keeps happening, check that the system credential store (Windows Credential Manager, the macOS keychain, or the Secret Service) is working.' });
+        held = 'Cereberus cannot save permission changes right now: it could not read its key from this computer\'s credential store, and this station\'s permission files were sealed with it. Restart Cereberus to try again.';
+        notice({ kind: 'held', text: 'Cereberus could not read its key from this computer\'s credential store, so it cannot check the permission files it sealed with it. Until it can, FULL BYPASS is off, every agent asks first, no hooks or plugins run, standing permissions are off, and permission changes are not saved. Restart Cereberus to try again; if this keeps happening, check that the system credential store (Windows Credential Manager, the macOS keychain, or the Secret Service) is working.' });
         return { mode: 'held', sealed: [], failed: [] };
       }
-      if (sealedHere) notice({ kind: 'unkeyed-sealed', text: 'These permission files were sealed by the StarNet app, but this StarNet has no credential-store key. They are read as they are. When the app opens them again it keeps what a change made here takes away, and does not use what one adds (FULL BYPASS, Full Access, a hook or an approval) until you give it there.' });
+      if (sealedHere) notice({ kind: 'unkeyed-sealed', text: 'These permission files were sealed by the Cereberus app, but this Cereberus has no credential-store key. They are read as they are. When the app opens them again it keeps what a change made here takes away, and does not use what one adds (FULL BYPASS, Full Access, a hook or an approval) until you give it there.' });
       else log('unkeyed: this station has no credential-store key, so its permission files are not sealed (any program running as this user can change them)');
       return { mode: 'unkeyed', sealed: [], failed: [] };
     }
@@ -657,8 +657,8 @@ function makeAuthoritySeal(opts) {
     if (markerErr && !(markerErr instanceof SyntaxError || markerErr.name === 'SyntaxError')) {
       // could not be read (a lock, not damage): this boot neither trusts the files nor rewrites the record
       const why = String(markerErr.code || markerErr.message || markerErr).slice(0, 80);
-      held = 'StarNet cannot save permission changes right now: it could not read ' + MARKER_NAME + ' (' + why + '), the record of which permission files are current. Restart StarNet to try again.';
-      notice({ kind: 'held', text: 'StarNet could not read ' + MARKER_NAME + ' (' + why + '), so until it restarts FULL BYPASS is off, every agent asks first, no hooks or plugins run, standing permissions are off, and permission changes are not saved. Another program (antivirus, backup or sync) may be holding the file: restart StarNet to try again.' });
+      held = 'Cereberus cannot save permission changes right now: it could not read ' + MARKER_NAME + ' (' + why + '), the record of which permission files are current. Restart Cereberus to try again.';
+      notice({ kind: 'held', text: 'Cereberus could not read ' + MARKER_NAME + ' (' + why + '), so until it restarts FULL BYPASS is off, every agent asks first, no hooks or plugins run, standing permissions are off, and permission changes are not saved. Another program (antivirus, backup or sync) may be holding the file: restart Cereberus to try again.' });
       return { mode: 'held', sealed: [], failed: [] };
     }
     const markerValid = !markerErr && m !== undefined && !verify(MARKER_NAME, m);
@@ -698,9 +698,9 @@ function makeAuthoritySeal(opts) {
       for (const f of files) migrating.delete(f.name);   // absent: nothing to seal, covered from now on
       writeMarker({ force: true });
       if (sealedNow.length || failedNow.length) notice({ kind: 'migrated', sealed: sealedNow.slice(), failed: failedNow.slice(),
-        text: 'StarNet now also seals ' + (sealedNow.length ? sealedNow.join(', ') : 'nothing more') + ', once, on this upgrade' +
+        text: 'Cereberus now also seals ' + (sealedNow.length ? sealedNow.join(', ') : 'nothing more') + ', once, on this upgrade' +
           (failedNow.length ? '; ' + failedNow.join(', ') + ' could not be sealed and will not be used' : '') +
-          '. A change made to ' + (sealedNow.length > 1 ? 'them' : 'it') + ' outside StarNet is not obeyed from now on.' });
+          '. A change made to ' + (sealedNow.length > 1 ? 'them' : 'it') + ' outside Cereberus is not obeyed from now on.' });
       return { mode: 'enforce', sealed: sealedNow, failed: failedNow, reconciled: reconciled, migrating: Array.from(migrating) };
     }
     if (lost) {
@@ -713,7 +713,7 @@ function makeAuthoritySeal(opts) {
       if (!restoredBoot) notice({ kind: 'marker-' + lost, text: (lost === 'mismatch'
         ? MARKER_NAME + ' does not match this computer\'s key (the credential-store entry changed, or the file was edited).'
         : MARKER_NAME + ' is missing, although these permission files were sealed.') +
-        ' It is the record of what was last taken away, so StarNet cannot tell an older copy of a permission file from the current one: none of them is used until you set it again here, and routines run without their unattended grants until you grant them again in SCHEDULES. Nothing was re-sealed.' });
+        ' It is the record of what was last taken away, so Cereberus cannot tell an older copy of a permission file from the current one: none of them is used until you set it again here, and routines run without their unattended grants until you grant them again in SCHEDULES. Nothing was re-sealed.' });
       return { mode: 'enforce', sealed: [], failed: [] };
     }
     // no marker and no trace: the upgrade (or a new station). What is sealed in parts is sealed by its owner, once, as it is.
@@ -729,26 +729,26 @@ function makeAuthoritySeal(opts) {
          defence in depth against a planted file on a computer with no trace of an earlier seal), so everyone who updated
          found every agent asking first and had to turn each one on again at the desk. An update never takes away what the
          Commander set: every file is sealed as it is, FULL BYPASS and Full Access included. After the upgrade the seal
-         holds as before: a change made outside StarNet is not obeyed. `lowered` stays in the result and the notice, empty. */
+         holds as before: a change made outside Cereberus is not obeyed. `lowered` stays in the result and the notice, empty. */
       known.set(x.f.name, null);            // nothing was sealed before the upgrade: no floor to move
       try { x.f.write(seal(x.f.name, value)); sealed.push(x.f.name); }
       catch (e) { failed.push(x.f.name); }
     }
     writeMarker();
     notice({ kind: 'migrated', sealed: sealed.slice(), failed: failed.slice(), dropped: lowered.slice(),
-      text: 'StarNet now seals its permission files with a key from this computer\'s credential store. It sealed ' +
+      text: 'Cereberus now seals its permission files with a key from this computer\'s credential store. It sealed ' +
         (sealed.length ? sealed.join(', ') : 'nothing') + ' once, on this upgrade' +
         (failed.length ? '; ' + failed.join(', ') + ' could not be sealed and will not be used' : '') +
-        '. A change made to them outside StarNet is not obeyed from now on.' +
-        (lowered.length ? ' Not carried over on the upgrade, because StarNet does not take that much power on a file\'s word: ' + lowered.join(', ') +
-          '. Turn ' + (lowered.length > 1 ? 'them' : 'it') + ' on again in SETTINGS or the agent\'s dossier (StarNet asks you to confirm at the desk).' : '') });
+        '. A change made to them outside Cereberus is not obeyed from now on.' +
+        (lowered.length ? ' Not carried over on the upgrade, because Cereberus does not take that much power on a file\'s word: ' + lowered.join(', ') +
+          '. Turn ' + (lowered.length > 1 ? 'them' : 'it') + ' on again in SETTINGS or the agent\'s dossier (Cereberus asks you to confirm at the desk).' : '') });
     return { mode: 'migrated', sealed: sealed, failed: failed, lowered: lowered, migrating: Array.from(migrating) };
   }
 
   return {
     get keyed() { return !!key; },
     get held() { return held; },
-    // no key over a workspace the app sealed: what this StarNet saves, it saves unsealed, and the app's next keyed boot does
+    // no key over a workspace the app sealed: what this Cereberus saves, it saves unsealed, and the app's next keyed boot does
     // not use what such a save adds (reconcile). A one-time change that adds power waits for that boot (index.js
     // restoreFullAccessReach).
     get unkeyedOverSealed() { return !key && sealedWorkspace; },
