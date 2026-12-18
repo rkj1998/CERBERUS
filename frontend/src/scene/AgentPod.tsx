@@ -46,6 +46,155 @@ const COLOR_IDLE_EXEC = new THREE.Color('#38bdf8');
 const COLOR_IDLE_SPEC = new THREE.Color('#64748b');
 const _workColor = new THREE.Color();
 
+/** Filter out any legacy movement waypoints pointing to removed capability cylinders/pylons */
+function isMeaningfulCorridorTransit(
+  transit: AgentTransit | undefined,
+  homePos: [number, number, number],
+  targetPos: [number, number, number] | undefined
+): boolean {
+  if (!transit || !targetPos) return false;
+  const tid = String((transit as { targetId?: string; toTargetId?: string }).targetId ?? (transit as { toTargetId?: string }).toTargetId ?? '').toLowerCase();
+  if (
+    tid.startsWith('cap') ||
+    tid.startsWith('pylon') ||
+    tid.startsWith('cylinder') ||
+    tid.startsWith('peripheral') ||
+    tid.startsWith('tool:')
+  ) {
+    return false;
+  }
+  const dx = targetPos[0] - homePos[0];
+  const dz = targetPos[2] - homePos[2];
+  return Math.hypot(dx, dz) > 0.5;
+}
+
+/** Physical 3D dossier/file-folder handoff animation + doorway transfer pulse during team.dispatch */
+function DossierHandoffRunner({
+  homePos,
+  targetPos,
+  transit,
+}: {
+  homePos: [number, number, number];
+  targetPos: [number, number, number];
+  transit: AgentTransit;
+}) {
+  const folderRef = useRef<THREE.Group>(null);
+  const ringRef = useRef<THREE.Mesh>(null);
+  const ringMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const startedAtRef = useRef<number>(performance.now());
+  const lastKeyRef = useRef<string>('');
+
+  const key = `${targetPos[0].toFixed(2)},${targetPos[2].toFixed(2)},${String((transit as { id?: string }).id ?? '')}`;
+  if (lastKeyRef.current !== key) {
+    lastKeyRef.current = key;
+    startedAtRef.current = performance.now();
+  }
+
+  const durationMs = (transit as { durationMs?: number }).durationMs ?? 3200;
+
+  // Compute local vector from sender cubicle center to target cubicle doorway
+  const { doorwayX, doorwayZ, yaw } = useMemo(() => {
+    const dx = targetPos[0] - homePos[0];
+    const dz = targetPos[2] - homePos[2];
+    const dist = Math.hypot(dx, dz) || 1;
+    const stopBack = Math.min(1.75, dist * 0.35);
+    const ratio = Math.max(0.25, (dist - stopBack) / dist);
+    return {
+      doorwayX: dx * ratio,
+      doorwayZ: dz * ratio,
+      yaw: Math.atan2(dx, dz),
+    };
+  }, [homePos[0], homePos[2], targetPos[0], targetPos[2]]);
+
+  useFrame((state) => {
+    const elapsed = performance.now() - startedAtRef.current;
+    const rawT = Math.min(1, Math.max(0, elapsed / durationMs));
+    const t = rawT;
+
+    if (folderRef.current) {
+      if (t <= 0.42) {
+        // Phase 1: Carry glowing dossier from desk along corridor to target doorway
+        const p = t / 0.42;
+        const ease = p * p * (3 - 2 * p);
+        folderRef.current.visible = true;
+        folderRef.current.position.set(
+          doorwayX * ease,
+          0.94 + Math.abs(Math.sin(p * Math.PI * 6)) * 0.035,
+          doorwayZ * ease
+        );
+        folderRef.current.rotation.set(0.12, yaw, 0.06 * Math.sin(p * Math.PI * 6));
+        folderRef.current.scale.setScalar(1);
+      } else if (t <= 0.64) {
+        // Phase 2: Pause briefly at doorway while dossier transfers
+        const p = (t - 0.42) / 0.22;
+        folderRef.current.visible = p < 0.85;
+        folderRef.current.position.set(doorwayX, 0.96 + Math.sin(p * Math.PI) * 0.08, doorwayZ);
+        folderRef.current.rotation.set(0.05, yaw + p * 0.35, 0);
+        folderRef.current.scale.setScalar(Math.max(0.01, 1 - p * 0.9));
+      } else {
+        // Phase 3: Sender returns empty-handed to desk
+        folderRef.current.visible = false;
+      }
+    }
+
+    if (ringRef.current && ringMatRef.current) {
+      if (t >= 0.38 && t <= 0.76) {
+        const p = (t - 0.38) / 0.38;
+        ringRef.current.visible = true;
+        const scale = 0.45 + p * 1.15;
+        ringRef.current.scale.set(scale, scale, 1);
+        ringMatRef.current.opacity = (1 - p) * 0.85;
+        ringMatRef.current.emissiveIntensity = 1.6 + Math.sin(state.clock.elapsedTime * 8) * 0.3;
+      } else {
+        ringRef.current.visible = false;
+      }
+    }
+  });
+
+  return (
+    <group>
+      {/* Glowing 3D Dossier / File-Folder carried along the corridor */}
+      <group ref={folderRef} visible={false}>
+        {/* Folder outer sleeve */}
+        <mesh castShadow>
+          <boxGeometry args={[0.24, 0.31, 0.042]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.65} roughness={0.3} />
+        </mesh>
+        {/* Glowing cyan/emerald data spine */}
+        <mesh position={[-0.115, 0, 0]}>
+          <boxGeometry args={[0.022, 0.315, 0.048]} />
+          <meshStandardMaterial color="#22d3ee" emissive="#22d3ee" emissiveIntensity={1.65} toneMapped={false} />
+        </mesh>
+        {/* Folder top tab & illuminated document edge */}
+        <mesh position={[0.04, 0.165, 0]}>
+          <boxGeometry args={[0.12, 0.028, 0.03]} />
+          <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.35} toneMapped={false} />
+        </mesh>
+        <mesh position={[0, 0, 0.023]}>
+          <planeGeometry args={[0.17, 0.22]} />
+          <meshStandardMaterial color="#0ea5e9" emissive="#22d3ee" emissiveIntensity={0.85} toneMapped={false} />
+        </mesh>
+      </group>
+
+      {/* Subtle doorway transfer ring pulse */}
+      <mesh ref={ringRef} position={[doorwayX, 0.04, doorwayZ]} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
+        <ringGeometry args={[0.38, 0.52, 28]} />
+        <meshStandardMaterial
+          ref={ringMatRef}
+          color="#22d3ee"
+          emissive="#22d3ee"
+          emissiveIntensity={1.6}
+          transparent
+          opacity={0.85}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+    </group>
+  );
+}
+
 /** Shared frosted-glass + brushed-slate cubicle walls with continuous LED edge accent trim */
 function CubiclePartitionShell({
   width,
@@ -77,15 +226,15 @@ function CubiclePartitionShell({
   const floorPadColor = isLightTheme ? '#dde4ee' : '#111927';
   const glassColor = isLightTheme ? '#e0f2fe' : '#13263d';
 
-  // Shared animated material instance so useFrame updates EVERY cubicle edge strip in one step
+  // Shared animated material instance so useFrame updates EVERY cubicle trim strip in one step
   const sharedEdgeMat = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
         color: isExecutive ? '#38bdf8' : '#64748b',
         emissive: isExecutive ? '#38bdf8' : '#64748b',
-        emissiveIntensity: isExecutive ? 0.45 : 0.28,
-        roughness: 0.2,
-        metalness: 0.3,
+        emissiveIntensity: isExecutive ? 0.18 : 0.1,
+        roughness: 0.34,
+        metalness: 0.45,
         toneMapped: false,
       }),
     [isExecutive]
@@ -134,13 +283,13 @@ function CubiclePartitionShell({
           <boxGeometry args={[width + 0.04, 0.06, 0.12]} />
           <meshStandardMaterial color={frameColor} metalness={0.85} roughness={0.26} />
         </mesh>
-        {/* Top LED Rim Accent Strip */}
-        <mesh position={[0, height + 0.034, 0]} material={sharedEdgeMat}>
-          <boxGeometry args={[width - 0.08, 0.026, 0.05]} />
+        {/* Refined Top Architectural Accent Trim */}
+        <mesh position={[0, height + 0.032, 0]} material={sharedEdgeMat}>
+          <boxGeometry args={[width - 0.12, 0.014, 0.028]} />
         </mesh>
-        {/* Inner baseboard LED Accent Strip */}
-        <mesh position={[0, 0.055, 0.068]} material={sharedEdgeMat}>
-          <boxGeometry args={[width - 0.16, 0.022, 0.018]} />
+        {/* Subtle Inner Baseboard Accent Trim */}
+        <mesh position={[0, 0.05, 0.064]} material={sharedEdgeMat}>
+          <boxGeometry args={[width - 0.2, 0.012, 0.012]} />
         </mesh>
       </group>
 
@@ -172,13 +321,13 @@ function CubiclePartitionShell({
               <boxGeometry args={[0.12, 0.06, depth + 0.04]} />
               <meshStandardMaterial color={frameColor} metalness={0.85} roughness={0.26} />
             </mesh>
-            {/* Top LED Rim Accent Strip */}
-            <mesh position={[0, height + 0.034, 0]} material={sharedEdgeMat}>
-              <boxGeometry args={[0.05, 0.026, depth - 0.08]} />
+            {/* Refined Top Architectural Accent Trim */}
+            <mesh position={[0, height + 0.032, 0]} material={sharedEdgeMat}>
+              <boxGeometry args={[0.028, 0.014, depth - 0.12]} />
             </mesh>
-            {/* Inner baseboard LED Strip */}
-            <mesh position={[inward * 0.068, 0.055, 0]} material={sharedEdgeMat}>
-              <boxGeometry args={[0.018, 0.022, depth - 0.18]} />
+            {/* Subtle Inner Baseboard Trim */}
+            <mesh position={[inward * 0.064, 0.05, 0]} material={sharedEdgeMat}>
+              <boxGeometry args={[0.012, 0.012, depth - 0.22]} />
             </mesh>
           </group>
         );
@@ -212,16 +361,16 @@ function CubiclePartitionShell({
               <boxGeometry args={[frontReturnW + 0.04, 0.06, 0.12]} />
               <meshStandardMaterial color={frameColor} metalness={0.85} roughness={0.26} />
             </mesh>
-            <mesh position={[rx, height + 0.034, halfD]} material={sharedEdgeMat}>
-              <boxGeometry args={[frontReturnW - 0.04, 0.026, 0.05]} />
+            <mesh position={[rx, height + 0.032, halfD]} material={sharedEdgeMat}>
+              <boxGeometry args={[frontReturnW - 0.08, 0.014, 0.028]} />
             </mesh>
-            {/* Entrance Mullion Post + Vertical LED Edge Accent */}
+            {/* Entrance Mullion Post + Refined Vertical Accent Trim */}
             <mesh position={[postX, height * 0.5, halfD]} castShadow>
               <boxGeometry args={[0.09, height, 0.11]} />
               <meshStandardMaterial color={frameColor} metalness={0.88} roughness={0.24} />
             </mesh>
-            <mesh position={[postX, height * 0.5, halfD + 0.06]} material={sharedEdgeMat}>
-              <boxGeometry args={[0.026, height - 0.12, 0.018]} />
+            <mesh position={[postX, height * 0.5, halfD + 0.058]} material={sharedEdgeMat}>
+              <boxGeometry args={[0.014, height - 0.16, 0.012]} />
             </mesh>
           </group>
         );
@@ -242,7 +391,466 @@ function CubiclePartitionShell({
 
       {/* Subtle Open Entrance Floor Threshold Accent Bar */}
       <mesh position={[0, 0.03, halfD]} material={sharedEdgeMat}>
-        <boxGeometry args={[openFrontWidth - 0.18, 0.012, 0.045]} />
+        <boxGeometry args={[openFrontWidth - 0.24, 0.008, 0.028]} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Sleek overhead architectural pendant bar lamp casting a soft downward light pool onto the desk & avatar */
+function CubicleOverheadLamp({
+  isExecutive,
+  isLightTheme,
+  visualState,
+}: {
+  isExecutive: boolean;
+  isLightTheme: boolean;
+  visualState: AgentVisualState;
+}) {
+  const pointLightRef = useRef<THREE.PointLight>(null);
+  const diffuserMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const poolMatRef = useRef<THREE.MeshBasicMaterial>(null);
+
+  const barLength = isExecutive ? 2.15 : 1.55;
+  const lampY = isExecutive ? 2.66 : 2.42;
+  const lampZ = isExecutive ? -0.22 : -0.14;
+  const rodHeight = 0.56;
+  const rodX = barLength * 0.34;
+  const housingColor = isLightTheme ? '#475569' : '#1e293b';
+
+  const targetColor = useMemo(() => new THREE.Color(), []);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    const isWorking = visualState === 'streaming';
+    const isApproval = visualState === 'approval';
+    const isError = visualState === 'error';
+
+    let targetIntensity = isExecutive ? 1.15 : 0.9;
+    let targetEmissive = 0.55;
+    let targetPoolOpacity = 0.035;
+
+    if (isWorking) {
+      targetColor.set('#e0f7ff');
+      targetIntensity = (isExecutive ? 3.2 : 2.5) + Math.sin(t * 2.6) * 0.18;
+      targetEmissive = 1.65 + Math.sin(t * 2.6) * 0.12;
+      targetPoolOpacity = 0.095;
+    } else if (isApproval) {
+      targetColor.set('#fbbf24');
+      targetIntensity = (isExecutive ? 2.85 : 2.25) + Math.sin(t * 4.2) * 0.35;
+      targetEmissive = 1.55 + Math.sin(t * 4.2) * 0.2;
+      targetPoolOpacity = 0.11;
+    } else if (isError) {
+      targetColor.set('#f87171');
+      targetIntensity = isExecutive ? 2.3 : 1.85;
+      targetEmissive = 1.35;
+      targetPoolOpacity = 0.085;
+    } else {
+      targetColor.set(isLightTheme ? '#fffbeb' : '#dbeafe');
+    }
+
+    if (pointLightRef.current) {
+      pointLightRef.current.color.lerp(targetColor, 0.1);
+      pointLightRef.current.intensity = THREE.MathUtils.lerp(pointLightRef.current.intensity, targetIntensity, 0.1);
+    }
+    if (diffuserMatRef.current) {
+      diffuserMatRef.current.color.lerp(targetColor, 0.1);
+      diffuserMatRef.current.emissive.lerp(targetColor, 0.1);
+      diffuserMatRef.current.emissiveIntensity = THREE.MathUtils.lerp(
+        diffuserMatRef.current.emissiveIntensity,
+        targetEmissive,
+        0.1
+      );
+    }
+    if (poolMatRef.current) {
+      poolMatRef.current.color.lerp(targetColor, 0.1);
+      poolMatRef.current.opacity = THREE.MathUtils.lerp(poolMatRef.current.opacity, targetPoolOpacity, 0.1);
+    }
+  });
+
+  return (
+    <group>
+      <group position={[0, lampY, lampZ]}>
+        {/* Twin slender brushed-metal suspension rods */}
+        {[-rodX, rodX].map((rx, idx) => (
+          <group key={idx} position={[rx, rodHeight * 0.5, 0]}>
+            <mesh>
+              <cylinderGeometry args={[0.012, 0.012, rodHeight, 8]} />
+              <meshStandardMaterial color={housingColor} metalness={0.9} roughness={0.22} />
+            </mesh>
+            <mesh position={[0, rodHeight * 0.5, 0]}>
+              <cylinderGeometry args={[0.036, 0.036, 0.025, 10]} />
+              <meshStandardMaterial color={housingColor} metalness={0.88} roughness={0.26} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Sleek anodized pendant bar housing */}
+        <mesh castShadow>
+          <boxGeometry args={[barLength, 0.055, 0.13]} />
+          <meshStandardMaterial color={housingColor} metalness={0.88} roughness={0.24} />
+        </mesh>
+        {/* Top architectural trim bevel */}
+        <mesh position={[0, 0.03, 0]}>
+          <boxGeometry args={[barLength - 0.08, 0.012, 0.09]} />
+          <meshStandardMaterial color={isLightTheme ? '#94a3b8' : '#334155'} metalness={0.9} roughness={0.2} />
+        </mesh>
+        {/* Downward recessed glowing diffuser lens */}
+        <mesh position={[0, -0.029, 0]}>
+          <boxGeometry args={[barLength - 0.1, 0.01, 0.085]} />
+          <meshStandardMaterial
+            ref={diffuserMatRef}
+            color="#fffbeb"
+            emissive="#fffbeb"
+            emissiveIntensity={0.6}
+            toneMapped={false}
+          />
+        </mesh>
+
+        {/* Downward light pool casting onto desk, monitors & seated avatar */}
+        <pointLight
+          ref={pointLightRef}
+          position={[0, -0.18, 0]}
+          color="#fffbeb"
+          intensity={isExecutive ? 1.15 : 0.9}
+          distance={isExecutive ? 5.2 : 4.1}
+          decay={1.85}
+        />
+      </group>
+
+      {/* Subtle soft light pool halo on the cubicle floor around the desk/seat */}
+      <mesh position={[0, 0.031, lampZ]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[isExecutive ? 1.65 : 1.18, 28]} />
+        <meshBasicMaterial
+          ref={poolMatRef}
+          color="#fffbeb"
+          transparent
+          opacity={0.035}
+          depthWrite={false}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+/** Curved 3-segment monitor with subtle animated screen glow */
+function CurvedMonitorAssembly({
+  width,
+  height,
+  screenColor,
+  baseIntensity,
+  isActive,
+  isApproval,
+  phaseOffset = 0,
+}: {
+  width: number;
+  height: number;
+  screenColor: string;
+  baseIntensity: number;
+  isActive: boolean;
+  isApproval: boolean;
+  phaseOffset?: number;
+}) {
+  const centerMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const leftMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const rightMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime + phaseOffset;
+    const pulse = isActive
+      ? 0.18 * Math.sin(t * 3.1)
+      : isApproval
+        ? 0.22 * Math.sin(t * 4.4)
+        : 0.05 * Math.sin(t * 1.2);
+    const val = Math.max(0.35, baseIntensity + pulse);
+    if (centerMatRef.current) centerMatRef.current.emissiveIntensity = val;
+    if (leftMatRef.current) leftMatRef.current.emissiveIntensity = val * 0.94;
+    if (rightMatRef.current) rightMatRef.current.emissiveIntensity = val * 0.94;
+  });
+
+  const centerW = width * 0.48;
+  const wingW = width * 0.28;
+  const wingAngle = 0.22;
+  const wingOffsetX = centerW * 0.5 + (wingW * 0.5) * Math.cos(wingAngle) - 0.01;
+  const wingOffsetZ = (wingW * 0.5) * Math.sin(wingAngle);
+
+  return (
+    <group>
+      {/* Articulated monitor arm & base */}
+      <mesh position={[0, -height * 0.52, -0.04]}>
+        <boxGeometry args={[0.05, height * 0.72, 0.045]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.88} roughness={0.22} />
+      </mesh>
+      <mesh position={[0, -height * 0.86, -0.02]}>
+        <boxGeometry args={[0.16, 0.02, 0.12]} />
+        <meshStandardMaterial color="#334155" metalness={0.9} roughness={0.24} />
+      </mesh>
+
+      {/* Center panel */}
+      <mesh castShadow>
+        <boxGeometry args={[centerW, height, 0.028]} />
+        <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
+      </mesh>
+      <mesh position={[0, 0, 0.016]}>
+        <planeGeometry args={[centerW - 0.03, height - 0.04]} />
+        <meshStandardMaterial
+          ref={centerMatRef}
+          color={screenColor}
+          emissive={screenColor}
+          emissiveIntensity={baseIntensity}
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* Left curved wing */}
+      <group position={[-wingOffsetX, 0, wingOffsetZ]} rotation={[0, wingAngle, 0]}>
+        <mesh castShadow>
+          <boxGeometry args={[wingW, height, 0.028]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
+        </mesh>
+        <mesh position={[0, 0, 0.016]}>
+          <planeGeometry args={[wingW - 0.02, height - 0.04]} />
+          <meshStandardMaterial
+            ref={leftMatRef}
+            color={screenColor}
+            emissive={screenColor}
+            emissiveIntensity={baseIntensity * 0.94}
+            toneMapped={false}
+          />
+        </mesh>
+      </group>
+
+      {/* Right curved wing */}
+      <group position={[wingOffsetX, 0, wingOffsetZ]} rotation={[0, -wingAngle, 0]}>
+        <mesh castShadow>
+          <boxGeometry args={[wingW, height, 0.028]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
+        </mesh>
+        <mesh position={[0, 0, 0.016]}>
+          <planeGeometry args={[wingW - 0.02, height - 0.04]} />
+          <meshStandardMaterial
+            ref={rightMatRef}
+            color={screenColor}
+            emissive={screenColor}
+            emissiveIntensity={baseIntensity * 0.94}
+            toneMapped={false}
+          />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** Grounded desk task lamp, coffee mug, and under-desk cable tray props */
+function DeskTaskLamp({
+  position,
+  isLightTheme,
+  isActive,
+}: {
+  position: [number, number, number];
+  isLightTheme: boolean;
+  isActive: boolean;
+}) {
+  const metal = isLightTheme ? '#475569' : '#334155';
+  return (
+    <group position={position}>
+      {/* Weighted base */}
+      <mesh position={[0, 0.012, 0]} castShadow>
+        <cylinderGeometry args={[0.075, 0.085, 0.024, 14]} />
+        <meshStandardMaterial color={metal} metalness={0.88} roughness={0.26} />
+      </mesh>
+      {/* Lower angled arm */}
+      <mesh position={[0, 0.14, -0.02]} rotation={[0.18, 0, 0]} castShadow>
+        <cylinderGeometry args={[0.012, 0.014, 0.26, 8]} />
+        <meshStandardMaterial color={metal} metalness={0.9} roughness={0.22} />
+      </mesh>
+      {/* Upper cantilevered arm */}
+      <mesh position={[0.04, 0.28, 0.04]} rotation={[-0.45, 0, -0.25]} castShadow>
+        <cylinderGeometry args={[0.01, 0.012, 0.2, 8]} />
+        <meshStandardMaterial color={metal} metalness={0.9} roughness={0.22} />
+      </mesh>
+      {/* Sleek linear lamp head */}
+      <mesh position={[0.08, 0.34, 0.08]} rotation={[0.25, -0.35, 0]} castShadow>
+        <boxGeometry args={[0.18, 0.022, 0.045]} />
+        <meshStandardMaterial color="#0f172a" metalness={0.86} roughness={0.24} />
+      </mesh>
+      {/* Warm task light lens */}
+      <mesh position={[0.08, 0.328, 0.08]} rotation={[0.25, -0.35, 0]}>
+        <boxGeometry args={[0.15, 0.008, 0.03]} />
+        <meshStandardMaterial
+          color="#fef3c7"
+          emissive="#fde68a"
+          emissiveIntensity={isActive ? 1.45 : 0.75}
+          toneMapped={false}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+function CoffeeMugProp({
+  position,
+  isLightTheme,
+}: {
+  position: [number, number, number];
+  isLightTheme: boolean;
+}) {
+  const ceramic = isLightTheme ? '#f8fafc' : '#e2e8f0';
+  return (
+    <group position={position}>
+      {/* Mug body */}
+      <mesh position={[0, 0.048, 0]} castShadow>
+        <cylinderGeometry args={[0.04, 0.036, 0.096, 14]} />
+        <meshStandardMaterial color={ceramic} roughness={0.32} metalness={0.05} />
+      </mesh>
+      {/* Dark coffee fill */}
+      <mesh position={[0, 0.092, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.034, 12]} />
+        <meshStandardMaterial color="#2c1810" roughness={0.25} />
+      </mesh>
+      {/* Handle */}
+      <mesh position={[0.042, 0.05, 0]} rotation={[0, 0, -Math.PI / 2]}>
+        <torusGeometry args={[0.022, 0.006, 8, 14, Math.PI]} />
+        <meshStandardMaterial color={ceramic} roughness={0.32} metalness={0.05} />
+      </mesh>
+    </group>
+  );
+}
+
+function UnderDeskCableTray({
+  position,
+  width,
+  heightToFloor = 0.64,
+  isLightTheme,
+}: {
+  position: [number, number, number];
+  width: number;
+  heightToFloor?: number;
+  isLightTheme: boolean;
+}) {
+  const trayColor = isLightTheme ? '#334155' : '#0f172a';
+  return (
+    <group position={position}>
+      {/* Horizontal anodized cable trough */}
+      <mesh castShadow>
+        <boxGeometry args={[width, 0.065, 0.11]} />
+        <meshStandardMaterial color={trayColor} metalness={0.82} roughness={0.34} />
+      </mesh>
+      {/* Vertical articulated cable spine down to floor pad */}
+      <mesh position={[width * 0.32, -heightToFloor * 0.5, 0.02]}>
+        <cylinderGeometry args={[0.022, 0.028, heightToFloor, 8]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.35} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Articulated ergonomic office chair grounded on the cubicle floor pad */
+function ArticulatedOfficeChair({
+  position,
+  isLightTheme,
+  accentColor,
+}: {
+  position: [number, number, number];
+  isLightTheme: boolean;
+  accentColor: string;
+}) {
+  const baseMetal = isLightTheme ? '#475569' : '#334155';
+  const fabric = isLightTheme ? '#334155' : '#182234';
+  return (
+    <group position={position}>
+      {/* 5-star caster base */}
+      {[0, 1, 2, 3, 4].map((i) => {
+        const ang = (i * Math.PI * 2) / 5;
+        return (
+          <group key={i} rotation={[0, ang, 0]}>
+            <mesh position={[0, 0.055, 0.14]} rotation={[0.12, 0, 0]}>
+              <boxGeometry args={[0.036, 0.024, 0.28]} />
+              <meshStandardMaterial color={baseMetal} metalness={0.88} roughness={0.24} />
+            </mesh>
+            <mesh position={[0, 0.028, 0.26]}>
+              <cylinderGeometry args={[0.024, 0.024, 0.022, 10]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.7} />
+            </mesh>
+          </group>
+        );
+      })}
+      {/* Pneumatic cylinder */}
+      <mesh position={[0, 0.23, 0]}>
+        <cylinderGeometry args={[0.03, 0.036, 0.34, 10]} />
+        <meshStandardMaterial color={baseMetal} metalness={0.9} roughness={0.2} />
+      </mesh>
+      {/* Contoured seat cushion */}
+      <mesh position={[0, 0.41, 0.02]} castShadow>
+        <boxGeometry args={[0.48, 0.065, 0.46]} />
+        <meshStandardMaterial color={fabric} roughness={0.74} />
+      </mesh>
+      {/* Twin armrests */}
+      {[-0.26, 0.26].map((ax, idx) => (
+        <group key={idx} position={[ax, 0.52, 0]}>
+          <mesh position={[0, -0.05, 0]}>
+            <boxGeometry args={[0.032, 0.14, 0.04]} />
+            <meshStandardMaterial color={baseMetal} metalness={0.86} roughness={0.26} />
+          </mesh>
+          <mesh position={[0, 0.03, 0.02]} castShadow>
+            <boxGeometry args={[0.055, 0.026, 0.24]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.62} />
+          </mesh>
+        </group>
+      ))}
+      {/* Backrest spine + mesh frame + headrest */}
+      <mesh position={[0, 0.68, -0.22]} rotation={[-0.08, 0, 0]} castShadow>
+        <boxGeometry args={[0.44, 0.54, 0.055]} />
+        <meshStandardMaterial color={fabric} roughness={0.72} />
+      </mesh>
+      <mesh position={[0, 0.99, -0.24]} rotation={[0.08, 0, 0]} castShadow>
+        <boxGeometry args={[0.26, 0.12, 0.045]} />
+        <meshStandardMaterial color={fabric} roughness={0.68} />
+      </mesh>
+      {/* Subtle lumbar accent stripe */}
+      <mesh position={[0, 0.64, -0.252]}>
+        <boxGeometry args={[0.28, 0.025, 0.01]} />
+        <meshStandardMaterial color={accentColor} emissive={accentColor} emissiveIntensity={0.35} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Compact grounded corner planter for cubicle interiors */
+function CubicleCornerPlanter({
+  position,
+  isLightTheme,
+  scale = 1,
+}: {
+  position: [number, number, number];
+  isLightTheme: boolean;
+  scale?: number;
+}) {
+  return (
+    <group position={position} scale={scale}>
+      <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.2, 0.16, 0.4, 12]} />
+        <meshStandardMaterial color={isLightTheme ? '#f1f5f9' : '#263042'} roughness={0.64} metalness={0.12} />
+      </mesh>
+      <mesh position={[0, 0.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.18, 12]} />
+        <meshStandardMaterial color="#3b2c20" roughness={0.95} />
+      </mesh>
+      <mesh position={[0, 0.58, 0]} castShadow>
+        <cylinderGeometry args={[0.022, 0.032, 0.38, 8]} />
+        <meshStandardMaterial color="#5c4033" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 0.82, 0]} castShadow>
+        <dodecahedronGeometry args={[0.24, 1]} />
+        <meshStandardMaterial color="#15803d" roughness={0.74} />
+      </mesh>
+      <mesh position={[0.11, 0.72, 0.08]} castShadow>
+        <dodecahedronGeometry args={[0.15, 0]} />
+        <meshStandardMaterial color="#16a34a" roughness={0.72} />
+      </mesh>
+      <mesh position={[-0.11, 0.74, -0.07]} castShadow>
+        <dodecahedronGeometry args={[0.16, 0]} />
+        <meshStandardMaterial color="#166534" roughness={0.76} />
       </mesh>
     </group>
   );
@@ -302,31 +910,23 @@ function ExecutiveCommandDesk({
         [0.18, 1.09, 0.28, 0.18],
       ].map(([mx, my, mz, ry], idx) => (
         <group key={idx} position={[mx, my, mz]} rotation={[0, ry + Math.PI, 0]}>
-          <mesh position={[0, -0.17, -0.03]}>
-            <boxGeometry args={[0.06, 0.28, 0.05]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.88} roughness={0.22} />
-          </mesh>
-          <mesh castShadow>
-            <boxGeometry args={[0.72, 0.38, 0.032]} />
-            <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
-          </mesh>
-          {/* Screen facing Overseer */}
-          <mesh position={[0, 0, 0.019]}>
-            <planeGeometry args={[0.66, 0.32]} />
-            <meshStandardMaterial
-              color={idx === 0 ? screenColor : '#f59e0b'}
-              emissive={idx === 0 ? screenColor : '#f59e0b'}
-              emissiveIntensity={screenIntensity}
-              toneMapped={false}
-            />
-          </mesh>
-          {/* Subtle aluminum back accent strip visible from front entrance */}
-          <mesh position={[0, 0, -0.019]} rotation={[0, Math.PI, 0]}>
-            <planeGeometry args={[0.42, 0.025]} />
-            <meshStandardMaterial color={screenColor} emissive={screenColor} emissiveIntensity={0.85} toneMapped={false} />
-          </mesh>
+          <CurvedMonitorAssembly
+            width={0.76}
+            height={0.36}
+            screenColor={idx === 0 ? screenColor : '#f59e0b'}
+            baseIntensity={screenIntensity}
+            isActive={isActive}
+            isApproval={isApproval}
+            phaseOffset={idx * 1.4}
+          />
         </group>
       ))}
+      {/* Grounded desk task lamp, coffee mug, and under-desk cable tray */}
+      <DeskTaskLamp position={[-1.02, 0.798, 0.26]} isLightTheme={isLightTheme} isActive={isActive || isApproval} />
+      <CoffeeMugProp position={[-0.86, 0.798, -0.08]} isLightTheme={isLightTheme} />
+      <UnderDeskCableTray position={[-0.18, 0.64, 0.42]} width={1.45} heightToFloor={0.62} isLightTheme={isLightTheme} />
+      {/* Articulated executive office chair at Overseer seat */}
+      <ArticulatedOfficeChair position={[-0.18, 0.028, -0.73]} isLightTheme={isLightTheme} accentColor={screenColor} />
       {/* Side console tablet on L-return */}
       <group position={[0.92, 0.85, -0.58]} rotation={[-0.45, -Math.PI / 2, 0]}>
         <mesh castShadow>
@@ -375,32 +975,30 @@ function SpecialistDesk({
         <boxGeometry args={[1.56, 0.56, 0.04]} />
         <meshStandardMaterial color={frame} metalness={0.76} roughness={0.34} />
       </mesh>
-      {/* Dual monitors facing specialist seated at z = -0.56 */}
+      {/* Dual curved monitors facing specialist seated at z = -0.56 */}
       {[-0.36, 0.36].map((mx, idx) => (
         <group key={idx} position={[mx, 1.07, 0.18]} rotation={[0, (idx === 0 ? -0.15 : 0.15) + Math.PI, 0]}>
-          <mesh position={[0, -0.16, -0.02]}>
-            <boxGeometry args={[0.05, 0.25, 0.04]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.86} roughness={0.24} />
-          </mesh>
-          <mesh castShadow>
-            <boxGeometry args={[0.58, 0.34, 0.028]} />
-            <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
-          </mesh>
-          <mesh position={[0, 0, 0.017]}>
-            <planeGeometry args={[0.52, 0.28]} />
-            <meshStandardMaterial
-              color={idx === 0 ? screenColor : '#f59e0b'}
-              emissive={idx === 0 ? screenColor : '#f59e0b'}
-              emissiveIntensity={screenIntensity}
-              toneMapped={false}
-            />
-          </mesh>
+          <CurvedMonitorAssembly
+            width={0.62}
+            height={0.32}
+            screenColor={idx === 0 ? screenColor : '#f59e0b'}
+            baseIntensity={screenIntensity}
+            isActive={isActive}
+            isApproval={isApproval}
+            phaseOffset={idx * 1.1}
+          />
         </group>
       ))}
       <mesh position={[0, 0.798, -0.12]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[0.74, 0.26]} />
         <meshStandardMaterial color="#111827" roughness={0.85} />
       </mesh>
+      {/* Grounded desk task lamp, coffee mug, and under-desk cable tray */}
+      <DeskTaskLamp position={[-0.72, 0.793, 0.16]} isLightTheme={isLightTheme} isActive={isActive || isApproval} />
+      <CoffeeMugProp position={[0.64, 0.793, -0.14]} isLightTheme={isLightTheme} />
+      <UnderDeskCableTray position={[0, 0.63, 0.27]} width={1.2} heightToFloor={0.6} isLightTheme={isLightTheme} />
+      {/* Articulated office chair at specialist seat */}
+      <ArticulatedOfficeChair position={[0, 0.028, -0.74]} isLightTheme={isLightTheme} accentColor={screenColor} />
     </group>
   );
 }
@@ -446,6 +1044,10 @@ export function AgentPod({
   const isActive = agent.visualState === 'streaming';
   const isApproval = agent.visualState === 'approval';
 
+  const hasMeaningfulTransit = isMeaningfulCorridorTransit(transit, position, transitTargetPos);
+  const effectiveTransit = hasMeaningfulTransit ? transit : undefined;
+  const effectiveTransitTargetPos = hasMeaningfulTransit ? transitTargetPos : undefined;
+
   // Specialist cubicles face cleanly toward the Central Executive Cubicle; Overseer faces +Z (front camera)
   const cubicleYaw = useMemo(() => {
     if (isExecutive) return 0;
@@ -464,7 +1066,7 @@ export function AgentPod({
     ];
   }, [cubicleYaw, localSeat[0], localSeat[1]]);
 
-  // Animate Cubicle Rim & Partition Edge Accent Lighting based on live agent state
+  // Animate refined architectural partition trim based on live agent state (toned down so overhead lamp & desk glow lead)
   useFrame((state) => {
     const mat = edgeMatRef.current;
     if (!mat) return;
@@ -474,20 +1076,20 @@ export function AgentPod({
       _workColor.copy(COLOR_CYAN).lerp(COLOR_EMERALD, mix);
       mat.color.copy(_workColor);
       mat.emissive.copy(_workColor);
-      mat.emissiveIntensity = 1.4 + Math.sin(t * 4.2 + position[2] * 0.3) * 0.55;
+      mat.emissiveIntensity = 0.48 + Math.sin(t * 3.6 + position[2] * 0.3) * 0.14;
     } else if (agent.visualState === 'approval') {
       mat.color.copy(COLOR_AMBER);
       mat.emissive.copy(COLOR_AMBER);
-      mat.emissiveIntensity = 1.45 + Math.sin(t * 5.8) * 0.65;
+      mat.emissiveIntensity = 0.58 + Math.sin(t * 5.2) * 0.18;
     } else if (agent.visualState === 'error') {
       mat.color.copy(COLOR_CRIMSON);
       mat.emissive.copy(COLOR_CRIMSON);
-      mat.emissiveIntensity = 1.8;
+      mat.emissiveIntensity = 0.72;
     } else {
       const baseCol = selected || isExecutive ? COLOR_IDLE_EXEC : COLOR_IDLE_SPEC;
       mat.color.copy(baseCol);
       mat.emissive.copy(baseCol);
-      mat.emissiveIntensity = selected ? 0.85 : isExecutive ? 0.45 : 0.26;
+      mat.emissiveIntensity = selected ? 0.38 : isExecutive ? 0.18 : 0.1;
     }
   });
 
@@ -518,6 +1120,9 @@ export function AgentPod({
               isApproval={isApproval}
             />
             <ExecutiveFloorCrest isLightTheme={isLightTheme} />
+            <CubicleCornerPlanter position={[-2.02, 0.028, -1.82]} isLightTheme={isLightTheme} scale={1.15} />
+            <CubicleCornerPlanter position={[2.02, 0.028, -1.82]} isLightTheme={isLightTheme} scale={1.05} />
+            <CubicleOverheadLamp isExecutive isLightTheme={isLightTheme} visualState={agent.visualState} />
           </>
         ) : (
           <>
@@ -535,6 +1140,8 @@ export function AgentPod({
               isActive={isActive}
               isApproval={isApproval}
             />
+            <CubicleCornerPlanter position={[-1.34, 0.028, -1.18]} isLightTheme={isLightTheme} scale={0.92} />
+            <CubicleOverheadLamp isExecutive={false} isLightTheme={isLightTheme} visualState={agent.visualState} />
           </>
         )}
       </group>
@@ -547,14 +1154,23 @@ export function AgentPod({
         homePos={position}
         visualState={agent.visualState}
         lastCompletedAt={agent.lastCompletedAt}
-        transit={transit}
-        targetPos={transitTargetPos}
+        transit={effectiveTransit}
+        targetPos={effectiveTransitTargetPos}
         seatOffset={worldSeatOffset}
         seatRotationY={cubicleYaw}
       />
 
+      {/* Physical 3D dossier handoff + doorway transfer ring during meaningful corridor dispatches */}
+      {effectiveTransit && effectiveTransitTargetPos && (
+        <DossierHandoffRunner
+          homePos={position}
+          targetPos={effectiveTransitTargetPos}
+          transit={effectiveTransit}
+        />
+      )}
+
       {/* Crisp High-Contrast Floating Workstation Nameplate (strictly beneath HUD drawers) */}
-      <Html position={[0, isExecutive ? 2.48 : 2.28, 0]} center distanceFactor={15} zIndexRange={[8, 0]}>
+      <Html position={[0, isExecutive ? 2.92 : 2.66, 0]} center distanceFactor={15} zIndexRange={[8, 0]}>
         {(() => {
           const arch = resolveAvatarArchetype(agent.avatarId, agent.agentId);
           const st = statusDisplayLabel(agent.visualState);

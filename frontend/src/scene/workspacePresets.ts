@@ -1,4 +1,5 @@
 import type { FurnitureItem, WorkspacePresetId } from '../types/cerberus';
+import type { ExtendedThemeId } from './themes';
 
 export interface FloorZoneDef {
   id: string;
@@ -15,6 +16,7 @@ export interface WorkspacePresetMeta {
   label: string;
   description: string;
   featured?: boolean;
+  recommendedTheme?: ExtendedThemeId;
   zones: FloorZoneDef[];
   items: FurnitureItem[];
 }
@@ -73,6 +75,7 @@ export const WORKSPACE_PRESETS: Record<WorkspacePresetId, WorkspacePresetMeta> =
     label: 'Department Cubicles',
     description: 'Glass-partitioned modular cubicles with doorway openings, zone headers & dedicated department bays.',
     featured: true,
+    recommendedTheme: 'blueprint-studio',
     zones: DEPARTMENT_ZONES,
     items: [
       // AUDIT CUBICLE (NW) — glass partitions + doorway facing center + inward-facing desk
@@ -111,6 +114,7 @@ export const WORKSPACE_PRESETS: Record<WorkspacePresetId, WorkspacePresetMeta> =
     id: 'executive-suite',
     label: 'Executive Command Suite',
     description: 'Central strategy suite with glass-walled executive rooms, dual-monitor desks, server vault & planters.',
+    recommendedTheme: 'obsidian-gold',
     zones: [
       DEPARTMENT_ZONES[0],
       {
@@ -136,12 +140,15 @@ export const WORKSPACE_PRESETS: Record<WorkspacePresetId, WorkspacePresetMeta> =
       { id: 'exec-plant-1', kind: 'planter', x: -11, z: 9, rotation: 0, label: 'Ficus Planter' },
       { id: 'exec-plant-2', kind: 'planter', x: 12, z: -11, rotation: 0, label: 'Olive Planter' },
       { id: 'exec-plant-3', kind: 'planter', x: 12, z: 9, rotation: 0, label: 'Palm Planter' },
+      { id: 'exec-accent-w', kind: 'floor_accent', x: -5, z: 0, rotation: 0, label: 'West Floor Channel' },
+      { id: 'exec-accent-e', kind: 'floor_accent', x: 5, z: 0, rotation: 0, label: 'East Floor Channel' },
     ],
   },
   'high-density-ops': {
     id: 'high-density-ops',
     label: 'High-Density Ops Pod',
     description: 'Tactical trading-floor cluster with 6 inward-facing workstations, twin server banks & holo table.',
+    recommendedTheme: 'cyber-foundry',
     zones: [
       DEPARTMENT_ZONES[0],
       {
@@ -178,12 +185,15 @@ export const WORKSPACE_PRESETS: Record<WorkspacePresetId, WorkspacePresetMeta> =
       { id: 'ops-holo-1', kind: 'holo_table', x: 0, z: -11, rotation: 0, label: 'Tactical Holo' },
       { id: 'ops-div-1', kind: 'divider', x: -7, z: 9, rotation: 0, label: 'Acoustic Baffle' },
       { id: 'ops-div-2', kind: 'divider', x: 7, z: 9, rotation: 0, label: 'Acoustic Baffle' },
+      { id: 'ops-accent-w', kind: 'floor_accent', x: -5, z: 0, rotation: 0, label: 'West Floor Channel' },
+      { id: 'ops-accent-e', kind: 'floor_accent', x: 5, z: 0, rotation: 0, label: 'East Floor Channel' },
     ],
   },
   'minimalist-zen': {
     id: 'minimalist-zen',
     label: 'Minimalist Zen Studio',
     description: 'Open architectural gallery with inward-facing focal desks, serene greenery & wide sightlines.',
+    recommendedTheme: 'nordic-oak',
     zones: [DEPARTMENT_ZONES[0]],
     items: [
       { id: 'zen-table-1', kind: 'strategy_table', x: 0, z: -11, rotation: 0, label: 'Atelier Table' },

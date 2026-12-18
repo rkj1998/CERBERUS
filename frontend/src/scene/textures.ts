@@ -19,7 +19,7 @@ function configureRepeat(tex: THREE.CanvasTexture, repeatX: number, repeatY: num
 }
 
 function buildFloorMaps(): { color: THREE.CanvasTexture; roughness: THREE.CanvasTexture } {
-  const size = 512;
+  const size = 1024;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
   colorCanvas.height = size;
@@ -30,62 +30,145 @@ function buildFloorMaps(): { color: THREE.CanvasTexture; roughness: THREE.Canvas
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  // Base dark obsidian deck
-  cCtx.fillStyle = '#080c13';
+  // Deterministic PRNG for consistent PBR surface micro-variation
+  let seed = 9187;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Base architectural deck
+  cCtx.fillStyle = '#090e16';
   cCtx.fillRect(0, 0, size, size);
 
   rCtx.fillStyle = '#5c5c5c'; // ~0.36 base roughness
   rCtx.fillRect(0, 0, size, size);
 
-  // Subtle alternating panel sheen variation (4x4 architectural floor tiles)
+  // 4x4 architectural floor tiles / planked modules with subtle per-tile roughness & tone variation
   const tile = size / 4;
   for (let gx = 0; gx < 4; gx++) {
     for (let gy = 0; gy < 4; gy++) {
+      const tx = gx * tile;
+      const ty = gy * tile;
       const alt = (gx + gy) % 2 === 0;
-      cCtx.fillStyle = alt ? '#0a1019' : '#080d15';
-      cCtx.fillRect(gx * tile + 2, gy * tile + 2, tile - 4, tile - 4);
+      const toneJitter = Math.floor((rand() - 0.5) * 4);
+      const baseR = (alt ? 13 : 10) + toneJitter;
+      const baseG = (alt ? 19 : 15) + toneJitter;
+      const baseB = (alt ? 29 : 23) + toneJitter;
 
-      rCtx.fillStyle = alt ? '#4e4e4e' : '#646464';
-      rCtx.fillRect(gx * tile + 2, gy * tile + 2, tile - 4, tile - 4);
+      cCtx.fillStyle = `rgb(${baseR},${baseG},${baseB})`;
+      cCtx.fillRect(tx + 3, ty + 3, tile - 6, tile - 6);
 
-      // Fine brushed micro-grain inside each panel
-      for (let i = 0; i < 36; i++) {
-        const y = gy * tile + 3 + ((i * 19 + gx * 11) % (tile - 6));
-        rCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
-        rCtx.fillRect(gx * tile + 3, y, tile - 6, 1);
+      // Subtle per-tile roughness variation
+      const roughBase = (alt ? 78 : 98) + Math.floor((rand() - 0.5) * 14);
+      rCtx.fillStyle = `rgb(${roughBase},${roughBase},${roughBase})`;
+      rCtx.fillRect(tx + 3, ty + 3, tile - 6, tile - 6);
+
+      // Fine brushed / grained plank micro-streaks inside each tile
+      const horizontalGrain = (gx + gy) % 2 === 0;
+      for (let i = 0; i < 64; i++) {
+        const offset = 5 + Math.floor(rand() * (tile - 10));
+        const len = 24 + Math.floor(rand() * (tile - 34));
+        const start = 5 + Math.floor(rand() * (tile - len - 6));
+        const bright = rand() > 0.5;
+
+        rCtx.fillStyle = bright ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.055)';
+        cCtx.fillStyle = bright ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.025)';
+        if (horizontalGrain) {
+          rCtx.fillRect(tx + start, ty + offset, len, 1);
+          cCtx.fillRect(tx + start, ty + offset, len, 1);
+        } else {
+          rCtx.fillRect(tx + offset, ty + start, 1, len);
+          cCtx.fillRect(tx + offset, ty + start, 1, len);
+        }
       }
 
-      // Corner rivet / micro-circuit registration dots
-      cCtx.fillStyle = '#1b2940';
-      cCtx.fillRect(gx * tile + 6, gy * tile + 6, 3, 3);
-      cCtx.fillRect((gx + 1) * tile - 9, (gy + 1) * tile - 9, 3, 3);
+      // Subtle secondary plank/sub-panel seam bisecting each tile
+      const mid = tile / 2;
+      cCtx.fillStyle = 'rgba(0,0,0,0.22)';
+      rCtx.fillStyle = '#888888';
+      if (horizontalGrain) {
+        cCtx.fillRect(tx + 4, ty + mid, tile - 8, 1);
+        rCtx.fillRect(tx + 4, ty + mid, tile - 8, 1);
+        cCtx.fillStyle = 'rgba(255,255,255,0.04)';
+        cCtx.fillRect(tx + 4, ty + mid + 1, tile - 8, 1);
+      } else {
+        cCtx.fillRect(tx + mid, ty + 4, 1, tile - 8);
+        rCtx.fillRect(tx + mid, ty + 4, 1, tile - 8);
+        cCtx.fillStyle = 'rgba(255,255,255,0.04)';
+        cCtx.fillRect(tx + mid + 1, ty + 4, 1, tile - 8);
+      }
+
+      // Beveled inner tile chamfer highlight (top/left catch-light, bottom/right shadow)
+      cCtx.fillStyle = 'rgba(180, 210, 245, 0.065)';
+      cCtx.fillRect(tx + 3, ty + 3, tile - 6, 2);
+      cCtx.fillRect(tx + 3, ty + 3, 2, tile - 6);
+
+      cCtx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      cCtx.fillRect(tx + 3, ty + tile - 5, tile - 6, 2);
+      cCtx.fillRect(tx + tile - 5, ty + 3, 2, tile - 6);
+
+      // Polished bevel edge in roughness map
+      rCtx.fillStyle = '#404040';
+      rCtx.fillRect(tx + 3, ty + 3, tile - 6, 2);
+      rCtx.fillRect(tx + 3, ty + 3, 2, tile - 6);
+
+      // Corner rivet / micro-registration dots
+      cCtx.fillStyle = '#24354f';
+      cCtx.fillRect(tx + 10, ty + 10, 3, 3);
+      cCtx.fillRect(tx + tile - 13, ty + 10, 3, 3);
+      cCtx.fillRect(tx + 10, ty + tile - 13, 3, 3);
+      cCtx.fillRect(tx + tile - 13, ty + tile - 13, 3, 3);
     }
   }
 
-  // Etched panel seams
-  cCtx.strokeStyle = '#172234';
-  cCtx.lineWidth = 2;
-  rCtx.strokeStyle = '#9a9a9a'; // rougher inside beveled groove
-  rCtx.lineWidth = 3;
+  // Deep beveled primary tile seams
   for (let i = 0; i <= 4; i++) {
     const p = i * tile;
-    cCtx.beginPath();
-    cCtx.moveTo(p, 0);
-    cCtx.lineTo(p, size);
-    cCtx.moveTo(0, p);
-    cCtx.lineTo(size, p);
-    cCtx.stroke();
+    // Recessed dark groove
+    cCtx.fillStyle = '#05080d';
+    cCtx.fillRect(p - 2, 0, 4, size);
+    cCtx.fillRect(0, p - 2, size, 4);
 
-    rCtx.beginPath();
-    rCtx.moveTo(p, 0);
-    rCtx.lineTo(p, size);
-    rCtx.moveTo(0, p);
-    rCtx.lineTo(size, p);
-    rCtx.stroke();
+    // Rough matte groove interior
+    rCtx.fillStyle = '#adadad';
+    rCtx.fillRect(p - 2, 0, 4, size);
+    rCtx.fillRect(0, p - 2, size, 4);
+
+    // Subtle metallic lip along seam edge
+    cCtx.fillStyle = '#1b283c';
+    cCtx.fillRect(p + 2, 0, 1, size);
+    cCtx.fillRect(0, p + 2, size, 1);
   }
 
-  // Subtle inner hairline sub-grid
-  cCtx.strokeStyle = 'rgba(56, 189, 248, 0.045)';
+  // Inlaid corridor runner strips (metallic dual-track channels with brushed sheen)
+  const runnerPositions = [tile * 0.5, tile * 2.5];
+  for (const rp of runnerPositions) {
+    // Recessed runner bed
+    cCtx.fillStyle = '#0b121c';
+    cCtx.fillRect(0, rp - 10, size, 20);
+    rCtx.fillStyle = '#787878';
+    rCtx.fillRect(0, rp - 10, size, 20);
+
+    // Outer satin metal inlay rails
+    cCtx.fillStyle = '#263954';
+    cCtx.fillRect(0, rp - 8, size, 3);
+    cCtx.fillRect(0, rp + 5, size, 3);
+    rCtx.fillStyle = '#363636'; // smoother brushed metal inlay
+    rCtx.fillRect(0, rp - 8, size, 3);
+    rCtx.fillRect(0, rp + 5, size, 3);
+
+    // Center micro-tread / directional ticks inside runner strip
+    cCtx.fillStyle = 'rgba(148, 197, 255, 0.14)';
+    rCtx.fillStyle = '#484848';
+    for (let x = 8; x < size; x += 24) {
+      cCtx.fillRect(x, rp - 1, 10, 2);
+      rCtx.fillRect(x, rp - 1, 10, 2);
+    }
+  }
+
+  // Subtle architectural sub-grid hairline
+  cCtx.strokeStyle = 'rgba(120, 175, 235, 0.04)';
   cCtx.lineWidth = 1;
   for (let i = 1; i < 8; i += 2) {
     const p = (i * size) / 8;

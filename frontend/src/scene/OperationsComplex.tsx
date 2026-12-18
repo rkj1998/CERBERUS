@@ -50,6 +50,19 @@ function ServerRackMesh({ isLight, accent }: { isLight: boolean; accent: string 
 function ErgonomicDeskMesh({ isLight, accent }: { isLight: boolean; accent: string }) {
   const deskTop = isLight ? '#d6c3a5' : '#263042';
   const frame = isLight ? '#475569' : '#334155';
+  const screenMat0Ref = useRef<THREE.MeshStandardMaterial>(null);
+  const screenMat1Ref = useRef<THREE.MeshStandardMaterial>(null);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    if (screenMat0Ref.current) {
+      screenMat0Ref.current.emissiveIntensity = 1.05 + Math.sin(t * 2.1) * 0.12;
+    }
+    if (screenMat1Ref.current) {
+      screenMat1Ref.current.emissiveIntensity = 0.98 + Math.sin(t * 2.1 + 1.2) * 0.12;
+    }
+  });
+
   return (
     <group>
       {/* Legs */}
@@ -66,45 +79,137 @@ function ErgonomicDeskMesh({ isLight, accent }: { isLight: boolean; accent: stri
         <boxGeometry args={[1.76, 0.07, 0.88]} />
         <meshStandardMaterial color={deskTop} roughness={0.48} metalness={isLight ? 0.08 : 0.42} />
       </mesh>
-      {/* Dual monitors */}
+      {/* Under-desk cable management tray & vertical spine */}
+      <mesh position={[0, 0.64, -0.3]} castShadow>
+        <boxGeometry args={[1.24, 0.065, 0.11]} />
+        <meshStandardMaterial color={isLight ? '#334155' : '#0f172a'} metalness={0.82} roughness={0.34} />
+      </mesh>
+      <mesh position={[0.42, 0.32, -0.32]}>
+        <cylinderGeometry args={[0.022, 0.028, 0.62, 8]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.35} />
+      </mesh>
+      {/* Dual curved monitors with subtle animated screen glow */}
       {[-0.36, 0.36].map((mx, idx) => (
         <group key={idx} position={[mx, 1.12, -0.22]} rotation={[0, idx === 0 ? 0.14 : -0.14, 0]}>
           <mesh position={[0, -0.18, -0.02]}>
-            <boxGeometry args={[0.06, 0.28, 0.05]} />
+            <boxGeometry args={[0.055, 0.28, 0.045]} />
             <meshStandardMaterial color="#1e293b" metalness={0.85} roughness={0.25} />
           </mesh>
+          <mesh position={[0, -0.3, -0.01]}>
+            <boxGeometry args={[0.16, 0.02, 0.12]} />
+            <meshStandardMaterial color="#334155" metalness={0.88} roughness={0.24} />
+          </mesh>
+          {/* Center screen segment */}
           <mesh castShadow>
-            <boxGeometry args={[0.64, 0.38, 0.035]} />
+            <boxGeometry args={[0.34, 0.35, 0.03]} />
             <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
           </mesh>
-          <mesh position={[0, 0, 0.02]}>
-            <planeGeometry args={[0.58, 0.32]} />
+          <mesh position={[0, 0, 0.017]}>
+            <planeGeometry args={[0.3, 0.3]} />
             <meshStandardMaterial
+              ref={idx === 0 ? screenMat0Ref : screenMat1Ref}
               color={idx === 0 ? accent : '#f59e0b'}
               emissive={idx === 0 ? accent : '#f59e0b'}
-              emissiveIntensity={1.15}
+              emissiveIntensity={1.05}
               toneMapped={false}
             />
           </mesh>
+          {/* Left & Right curved monitor wings */}
+          {[-1, 1].map((side) => (
+            <group
+              key={side}
+              position={[side * 0.255, 0, 0.018]}
+              rotation={[0, -side * 0.2, 0]}
+            >
+              <mesh castShadow>
+                <boxGeometry args={[0.18, 0.35, 0.03]} />
+                <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
+              </mesh>
+              <mesh position={[0, 0, 0.017]}>
+                <planeGeometry args={[0.16, 0.3]} />
+                <meshStandardMaterial
+                  color={idx === 0 ? accent : '#f59e0b'}
+                  emissive={idx === 0 ? accent : '#f59e0b'}
+                  emissiveIntensity={0.95}
+                  toneMapped={false}
+                />
+              </mesh>
+            </group>
+          ))}
         </group>
       ))}
+      {/* Grounded desk task lamp */}
+      <group position={[-0.74, 0.815, -0.18]}>
+        <mesh position={[0, 0.012, 0]} castShadow>
+          <cylinderGeometry args={[0.07, 0.08, 0.024, 12]} />
+          <meshStandardMaterial color={frame} metalness={0.88} roughness={0.26} />
+        </mesh>
+        <mesh position={[0, 0.14, -0.02]} rotation={[0.18, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.012, 0.014, 0.25, 8]} />
+          <meshStandardMaterial color={frame} metalness={0.9} roughness={0.22} />
+        </mesh>
+        <mesh position={[0.05, 0.3, 0.05]} rotation={[0.25, -0.3, 0]} castShadow>
+          <boxGeometry args={[0.17, 0.022, 0.045]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.86} roughness={0.24} />
+        </mesh>
+        <mesh position={[0.05, 0.288, 0.05]} rotation={[0.25, -0.3, 0]}>
+          <boxGeometry args={[0.14, 0.008, 0.03]} />
+          <meshStandardMaterial color="#fef3c7" emissive="#fde68a" emissiveIntensity={0.95} toneMapped={false} />
+        </mesh>
+      </group>
+      {/* Grounded coffee mug */}
+      <group position={[0.66, 0.815, 0.14]}>
+        <mesh position={[0, 0.048, 0]} castShadow>
+          <cylinderGeometry args={[0.038, 0.034, 0.095, 12]} />
+          <meshStandardMaterial color={isLight ? '#f8fafc' : '#e2e8f0'} roughness={0.32} />
+        </mesh>
+        <mesh position={[0, 0.092, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.032, 10]} />
+          <meshStandardMaterial color="#2c1810" roughness={0.25} />
+        </mesh>
+      </group>
       {/* Keyboard mat */}
       <mesh position={[0, 0.822, 0.14]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[0.76, 0.28]} />
         <meshStandardMaterial color="#111827" roughness={0.8} />
       </mesh>
-      {/* Matching ergonomic chair tucked in front */}
-      <group position={[0, 0, 0.62]}>
+      {/* Articulated ergonomic office chair tucked in front */}
+      <group position={[0, 0, 0.64]}>
+        {[0, 1, 2, 3, 4].map((i) => {
+          const ang = (i * Math.PI * 2) / 5;
+          return (
+            <group key={i} rotation={[0, ang, 0]}>
+              <mesh position={[0, 0.05, 0.13]} rotation={[0.12, 0, 0]}>
+                <boxGeometry args={[0.034, 0.022, 0.26]} />
+                <meshStandardMaterial color={frame} metalness={0.86} roughness={0.24} />
+              </mesh>
+              <mesh position={[0, 0.025, 0.24]}>
+                <cylinderGeometry args={[0.022, 0.022, 0.02, 10]} />
+                <meshStandardMaterial color="#0f172a" roughness={0.7} />
+              </mesh>
+            </group>
+          );
+        })}
         <mesh position={[0, 0.22, 0]}>
-          <cylinderGeometry args={[0.035, 0.04, 0.38, 8]} />
+          <cylinderGeometry args={[0.03, 0.036, 0.34, 8]} />
           <meshStandardMaterial color={frame} metalness={0.85} roughness={0.24} />
         </mesh>
-        <mesh position={[0, 0.42, 0]} castShadow>
+        <mesh position={[0, 0.41, 0]} castShadow>
           <boxGeometry args={[0.46, 0.06, 0.44]} />
           <meshStandardMaterial color="#1e293b" roughness={0.7} />
         </mesh>
-        <mesh position={[0, 0.76, 0.18]} castShadow>
-          <boxGeometry args={[0.42, 0.64, 0.06]} />
+        {[-0.25, 0.25].map((ax, idx) => (
+          <mesh key={idx} position={[ax, 0.54, 0]} castShadow>
+            <boxGeometry args={[0.05, 0.024, 0.22]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.62} />
+          </mesh>
+        ))}
+        <mesh position={[0, 0.72, 0.2]} rotation={[0.08, 0, 0]} castShadow>
+          <boxGeometry args={[0.42, 0.56, 0.055]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.68} />
+        </mesh>
+        <mesh position={[0, 1.04, 0.22]} castShadow>
+          <boxGeometry args={[0.24, 0.11, 0.045]} />
           <meshStandardMaterial color="#1e293b" roughness={0.68} />
         </mesh>
       </group>
@@ -299,15 +404,50 @@ function CubicleBayMesh({ isLight, accent }: { isLight: boolean; accent: string 
         <boxGeometry args={[w, 1.92, 0.14]} />
         <meshStandardMaterial color={backWallColor} metalness={isLight ? 0.18 : 0.72} roughness={0.5} />
       </mesh>
-      {/* Overhead zone banner light bar on back wall */}
+      {/* Refined architectural accent trim on back wall */}
       <mesh position={[0, 1.84, -d / 2 + 0.09]}>
-        <boxGeometry args={[w - 0.3, 0.12, 0.06]} />
+        <boxGeometry args={[w - 0.3, 0.1, 0.05]} />
         <meshStandardMaterial color={frameColor} metalness={0.88} roughness={0.25} />
       </mesh>
-      <mesh position={[0, 1.84, -d / 2 + 0.13]}>
-        <planeGeometry args={[w - 0.55, 0.045]} />
-        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.65} toneMapped={false} />
+      <mesh position={[0, 1.84, -d / 2 + 0.12]}>
+        <planeGeometry args={[w - 0.55, 0.024]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.65} toneMapped={false} />
       </mesh>
+
+      {/* Sleek overhead architectural pendant bar lamp casting downward light pool */}
+      <group position={[0, 2.46, -0.5]}>
+        {[-0.52, 0.52].map((rx, idx) => (
+          <mesh key={idx} position={[rx, 0.26, 0]}>
+            <cylinderGeometry args={[0.012, 0.012, 0.52, 8]} />
+            <meshStandardMaterial color={frameColor} metalness={0.9} roughness={0.22} />
+          </mesh>
+        ))}
+        <mesh castShadow>
+          <boxGeometry args={[1.6, 0.055, 0.12]} />
+          <meshStandardMaterial color={frameColor} metalness={0.88} roughness={0.24} />
+        </mesh>
+        <mesh position={[0, -0.029, 0]}>
+          <boxGeometry args={[1.48, 0.01, 0.08]} />
+          <meshStandardMaterial color="#fffbeb" emissive="#fde68a" emissiveIntensity={0.95} toneMapped={false} />
+        </mesh>
+        <pointLight position={[0, -0.18, 0]} color="#fffbeb" intensity={1.15} distance={4.2} decay={1.85} />
+      </group>
+
+      {/* Corner planter tucked inside cubicle */}
+      <group position={[-w / 2 + 0.42, 0.014, -d / 2 + 0.42]} scale={0.88}>
+        <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.2, 0.16, 0.4, 12]} />
+          <meshStandardMaterial color={isLight ? '#f1f5f9' : '#263042'} roughness={0.64} metalness={0.12} />
+        </mesh>
+        <mesh position={[0, 0.58, 0]} castShadow>
+          <cylinderGeometry args={[0.022, 0.032, 0.38, 8]} />
+          <meshStandardMaterial color="#5c4033" roughness={0.85} />
+        </mesh>
+        <mesh position={[0, 0.82, 0]} castShadow>
+          <dodecahedronGeometry args={[0.24, 1]} />
+          <meshStandardMaterial color="#15803d" roughness={0.74} />
+        </mesh>
+      </group>
 
       {/* Left & Right smoked-glass-and-titanium side partitions */}
       {[-w / 2 + 0.06, w / 2 - 0.06].map((sx, idx) => (

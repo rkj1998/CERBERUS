@@ -4,6 +4,20 @@ All notable changes to **Cerberus** are documented in this file.
 
 ## [Unreleased]
 
+### Milestone L — Architectural Studio Themes, PBR Floor Detail, Overhead Pendant Lamps & Dossier Corridor Handoffs (2026-12-18)
+- **4 New Architectural Studio Themes & Preset Pairings (`frontend/src/scene/themes.ts`, `frontend/src/scene/workspacePresets.ts`):**
+  - Added **Nordic Oak** (`nordic-oak`), **Obsidian Gold** (`obsidian-gold`), **Blueprint Studio** (`blueprint-studio`), and **Cyber Foundry** (`cyber-foundry`) alongside the existing 4 studio themes in `ENVIRONMENT_THEMES` and `THEME_LIST`.
+  - Added `recommendedTheme` pairings and corridor `floor_accent` channels across `WORKSPACE_PRESETS`.
+- **Upgraded Procedural PBR Floor Textures (`frontend/src/scene/textures.ts`):**
+  - Upgraded `buildFloorMaps()` to `1024x1024` color and roughness maps with beveled tile/plank seams, deterministic per-tile roughness/tone micro-variation, and inlaid metallic corridor runner strips.
+- **Overhead Pendant Bar Lamps, Refined Trim & Grounded Cubicle Props (`frontend/src/scene/AgentPod.tsx`, `frontend/src/scene/OperationsComplex.tsx`):**
+  - Added `CubicleOverheadLamp` above the central Executive Cubicle and each specialist cubicle, casting a downward light pool that brightens during `streaming`, softens when `idle`, and shifts to warm amber during `approval`.
+  - Toned down side partition rim strips into refined architectural accent trim so the overhead lamp and desk glow lead visually.
+  - Enriched cubicle interiors and `ErgonomicDeskMesh` with dual 3-segment curved monitors with subtle animated screen glow, desk task lamps, coffee mugs, under-desk cable trays, articulated 5-star office chairs, and corner planters.
+- **Corridor-Only Transit & 3D Dossier Handoff Animation (`frontend/src/scene/AgentPod.tsx`, `frontend/src/scene/DataConduits.tsx`):**
+  - Filtered legacy capability/pylon waypoints via `isMeaningfulCorridorTransit` so agents remain seated at their dual-monitor desks during local work and walk corridor paths only for task handoffs, Overseer reporting, or Outbox deliveries.
+  - Added `DossierHandoffRunner` to carry a glowing 3D dossier/file-folder along the corridor path to the target cubicle doorway with an expanding transfer ring pulse, paired with `ActiveFloorPathIndicator` in `DataConduits.tsx`.
+
 ### Milestone K — Native `render_pdf` Publisher, Clean Math/Table Typesetting & Auto-Trigger Center Decision Stage (2026-12-16)
 - **Built-In `render_pdf` Tool (`sidecar/tools/builtin/render-pdf.js`, `sidecar/capability/registry.js`, `sidecar/index.js`):**
   - Added native `render_pdf` under the `cabinet` capability grant so both **OVERSEER** and specialist document/editor agents (`LATEX-EDITOR`, `REPORT-SYNTHESIZER`) can convert Markdown, HTML, or existing workspace files directly into styled multi-page PDFs inside `<activeProject>/OUTBOX/<filename>.pdf` via headless Microsoft Edge/Google Chrome (`--print-to-pdf`, with Python `weasyprint`/`reportlab` fallback).
