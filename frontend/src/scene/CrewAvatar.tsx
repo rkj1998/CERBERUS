@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { AgentTransit, AgentVisualState } from '../types/cerberus';
 import { resolveAvatarArchetype, type AvatarArchetype } from './avatarCatalog';
@@ -26,6 +27,11 @@ interface CrewAvatarProps {
   transitTargetIsOutbox?: boolean;
   seatOffset?: [number, number];
   seatRotationY?: number;
+  label?: string;
+  role?: string;
+  showBadge?: boolean;
+  isHandoff?: boolean;
+  onSelect?: () => void;
 }
 
 function HairMesh({ style, color }: { style: AvatarArchetype['hairStyle']; color: string }) {
@@ -537,6 +543,11 @@ export function CrewAvatar({
   transit,
   targetPos,
   transitTargetIsOutbox = false,
+  label,
+  role,
+  showBadge = true,
+  isHandoff = false,
+  onSelect,
 }: CrewAvatarProps) {
   const groupRef = useRef<THREE.Group>(null);
   const archetype = useMemo(() => resolveAvatarArchetype(avatarId, agentId), [avatarId, agentId]);
@@ -715,8 +726,36 @@ export function CrewAvatar({
   const initialLocalX = activeNav.seat[0] - homePos[0];
   const initialLocalZ = activeNav.seat[1] - homePos[2];
 
+  const badgeInfo = isHandoff
+    ? { text: 'Handoff', dot: 'bg-emerald-400 animate-pulse', textClass: 'text-emerald-200', border: 'border-emerald-400/55' }
+    : visualState === 'streaming'
+      ? { text: 'Streaming', dot: 'bg-cyan-400 animate-pulse', textClass: 'text-cyan-200', border: 'border-cyan-400/55' }
+      : visualState === 'approval'
+        ? { text: 'Approval', dot: 'bg-amber-400 animate-pulse', textClass: 'text-amber-200', border: 'border-amber-400/55' }
+        : visualState === 'error'
+          ? { text: 'Error', dot: 'bg-rose-400', textClass: 'text-rose-200', border: 'border-rose-400/55' }
+          : null;
+  const shortRole = (role ? role.split(/\s+/)[0] : label || agentId).toUpperCase();
+
   return (
-    <group ref={groupRef} position={[initialLocalX, 0.02, initialLocalZ]}>
+    <group
+      ref={groupRef}
+      position={[initialLocalX, 0.02, initialLocalZ]}
+      onClick={(e) => {
+        if (!onSelect) return;
+        e.stopPropagation();
+        onSelect();
+      }}
+      onPointerOver={(e) => {
+        if (!onSelect) return;
+        e.stopPropagation();
+        document.body.style.cursor = 'pointer';
+      }}
+      onPointerOut={() => {
+        if (!onSelect) return;
+        document.body.style.cursor = 'auto';
+      }}
+    >
       <AnimatedGlbAvatar
         archetype={archetype}
         accent={accent}
@@ -734,6 +773,18 @@ export function CrewAvatar({
           />
         }
       />
+      {showBadge && badgeInfo && (
+        <Html position={[0, 1.48, 0]} center distanceFactor={14} zIndexRange={[8, 0]}>
+          <div
+            className={`pointer-events-none inline-flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border ${badgeInfo.border} bg-[#070d18]/82 px-2 py-0.5 font-mono text-[8.5px] font-semibold shadow-lg backdrop-blur-md`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${badgeInfo.dot}`} />
+            <span className="text-slate-100">{shortRole}</span>
+            <span className="text-slate-500">·</span>
+            <span className={badgeInfo.textClass}>{badgeInfo.text}</span>
+          </div>
+        </Html>
+      )}
     </group>
   );
 }

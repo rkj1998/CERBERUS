@@ -5,18 +5,33 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { CameraPreset } from '../types/cerberus';
 
+export interface CameraFocusTarget {
+  position: [number, number, number];
+  forwardYaw: number;
+  isLounge: boolean;
+  isExecutive: boolean;
+}
+
 interface CameraRigProps {
   preset: CameraPreset;
   selectedAgentPos: [number, number, number];
+  focusTarget?: CameraFocusTarget;
 }
 
-export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
+export function CameraRig({ preset, selectedAgentPos, focusTarget }: CameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera } = useThree();
   const desiredPos = useRef(new THREE.Vector3(1.8, 16.5, 22.8));
   const desiredTarget = useRef(new THREE.Vector3(1.8, 0.2, 0.2));
   const transitioning = useRef(true);
   const initialFlyIn = useRef(true);
+
+  const fx = focusTarget ? focusTarget.position[0] : selectedAgentPos[0];
+  const fy = focusTarget ? focusTarget.position[1] : selectedAgentPos[1];
+  const fz = focusTarget ? focusTarget.position[2] : selectedAgentPos[2];
+  const fYaw = focusTarget ? focusTarget.forwardYaw : 0;
+  const fIsLounge = Boolean(focusTarget?.isLounge);
+  const fIsExec = Boolean(focusTarget?.isExecutive);
 
   // Initial cinematic camera fly-in on mount, settling into Overview; skipped on any user input
   useEffect(() => {
@@ -43,15 +58,31 @@ export function CameraRig({ preset, selectedAgentPos }: CameraRigProps) {
       desiredPos.current.set(1.8, 33.5, 0.01);
       desiredTarget.current.set(1.8, 0, 0);
     } else if (preset === 'focus') {
-      const [x, y, z] = selectedAgentPos;
-      const dir = new THREE.Vector3(x, 0, z);
-      if (dir.lengthSq() < 0.01) dir.set(0, 0, 1);
-      dir.normalize();
-      desiredPos.current.set(x + dir.x * 4.5, y + 3.5, z + dir.z * 4.5);
-      desiredTarget.current.set(x, y + 0.95, z);
+      const sin = Math.sin(fYaw);
+      const cos = Math.cos(fYaw);
+      const toWorld = (lx: number, ly: number, lz: number): [number, number, number] => [
+        fx + lx * cos + lz * sin,
+        fy + ly,
+        fz - lx * sin + lz * cos,
+      ];
+
+      if (fIsLounge) {
+        const [cx, cy, cz] = toWorld(1.15, 2.25, 2.55);
+        desiredPos.current.set(cx, cy, cz);
+        desiredTarget.current.set(fx, fy + 0.85, fz);
+      } else if (fIsExec) {
+        const [cx, cy, cz] = toWorld(2.55, 2.65, 1.55);
+        const [tx, ty, tz] = toWorld(0, 0.92, -0.1);
+        desiredPos.current.set(cx, cy, cz);
+        desiredTarget.current.set(tx, ty, tz);
+      } else {
+        const [cx, cy, cz] = toWorld(2.05, 2.4, 1.6);
+        desiredPos.current.set(cx, cy, cz);
+        desiredTarget.current.set(fx, fy + 0.92, fz);
+      }
     }
     transitioning.current = true;
-  }, [preset, selectedAgentPos[0], selectedAgentPos[1], selectedAgentPos[2]]);
+  }, [preset, fx, fy, fz, fYaw, fIsLounge, fIsExec]);
 
   useFrame((_, delta) => {
     if (!transitioning.current || !controlsRef.current) return;

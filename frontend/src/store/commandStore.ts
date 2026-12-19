@@ -57,7 +57,9 @@ import {
 import {
   isAudioEnabled,
   playApprovalChime,
+  playBayActivateChime,
   playErrorChime,
+  playHandoffWhoosh,
   playRunEndChime,
   setAudioEnabled,
 } from '../lib/audio';
@@ -211,6 +213,7 @@ export interface CommandState {
   transits: AgentTransit[];
   sseLog: SseEventLogEntry[];
   audioEnabled: boolean;
+  showAgentBadges: boolean;
   keychainMode: boolean;
   providers: ProviderInfo[];
   ollamaModels: ModelInfo[];
@@ -345,6 +348,7 @@ let state: CommandState = {
   transits: [],
   sseLog: [],
   audioEnabled: isAudioEnabled(),
+  showAgentBadges: true,
   keychainMode: false,
   providers: [],
   ollamaModels: [],
@@ -430,6 +434,9 @@ function upsertAgent(agentId: string, patch: Partial<AgentNode>): void {
     updatedAt: Date.now(),
   };
   merged.visualState = patch.visualState ?? computeVisualState(id, merged.status, merged.lastError);
+  if (prev.visualState === 'idle' && merged.visualState === 'streaming') {
+    playBayActivateChime();
+  }
   setState({ agents: { ...state.agents, [id]: merged } });
 }
 
@@ -455,6 +462,7 @@ function pushPulse(fromAgentId: string, toTargetId: string, kind: ConduitPulse['
     return;
   }
 
+  playHandoffWhoosh();
   const transit: AgentTransit = {
     id: nextId('tr'),
     agentId: senderId,
@@ -2343,6 +2351,9 @@ export const commandActions = {
     const next = setAudioEnabled(!state.audioEnabled);
     setState({ audioEnabled: next });
   },
+  toggleAgentBadges() {
+    setState({ showAgentBadges: !state.showAgentBadges });
+  },
   setCameraPreset(preset: CameraPreset) {
     setState({ cameraPreset: preset });
   },
@@ -2350,6 +2361,7 @@ export const commandActions = {
     setState({
       selectedAgentId: agentId,
       inspectorOpen: true,
+      inspectorTab: 'transcript',
       ...(focusCamera ? { cameraPreset: 'focus' as CameraPreset } : {}),
     });
   },

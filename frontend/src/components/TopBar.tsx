@@ -20,7 +20,9 @@ import {
   Plug,
   Radio,
   RefreshCw,
+  RotateCcw,
   Server,
+  Tag,
   Trash2,
   Users,
   Volume2,
@@ -79,7 +81,7 @@ export function TopBar() {
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex flex-nowrap items-center justify-between gap-2 px-3 py-2.5">
       {/* Brand + Project/Session Switcher + live telemetry */}
-      <div className="pointer-events-auto relative z-40 flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-700/50 bg-[#0b0f17]/84 px-2.5 py-1.5 shadow-lg backdrop-blur-xl">
+      <div className="pointer-events-auto relative z-40 flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700/50 bg-[#0b0f17]/84 px-2 py-1.5 shadow-lg backdrop-blur-xl">
         <div className="flex shrink-0 items-center gap-1.5">
           <img
             src="/brand/cereberus-mark.png"
@@ -341,20 +343,20 @@ export function TopBar() {
         </div>
         <span className="h-3.5 w-px bg-slate-700/70" />
         <span
-          className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${sseColor}`}
+          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${sseColor}`}
         >
-          <Radio className="h-3 w-3" />
-          <span className="hidden 2xl:inline">SSE</span>
+          <Radio className="h-3 w-3 shrink-0" />
+          <span className="hidden min-[1760px]:inline">SSE</span>
           {store.sseStatus.toUpperCase()}
         </span>
         <span
-          className={`hidden items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] 2xl:inline-flex ${
+          className={`hidden shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-[10px] min-[1760px]:inline-flex ${
             store.healthOk
               ? 'border-slate-700/70 bg-slate-900/60 text-slate-300'
               : 'border-rose-500/40 bg-rose-950/40 text-rose-300'
           }`}
         >
-          <Activity className="h-3 w-3" />
+          <Activity className="h-3 w-3 shrink-0" />
           {store.healthText}
         </span>
         {(store.cacheStats.global.totalTokensSaved > 0 || store.cacheStats.global.totalHits > 0) && (
@@ -404,8 +406,8 @@ export function TopBar() {
         </div>
 
         {store.viewMode === '3d' && (
-          <div className="hidden items-center gap-1 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 p-1 shadow-lg backdrop-blur-xl 2xl:flex">
-            <Camera className="mx-1.5 h-3.5 w-3.5 text-slate-400" />
+          <div className="hidden items-center gap-1 rounded-xl border border-slate-700/50 bg-[#0b0f17]/80 p-1 shadow-lg backdrop-blur-xl xl:flex">
+            <Camera className="mx-1 h-3.5 w-3.5 text-slate-400" />
             {PRESETS.map((p) => {
               const active = store.cameraPreset === p.id;
               return (
@@ -413,7 +415,7 @@ export function TopBar() {
                   key={p.id}
                   type="button"
                   onClick={() => commandActions.setCameraPreset(p.id)}
-                  className={`flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11px] transition ${
+                  className={`flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[10.5px] transition ${
                     active
                       ? 'bg-slate-800/90 text-cyan-200 ring-1 ring-cyan-400/40'
                       : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
@@ -426,6 +428,17 @@ export function TopBar() {
                 </button>
               );
             })}
+            {store.cameraPreset === 'focus' && (
+              <button
+                type="button"
+                onClick={() => commandActions.setCameraPreset('overview')}
+                title="Exit Focus view and return to Overview"
+                className="ml-0.5 flex items-center gap-1 rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-2 py-1 font-mono text-[10px] font-semibold text-cyan-100 transition hover:bg-cyan-500/30"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -443,7 +456,7 @@ export function TopBar() {
           }`}
         >
           <LayoutDashboard className="h-3 w-3 text-cyan-400" />
-          <span>Overview</span>
+          <span className="hidden min-[1760px]:inline">Overview</span>
         </button>
 
         <button
@@ -452,7 +465,7 @@ export function TopBar() {
           className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
         >
           <Users className="h-3 w-3 text-cyan-400" />
-          <span>Crew</span>
+          <span className="hidden xl:inline">Crew</span>
         </button>
 
         <button
@@ -461,7 +474,7 @@ export function TopBar() {
           className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
         >
           <Building2 className="h-3 w-3 text-amber-400" />
-          <span>ERP</span>
+          <span className="hidden min-[1760px]:inline">ERP</span>
         </button>
 
         <button
@@ -501,7 +514,7 @@ export function TopBar() {
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-300 shadow-[0_0_8px_#22d3ee]" />
           )}
           <Globe className="h-3 w-3 text-cyan-400" />
-          <span className="hidden xl:inline">Web View</span>
+          <span className="hidden min-[1760px]:inline">Web View</span>
           {store.browserActivities.length > 0 && (
             <span className="rounded bg-cyan-500/20 px-1 text-[9px] text-cyan-200">
               {store.browserActivities.length}
@@ -572,6 +585,22 @@ export function TopBar() {
               </div>
             )}
           </div>
+        )}
+
+        {store.viewMode === '3d' && (
+          <button
+            type="button"
+            onClick={() => commandActions.toggleAgentBadges()}
+            title={store.showAgentBadges ? 'Hide floating 3D agent status badges' : 'Show floating 3D agent status badges'}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+              store.showAgentBadges
+                ? 'border-cyan-400/55 bg-cyan-950/45 text-cyan-100'
+                : 'border-slate-700/70 bg-slate-900/70 text-slate-400 hover:border-cyan-400/40 hover:text-slate-200'
+            }`}
+          >
+            <Tag className="h-3 w-3" />
+            <span className="hidden min-[1760px]:inline">Badges</span>
+          </button>
         )}
 
         {store.viewMode === '3d' && (

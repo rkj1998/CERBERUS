@@ -13,7 +13,9 @@ import { AgentPod } from './AgentPod';
 import { DataConduits } from './DataConduits';
 import { OperationsComplex } from './OperationsComplex';
 import { PlacementSlots } from './PlacementSlots';
-import { CameraRig } from './CameraRig';
+import { CameraRig, type CameraFocusTarget } from './CameraRig';
+import { AtmosphericEffects } from './AtmosphericEffects';
+import { getBayYaw, getLoungeNavPoints } from './navigation';
 import { getProceduralSurfaces, getSkyHorizonTexture } from './textures';
 import { ENVIRONMENT_THEMES, type EnvironmentThemeConfig } from './themes';
 import { WORKSPACE_PRESETS } from './workspacePresets';
@@ -38,18 +40,32 @@ function ArchitecturalFloor({ theme }: { theme: EnvironmentThemeConfig }) {
 
   return (
     <group>
-      {/* Crisp PBR tiled/oak architectural floor */}
+      {/* Crisp PBR tiled/oak architectural floor (subtle clearcoat sheen on oak planks) */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]} receiveShadow>
         <planeGeometry args={[26.2, 26.2]} />
-        <meshStandardMaterial
-          map={useOak ? surfaces.oakFloorColorMap : surfaces.floorColorMap}
-          normalMap={useOak ? surfaces.oakFloorNormalMap : surfaces.floorNormalMap}
-          normalScale={normalScale}
-          roughnessMap={useOak ? surfaces.oakFloorRoughnessMap : surfaces.floorRoughnessMap}
-          color={useOak ? '#f7f2ea' : theme.floorTint}
-          metalness={theme.floorMetalness}
-          roughness={theme.floorRoughness}
-        />
+        {useOak ? (
+          <meshPhysicalMaterial
+            map={surfaces.oakFloorColorMap}
+            normalMap={surfaces.oakFloorNormalMap}
+            normalScale={normalScale}
+            roughnessMap={surfaces.oakFloorRoughnessMap}
+            color="#f7f2ea"
+            metalness={theme.floorMetalness}
+            roughness={0.52}
+            clearcoat={0.28}
+            clearcoatRoughness={0.36}
+          />
+        ) : (
+          <meshStandardMaterial
+            map={surfaces.floorColorMap}
+            normalMap={surfaces.floorNormalMap}
+            normalScale={normalScale}
+            roughnessMap={surfaces.floorRoughnessMap}
+            color={theme.floorTint}
+            metalness={theme.floorMetalness}
+            roughness={theme.floorRoughness}
+          />
+        )}
       </mesh>
 
       {/* Subtle architectural tile grid */}
@@ -79,6 +95,29 @@ export function CommandScene() {
 
   const peripheralPositions = useMemo(() => getPeripheralPositions(), []);
   const selectedPos = agentPositions[store.selectedAgentId] || [0, 0, 0];
+  const focusTarget = useMemo<CameraFocusTarget>(() => {
+    const idx = Math.max(
+      0,
+      agentList.findIndex((a) => a.agentId === store.selectedAgentId)
+    );
+    const selectedAgent = agentList[idx];
+    const isExec = (selectedAgent?.agentId ?? store.selectedAgentId) === 'agent';
+    if (selectedAgent && selectedAgent.visualState === 'idle') {
+      const lounge = getLoungeNavPoints(idx);
+      return {
+        position: [lounge.seat[0], 0, lounge.seat[1]],
+        forwardYaw: lounge.seatYaw,
+        isLounge: true,
+        isExecutive: isExec,
+      };
+    }
+    return {
+      position: selectedPos,
+      forwardYaw: getBayYaw(isExec, selectedPos),
+      isLounge: false,
+      isExecutive: isExec,
+    };
+  }, [agentList, selectedPos, store.selectedAgentId]);
   const activeCrewCount = agentList.filter((a) => a.visualState === 'streaming').length;
   const kpiMetrics = useMemo(
     () => ({
@@ -212,6 +251,7 @@ export function CommandScene() {
               selected={store.selectedAgentId === agent.agentId}
               isLightTheme={theme.isLight}
               loungeSeatIndex={idx}
+              showAgentBadges={store.showAgentBadges}
               transit={transit}
               transitTargetPos={transitTargetPos}
               onSelect={() => commandActions.selectAgent(agent.agentId, true)}
@@ -227,7 +267,13 @@ export function CommandScene() {
           isLightTheme={theme.isLight}
         />
 
-        <CameraRig preset={store.cameraPreset} selectedAgentPos={selectedPos} />
+        <AtmosphericEffects cameraPreset={store.cameraPreset} theme={theme} />
+
+        <CameraRig
+          preset={store.cameraPreset}
+          selectedAgentPos={selectedPos}
+          focusTarget={focusTarget}
+        />
 
         <EffectComposer multisampling={0}>
           <N8AO

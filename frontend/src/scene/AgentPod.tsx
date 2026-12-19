@@ -33,6 +33,7 @@ interface AgentPodProps {
   selected: boolean;
   isLightTheme?: boolean;
   loungeSeatIndex?: number;
+  showAgentBadges?: boolean;
   transit?: AgentTransit;
   transitTargetPos?: [number, number, number];
   onSelect: () => void;
@@ -1207,6 +1208,7 @@ export function AgentPod({
   selected,
   isLightTheme = false,
   loungeSeatIndex = 0,
+  showAgentBadges = true,
   transit,
   transitTargetPos,
   onSelect,
@@ -1329,6 +1331,11 @@ export function AgentPod({
         transitTargetIsOutbox={effectiveTransit?.targetNodeId === 'outbox:handoff'}
         seatOffset={worldSeatOffset}
         seatRotationY={cubicleYaw}
+        label={agent.label}
+        role={agent.role}
+        showBadge={showAgentBadges}
+        isHandoff={Boolean(effectiveTransit)}
+        onSelect={onSelect}
       />
 
       {/* Physical 3D dossier handoff + doorway transfer ring during meaningful corridor dispatches */}
@@ -1341,7 +1348,8 @@ export function AgentPod({
         />
       )}
 
-      {/* Crisp High-Contrast Floating Workstation Nameplate (strictly beneath HUD drawers) */}
+      {/* Crisp High-Contrast Floating Workstation Nameplate (toggleable via HUD) */}
+      {(showAgentBadges || selected) && (
       <Html position={[0, isExecutive ? 2.92 : 2.66, 0]} center distanceFactor={15} zIndexRange={[8, 0]}>
         {(() => {
           const arch = resolveAvatarArchetype(agent.avatarId, agent.agentId);
@@ -1432,6 +1440,7 @@ export function AgentPod({
           );
         })()}
       </Html>
+      )}
     </group>
   );
 }

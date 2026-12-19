@@ -79,3 +79,45 @@ export function playErrorChime(): void {
   playTone(196.0, 0, 0.24, 0.06, 'triangle');
   playTone(130.81, 0.13, 0.32, 0.055, 'sine');
 }
+
+/** Subtle rising harmonic chime when a workstation bay activates (idle -> streaming). */
+export function playBayActivateChime(): void {
+  if (!enabled) return;
+  playTone(440.0, 0, 0.16, 0.036, 'sine');
+  playTone(659.25, 0.07, 0.22, 0.03, 'sine');
+}
+
+/** Crisp filtered noise whoosh when a dossier handoff or outbox delivery starts. */
+export function playHandoffWhoosh(): void {
+  if (!enabled) return;
+  const c = getCtx();
+  if (!c) return;
+  const duration = 0.24;
+  const sampleCount = Math.floor(c.sampleRate * duration);
+  const buffer = c.createBuffer(1, sampleCount, c.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < sampleCount; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+
+  const src = c.createBufferSource();
+  src.buffer = buffer;
+
+  const filter = c.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.Q.setValueAtTime(2.4, c.currentTime);
+  filter.frequency.setValueAtTime(340, c.currentTime);
+  filter.frequency.exponentialRampToValueAtTime(1450, c.currentTime + 0.11);
+  filter.frequency.exponentialRampToValueAtTime(520, c.currentTime + duration);
+
+  const gain = c.createGain();
+  gain.gain.setValueAtTime(0.0001, c.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.045, c.currentTime + 0.06);
+  gain.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + duration);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(c.destination);
+  src.start();
+  src.stop(c.currentTime + duration + 0.02);
+}
