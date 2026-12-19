@@ -26,12 +26,12 @@ const CAPABILITY_LOADOUTS = [
 ];
 
 const PROVIDER_OPTIONS = [
-  { id: '', label: 'Inherit Default Provider' },
+  { id: '', label: 'Use Project Default' },
+  { id: 'gemini', label: 'Google (Gemini Direct)' },
   { id: 'openrouter', label: 'OpenRouter' },
-  { id: 'ollama', label: 'Local Ollama' },
-  { id: 'gemini', label: 'Google Gemini' },
-  { id: 'openai', label: 'OpenAI' },
   { id: 'anthropic', label: 'Anthropic' },
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'ollama', label: 'Local Ollama' },
 ];
 
 const CACHE_TTL_OPTIONS = [
@@ -98,9 +98,22 @@ export function CrewBuilderModal() {
     setFeedback(null);
   }, [pendingBayMeta]);
 
-  const defaultConfiguredProvider =
-    store.providers.find((p) => p.configured)?.id || 'openrouter';
-  const catalogProvider = provider || defaultConfiguredProvider;
+  const projectDefaultProvider =
+    store.defaultProvider === 'google'
+      ? 'gemini'
+      : store.defaultProvider || store.providers.find((p) => p.configured)?.id || 'openrouter';
+  const projectDefaultModel =
+    store.defaultModel ||
+    store.providers.find((p) => p.id === projectDefaultProvider)?.model ||
+    (projectDefaultProvider === 'gemini' ? 'gemini-4-hydrogen' : 'google/gemini-4-hydrogen');
+  const orderedProviderTabs = [
+    PROVIDER_OPTIONS[0],
+    ...PROVIDER_OPTIONS.slice(1).sort((a, b) => {
+      const aConf = store.providers.some((p) => p.id === a.id && p.configured) ? 1 : 0;
+      const bConf = store.providers.some((p) => p.id === b.id && p.configured) ? 1 : 0;
+      return bConf - aConf;
+    }),
+  ];
 
   const toggleCap = (id: string) => {
     setCapabilities((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
@@ -131,7 +144,8 @@ export function CrewBuilderModal() {
     setRole(agent.role || (agent.agentId === 'agent' ? 'Primary Orchestrator' : ''));
     setPersona(agent.persona || '');
     const arch = resolveAvatarArchetype(agent.avatarId, agent.agentId);
-    setProvider(agent.provider || '');
+    const normProv = agent.provider === 'google' ? 'gemini' : (agent.provider || '');
+    setProvider(normProv);
     setModel(agent.model || '');
     setReasoningEffort(agent.reasoningEffort || '');
     setAvatarId(agent.avatarId || arch.id);
@@ -318,36 +332,17 @@ export function CrewBuilderModal() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <label className="space-y-1 font-mono text-[10px] text-slate-300">
-                    <span>Agent Callsign</span>
-                    <input
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="e.g. LEDGER-01"
-                      className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400/70"
-                    />
-                  </label>
-                  <label className="space-y-1 font-mono text-[10px] text-slate-300">
-                    <span>Engine / Provider</span>
-                    <select
-                      value={provider}
-                      onChange={(e) => {
-                        setProvider(e.target.value);
-                        if (!e.target.value) setModel('');
-                      }}
-                      className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400/70"
-                    >
-                      {PROVIDER_OPTIONS.map((p) => (
-                        <option key={p.id || 'default'} value={p.id}>
-                          {p.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+                <label className="block space-y-1 font-mono text-[10px] text-slate-300">
+                  <span>Agent Callsign</span>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. LEDGER-01"
+                    className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400/70"
+                  />
+                </label>
 
                 {/* Live Character & Style Creator with Rotating 3D Preview */}
                 <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-950/55 p-3 sm:grid-cols-5">
@@ -403,28 +398,79 @@ export function CrewBuilderModal() {
                   </div>
                 </div>
 
-                {/* Live Searchable Model Catalog Picker for Specialist */}
-                <div className="space-y-1">
+                {/* Per-Agent Provider Selector Tabs & Model Catalog */}
+                <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/55 p-3">
                   <div className="flex items-center justify-between font-mono text-[10px] text-slate-300">
-                    <span>Model Override ({provider ? provider.toUpperCase() : `INHERIT: ${catalogProvider.toUpperCase()}`})</span>
-                    {model && (
+                    <span>Engine & Model Override</span>
+                    {(provider || model) && (
                       <button
                         type="button"
-                        onClick={() => { setModel(''); setReasoningEffort(''); }}
+                        onClick={() => { setProvider(''); setModel(''); setReasoningEffort(''); }}
                         className="text-[9px] text-slate-400 hover:text-rose-300"
                       >
-                        Clear override
+                        Reset to Project Default
                       </button>
                     )}
                   </div>
-                  <ModelCatalogPicker
-                    provider={catalogProvider === 'gemini' ? 'google' : catalogProvider}
-                    selectedModel={model}
-                    onSelectModel={(modelId) => setModel(modelId)}
-                    reasoningEffort={reasoningEffort}
-                    onChangeReasoningEffort={setReasoningEffort}
-                    compact
-                  />
+
+                  <div className="flex flex-wrap gap-1">
+                    {orderedProviderTabs.map((p) => {
+                      const active = provider === p.id;
+                      const configured = p.id === '' || store.providers.some((sp) => sp.id === p.id && sp.configured);
+                      return (
+                        <button
+                          key={p.id || 'default'}
+                          type="button"
+                          onClick={() => {
+                            if (p.id !== provider) {
+                              setProvider(p.id);
+                              setModel('');
+                              setReasoningEffort('');
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[9.5px] transition ${
+                            active
+                              ? 'border-cyan-400/70 bg-cyan-500/20 font-semibold text-cyan-100'
+                              : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                          }`}
+                        >
+                          {p.id !== '' && (
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                configured ? 'bg-emerald-400' : 'bg-slate-600'
+                              }`}
+                            />
+                          )}
+                          <span>{p.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {!provider ? (
+                    <div className="flex items-center justify-between rounded-lg border border-cyan-500/25 bg-cyan-950/20 px-3 py-2 font-mono text-[10px]">
+                      <span className="text-slate-300">
+                        Inheriting project default:{' '}
+                        <strong className="text-cyan-200">
+                          {projectDefaultProvider === 'gemini' ? 'google' : projectDefaultProvider}
+                        </strong>
+                        {' · '}
+                        <span className="text-slate-100">{projectDefaultModel}</span>
+                      </span>
+                      <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[8.5px] font-semibold text-cyan-300">
+                        AUTO
+                      </span>
+                    </div>
+                  ) : (
+                    <ModelCatalogPicker
+                      provider={provider === 'gemini' ? 'google' : provider}
+                      selectedModel={model}
+                      onSelectModel={(modelId) => setModel(modelId)}
+                      reasoningEffort={reasoningEffort}
+                      onChangeReasoningEffort={setReasoningEffort}
+                      compact
+                    />
+                  )}
                 </div>
 
                 <label className="block space-y-1 font-mono text-[10px] text-slate-300">

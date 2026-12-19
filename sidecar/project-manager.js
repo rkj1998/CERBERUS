@@ -740,6 +740,8 @@ function makeProjectManager(opts) {
       blueprintId: bp.id,
       theme: bp.theme,
       preset: bp.preset,
+      defaultProvider: resolvedProvider,
+      defaultModel: resolvedModel,
       activeSessionId: sess.meta.id,
       createdAt: now,
       updatedAt: now,
@@ -757,6 +759,26 @@ function makeProjectManager(opts) {
       session: sess.data,
       starterFiles: (bp.starterFiles || []).map((f) => f.name),
     };
+  }
+
+  function setProjectDefaultProvider(projectId, opts) {
+    const pid = projectId || index.activeProjectId;
+    const target = index.projects.find((p) => p.id === pid) || getActiveProject();
+    if (!target) return { ok: false, error: 'Unknown project: ' + pid };
+    const o = opts || {};
+    const rawProv = String(o.provider || '').trim().toLowerCase();
+    const normProv = rawProv === 'google' ? 'gemini' : rawProv;
+    if (normProv) target.defaultProvider = normProv;
+    if (o.model !== undefined) {
+      const m = String(o.model || '').trim();
+      target.defaultModel = m || target.defaultModel || '';
+    }
+    if (o.reasoningEffort !== undefined) {
+      target.defaultReasoningEffort = String(o.reasoningEffort || '').trim();
+    }
+    target.updatedAt = Date.now();
+    saveIndex();
+    return { ok: true, project: Object.assign({}, target) };
   }
 
   function setActiveProject(projectId) {
@@ -1045,6 +1067,7 @@ function makeProjectManager(opts) {
     getProjectPaths,
     listProjects,
     createProject,
+    setProjectDefaultProvider,
     setActiveProject,
     deleteProject,
     saveProjectRosterSnapshot,

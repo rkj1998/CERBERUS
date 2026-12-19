@@ -3539,8 +3539,11 @@ function warnRosterMiss(agentId, where) {
    fields: a bare model borrows the next level's provider; a provider with no model is no pin. This used to be decided
    field by field at every entry point, so one agent ran one pair in COMMS and another from a routine, a phone or /v1. */
 function runWireEnv() {
-  // the environment rule (the old cronProviderFor back-compat): a station with no OpenRouter key but a ChatGPT sign-in can
-  // only run on ChatGPT, with ChatGPT's default model; otherwise STARNET_DEFAULT_MODEL on OpenRouter. ENV(): STARNET_ wins.
+  const activeDefaults = getActiveProjectDefaults();
+  if (activeDefaults && activeDefaults.provider && activeDefaults.model) {
+    return { provider: activeDefaults.provider, model: activeDefaults.model };
+  }
+  // fallback environment rule
   const provider = (!providerRuntimeKey('openrouter', '') && codexTokens && codexTokens.access_token) ? 'codex' : 'openrouter';
   return { provider, model: registryProviderUsesCodex(provider) ? CODEX_DEFAULT_MODEL : String(ENV('DEFAULT_MODEL') || '').trim() };
 }
@@ -15257,6 +15260,7 @@ const ROUTES = [
   { m: 'POST', exact: '/api/cache/clear', h: handleCacheClear },
   { m: 'GET', exact: '/api/projects', h: handleProjectsList },
   { m: 'POST', exact: '/api/projects', h: handleProjectCreate },
+  { m: 'POST', exact: '/api/projects/default-provider', h: handleProjectDefaultProvider },
   { m: 'DELETE', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})(?:\?.*)?$/, h: (req, res, m) => handleProjectDelete(req, res, m[1]) },
   { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/activate(?:\?.*)?$/, h: (req, res, m) => handleProjectActivate(req, res, m[1]) },
   { m: 'GET', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionsList(req, res, m[1]) },
@@ -18995,6 +18999,83 @@ function getProviderDefaultReasoningEffort(providerId) {
   return getProviderSavedEntry(providerId).reasoningEffort;
 }
 
+function curatedDefaultModelFor(providerId) {
+  if (providerId === 'gemini') return 'gemini-4-hydrogen';
+  if (providerId === 'openrouter') return 'google/gemini-4-hydrogen';
+  if (providerId === 'openai') return 'gpt-4.1';
+  if (providerId === 'anthropic') return 'claude-sonnet-4-20250514';
+  return '';
+}
+
+function getActiveProjectDefaults() {
+  const pm = (() => { try { return getProjectManager(); } catch (_) { return null; } })();
+  const activeProj = pm ? pm.getActiveProject() : null;
+  const savedMap = readProviderModelsMap();
+  const normalize = (raw) => {
+    const s = String(raw || '').trim().toLowerCase();
+    return s === 'google' ? 'gemini' : normalizeProviderIdFromRegistry(s, '');
+  };
+
+  // 1. Explicit per-project default provider + model
+  const projProv = activeProj && activeProj.defaultProvider ? normalize(activeProj.defaultProvider) : '';
+  if (projProv) {
+    const projModel = String(activeProj.defaultModel || '').trim() || getProviderDefaultModel(projProv) || curatedDefaultModelFor(projProv);
+    const projEffort = normalizeReasoningEffort(activeProj.defaultReasoningEffort || getProviderDefaultReasoningEffort(projProv) || '');
+    return { provider: projProv, model: projModel, reasoningEffort: projEffort };
+  }
+
+  // 2. Global station default provider saved in PROVIDER_MODELS_FILE
+  const globalProv = savedMap && savedMap._defaultProvider ? normalize(savedMap._defaultProvider) : '';
+  if (globalProv) {
+    return {
+      provider: globalProv,
+      model: getProviderDefaultModel(globalProv) || curatedDefaultModelFor(globalProv),
+      reasoningEffort: getProviderDefaultReasoningEffort(globalProv) || '',
+    };
+  }
+
+  // 3. Primary OVERSEER pin if explicitly configured
+  const hero = agentRoster.get('agent');
+  if (hero && hero.provider) {
+    const hp = normalize(hero.provider);
+    if (hp) {
+      return {
+        provider: hp,
+        model: String(hero.model || '').trim() || getProviderDefaultModel(hp) || curatedDefaultModelFor(hp),
+        reasoningEffort: normalizeReasoningEffort(hero.reasoningEffort || getProviderDefaultReasoningEffort(hp) || ''),
+      };
+    }
+  }
+
+  // 4. First configured provider among primary engines
+  for (const cand of ['gemini', 'openrouter', 'anthropic', 'openai', 'ollama']) {
+    if (providerReadiness(cand).configured) {
+      return {
+        provider: cand,
+        model: getProviderDefaultModel(cand) || curatedDefaultModelFor(cand),
+        reasoningEffort: getProviderDefaultReasoningEffort(cand) || '',
+      };
+    }
+  }
+
+  return {
+    provider: 'openrouter',
+    model: getProviderDefaultModel('openrouter') || 'google/gemini-4-hydrogen',
+    reasoningEffort: getProviderDefaultReasoningEffort('openrouter') || '',
+  };
+}
+
+function setGlobalDefaultProvider(providerId) {
+  const alias = String(providerId || '').trim().toLowerCase() === 'google' ? 'gemini' : providerId;
+  const id = normalizeProviderIdFromRegistry(alias, '');
+  if (!id) return '';
+  const map = readProviderModelsMap();
+  map._defaultProvider = id;
+  fs.mkdirSync(path.dirname(PROVIDER_MODELS_FILE), { recursive: true });
+  fs.writeFileSync(PROVIDER_MODELS_FILE, JSON.stringify(map, null, 2) + '\n', 'utf8');
+  return id;
+}
+
 function setProviderDefaultModel(providerId, model, reasoningEffort) {
   const alias = String(providerId || '').trim().toLowerCase() === 'google' ? 'gemini' : providerId;
   const id = normalizeProviderIdFromRegistry(alias, '');
@@ -19056,17 +19137,74 @@ async function handleProviderSave(req, res) {
     providerCatalog.clearCache();
   }
   const requestedModel = String(body.model || '').trim();
-  const effectiveModel = requestedModel || (id === 'openrouter' ? (getProviderDefaultModel(id) || 'google/gemini-4-hydrogen') : getProviderDefaultModel(id));
+  const effectiveModel = requestedModel || getProviderDefaultModel(id) || curatedDefaultModelFor(id);
   const effortArg = body.reasoningEffort !== undefined ? body.reasoningEffort : undefined;
   const saved = setProviderDefaultModel(id, effectiveModel, effortArg);
+  if (body.setAsDefault === true) {
+    setGlobalDefaultProvider(id);
+    try {
+      getProjectManager().setProjectDefaultProvider(undefined, {
+        provider: id,
+        model: saved.model || effectiveModel || '',
+        reasoningEffort: saved.reasoningEffort || '',
+      });
+    } catch (_) {}
+  }
+  const activeDefaults = getActiveProjectDefaults();
   return json(200, Object.assign({
     ok: true,
     provider: id,
     model: saved.model || effectiveModel || '',
     reasoningEffort: saved.reasoningEffort || '',
+    defaultProvider: activeDefaults.provider,
+    defaultModel: activeDefaults.model,
+    defaultReasoningEffort: activeDefaults.reasoningEffort,
     applied: true,
     persisted: true,
   }, engineKeyPresence(id)));
+}
+
+async function handleProjectDefaultProvider(req, res) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body; try { body = JSON.parse(await readBody(req, 1 << 15)) || {}; } catch (_) { return json(400, { ok: false, error: 'bad json' }); }
+  const normalizedInput = String(body.provider || '').trim().toLowerCase() === 'google' ? 'gemini' : body.provider;
+  const id = normalizeProviderIdFromRegistry(normalizedInput, '');
+  if (!id || !getProviderProfile(id)) return json(400, { ok: false, error: 'unknown provider' });
+  const requestedModel = String(body.model || '').trim();
+  const effectiveModel = requestedModel || getProviderDefaultModel(id) || curatedDefaultModelFor(id);
+  const effortArg = body.reasoningEffort !== undefined ? body.reasoningEffort : undefined;
+  const saved = setProviderDefaultModel(id, effectiveModel, effortArg);
+  setGlobalDefaultProvider(id);
+  let projResult = null;
+  try {
+    projResult = getProjectManager().setProjectDefaultProvider(body.projectId, {
+      provider: id,
+      model: saved.model || effectiveModel || '',
+      reasoningEffort: saved.reasoningEffort || '',
+    });
+  } catch (e) {
+    return json(500, { ok: false, error: String((e && e.message) || e) });
+  }
+  const hero = agentRoster.get('agent');
+  if (hero && body.syncOverseer !== false) {
+    agentRoster.set('agent', Object.assign({}, hero, {
+      provider: id,
+      model: saved.model || effectiveModel || hero.model,
+      reasoningEffort: saved.reasoningEffort || null,
+    }));
+    try { saveAgentRoster(); } catch (_) {}
+    try {
+      const liveRosterList = [...agentRoster].map(([aid, rec]) => formatRosterAgentPublic(aid, rec));
+      getProjectManager().saveProjectRosterSnapshot(projResult && projResult.project && projResult.project.id, liveRosterList);
+    } catch (_) {}
+  }
+  return json(200, {
+    ok: true,
+    defaultProvider: id,
+    defaultModel: saved.model || effectiveModel || '',
+    defaultReasoningEffort: saved.reasoningEffort || '',
+    project: projResult && projResult.project ? projResult.project : null,
+  });
 }
 
 async function handleEngineKeySet(req, res) {
@@ -23257,13 +23395,13 @@ function writeWorkspaceLayout(next) {
 }
 
 async function getProviderQuickOptions() {
-  const hero = agentRoster.get('agent') || {};
+  const activeDefaults = getActiveProjectDefaults();
   const providers = [];
   for (const p of listProviderProfiles()) {
     const id = p.id;
     if (!['openrouter', 'anthropic', 'openai', 'gemini', 'ollama'].includes(id)) continue;
     const ready = providerReadiness(id);
-    const savedModel = getProviderDefaultModel(id) || (id === 'openrouter' ? 'google/gemini-4-hydrogen' : '');
+    const savedModel = getProviderDefaultModel(id) || curatedDefaultModelFor(id);
     let localModels = [];
     if (id === 'ollama') {
       try {
@@ -23271,20 +23409,19 @@ async function getProviderQuickOptions() {
         localModels = (res.models || []).slice(0, 8).map((m) => m.id);
       } catch (_) {}
     }
-    if (ready.configured || localModels.length > 0 || id === 'openrouter') {
+    if (ready.configured || localModels.length > 0 || id === 'openrouter' || id === 'gemini') {
       providers.push({
         id,
-        label: id === 'gemini' ? 'Google Gemini' : (p.label || id),
+        label: id === 'gemini' ? 'Google (Gemini Direct)' : (p.label || id),
         configured: Boolean(ready.configured || localModels.length > 0),
         defaultModel: savedModel || localModels[0] || '',
         models: localModels.length ? localModels : (savedModel ? [savedModel] : []),
       });
     }
   }
-  const firstReady = providers.find((p) => p.configured) || providers[0];
   return {
-    defaultProvider: hero.provider || (firstReady && firstReady.id) || 'openrouter',
-    defaultModel: hero.model || (firstReady && firstReady.defaultModel) || 'google/gemini-4-hydrogen',
+    defaultProvider: activeDefaults.provider,
+    defaultModel: activeDefaults.model,
     providers,
   };
 }
@@ -23295,27 +23432,28 @@ function executeProvisionCrewAndRooms(spec, opts) {
   const rawAgents = Array.isArray(s.agents) ? s.agents.slice(0, 8) : [];
   if (!rawAgents.length) return { ok: false, error: 'At least one agent is required.' };
 
+  const activeDefaults = getActiveProjectDefaults();
+  const defaultProvider = activeDefaults.provider;
+  const defaultModel = activeDefaults.model;
+
   const hero = agentRoster.get('agent') || {
     name: 'OVERSEER',
     role: 'Primary Orchestrator',
     persona: 'Coordinates specialists, delegates tasks, and enforces zero-trust approvals.',
     system: 'Role: Primary Orchestrator\nCoordinates specialists, delegates tasks, and enforces zero-trust approvals.',
-    model: getProviderDefaultModel('openrouter') || 'google/gemini-4-hydrogen',
-    provider: 'openrouter',
+    model: defaultModel,
+    provider: defaultProvider,
     approvalMode: 'ask',
     executionProfile: 'trusted-project',
     capabilities: DEFAULT_PRIMARY_CAPABILITIES.slice(),
     skills: [],
-    reasoningEffort: null,
+    reasoningEffort: activeDefaults.reasoningEffort || null,
     track: '',
   };
   if (!agentRoster.has('agent')) {
     agentRoster.set('agent', hero);
     agentRosterRaw.set('agent', formatRosterAgentPublic('agent', hero));
   }
-
-  const defaultProvider = hero.provider || 'openrouter';
-  const defaultModel = hero.model || getProviderDefaultModel(defaultProvider) || 'google/gemini-4-hydrogen';
   const defaultApproval = s.approvalMode === 'full' ? 'full' : 'ask';
   const usedSlots = new Set();
   const usedAvatars = new Set();
@@ -23340,8 +23478,9 @@ function executeProvisionCrewAndRooms(spec, opts) {
     const rawColor = String(a.avatarColor || a.suggestedColor || arch.color);
     const avatarColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : arch.color;
     const rawProv = String(a.provider || '').trim().toLowerCase();
+    const explicitModel = String(a.model || '').trim();
     const provider = rawProv === 'google' ? 'gemini' : (rawProv ? normalizeProviderId(rawProv) : defaultProvider);
-    const model = String(a.model || '').trim() || (provider === defaultProvider ? defaultModel : (getProviderDefaultModel(provider) || defaultModel));
+    const model = explicitModel || (provider === defaultProvider ? defaultModel : (getProviderDefaultModel(provider) || curatedDefaultModelFor(provider) || defaultModel));
     const approvalMode = (a.approvalMode === 'full' || (!a.approvalMode && defaultApproval === 'full')) ? 'full' : 'ask';
     const capabilities = normalizeCapabilitiesList(
       Array.isArray(a.capabilities) && a.capabilities.length ? a.capabilities : ['cabinet', 'mcp', 'outbox', 'delegation'],
@@ -23871,8 +24010,12 @@ async function handleRosterPatch(req, res, agentId) {
   const nextRole = typeof body.role === 'string' ? body.role.trim().slice(0, 120) : prev.role;
   const nextPersona = typeof body.persona === 'string' ? body.persona.trim().slice(0, 4000) : (prev.persona || '');
   const nextModel = body.model !== undefined ? (String(body.model || '').trim() || null) : prev.model;
-  const rawProvider = body.provider !== undefined ? (String(body.provider || '').trim().toLowerCase() === 'google' ? 'gemini' : body.provider) : undefined;
-  const nextProvider = rawProvider !== undefined ? normalizeProviderId(rawProvider || '') : prev.provider;
+  const rawProvider = body.provider !== undefined
+    ? String(body.provider || '').trim().toLowerCase()
+    : undefined;
+  const nextProvider = rawProvider !== undefined
+    ? (rawProvider === '' ? '' : normalizeProviderId(rawProvider === 'google' ? 'gemini' : rawProvider))
+    : prev.provider;
   const nextReasoningEffort = body.reasoningEffort !== undefined ? (normalizeReasoningEffort(body.reasoningEffort) || null) : prev.reasoningEffort;
   const nextCaps = Array.isArray(body.capabilities)
     ? normalizeCapabilitiesList(body.capabilities, primary)
@@ -27663,18 +27806,21 @@ async function runOnceCore(o) {
       if (form && form.formId) pendingElicitations.set(form.formId, form);
     },
     getProviderOptions: () => {
-      const hero = agentRoster.get('agent') || {};
-      const defaultProvider = hero.provider || providerId || 'openrouter';
-      const defaultModel = hero.model || model || getProviderDefaultModel(defaultProvider) || 'google/gemini-4-hydrogen';
+      const activeDefaults = getActiveProjectDefaults();
+      const defaultProvider = activeDefaults.provider;
+      const defaultModel = activeDefaults.model;
       const providers = listProviderProfiles()
         .filter((p) => ['openrouter', 'anthropic', 'openai', 'gemini', 'ollama'].includes(p.id))
-        .map((p) => ({
-          id: p.id,
-          label: p.id === 'gemini' ? 'Google Gemini' : (p.label || p.id),
-          configured: Boolean(providerReadiness(p.id).configured),
-          defaultModel: getProviderDefaultModel(p.id) || (p.id === 'openrouter' ? 'google/gemini-4-hydrogen' : ''),
-          models: getProviderDefaultModel(p.id) ? [getProviderDefaultModel(p.id)] : [],
-        }));
+        .map((p) => {
+          const dm = getProviderDefaultModel(p.id) || curatedDefaultModelFor(p.id);
+          return {
+            id: p.id,
+            label: p.id === 'gemini' ? 'Google (Gemini Direct)' : (p.label || p.id),
+            configured: Boolean(providerReadiness(p.id).configured),
+            defaultModel: dm,
+            models: dm ? [dm] : [],
+          };
+        });
       return { defaultProvider, defaultModel, providers };
     },
     provisionCrew: async (args) => executeProvisionCrewAndRooms(args, { emit }),
@@ -33307,17 +33453,19 @@ function handleProviders(req, res) {
   const providers = listProviderProfiles().map(p => {
     const now = engineKeyPresence(p.id);
     return Object.assign({}, p, providerReadiness(p.id), { credentialSource: now.credentialSource, envName: now.envName,
-      model: getProviderDefaultModel(p.id) || (p.id === 'openrouter' ? 'google/gemini-4-hydrogen' : ''),
+      model: getProviderDefaultModel(p.id) || curatedDefaultModelFor(p.id),
       reasoningEffort: getProviderDefaultReasoningEffort(p.id) || '',
       currentBaseUrl: credStore.maskedUrl(providerRuntimeBaseUrl(p.id, '')) });   // its credential parts masked where they stand (S5)
   });
+  const activeDefaults = getActiveProjectDefaults();
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-  // keychainMode: TRUE only under the real desktop shell, where BYOK keys live in the OS keychain (seeded via env
-  // at spawn, updated live through /api/key) rather than the browser's local store. The Settings key-save
-  // confirmation reads this so it names the ACTUAL store honestly (keychain vs this browser) — never claims
-  // keychain when the key is in fact held in the browser (truthful-telemetry law).
-  // LEANER CREW DEFAULTS (W3.4): the page preselects a summon's tier model only while the station's switch is on (present only then)
-  res.end(JSON.stringify(Object.assign({ providers, keychainMode: DESKTOP_SHELL }, CrewDefaults.isOn(crewDefaultsMode()) ? { crewDefaults: CrewDefaults.ON } : {},
+  res.end(JSON.stringify(Object.assign({
+    providers,
+    defaultProvider: activeDefaults.provider,
+    defaultModel: activeDefaults.model,
+    defaultReasoningEffort: activeDefaults.reasoningEffort,
+    keychainMode: DESKTOP_SHELL,
+  }, CrewDefaults.isOn(crewDefaultsMode()) ? { crewDefaults: CrewDefaults.ON } : {},
     cliEffortMode() !== EffortClamp.CLI_OFF ? { cliEffort: cliEffortMode() } : {})));   // W3.8: present only when on (the page marks effort picks and words its dial lines by it)
 }
 
@@ -35042,13 +35190,14 @@ async function handleProjectActivate(_req, res, projectId) {
     syncActiveProjectToLiveRoster(switched.rosterAgents);
   } else {
     // Ensure at least primary OVERSEER exists for projects without an explicit roster snapshot yet
+    const activeDefaults = getActiveProjectDefaults();
     const hero = agentRoster.get('agent') || {
       name: 'OVERSEER',
       role: 'Primary Orchestrator',
       persona: 'Primary orchestrator.',
       system: 'Role: Primary Orchestrator',
-      model: getProviderDefaultModel('openrouter') || 'google/gemini-4-hydrogen',
-      provider: 'openrouter',
+      model: activeDefaults.model,
+      provider: activeDefaults.provider,
       approvalMode: 'ask',
       executionProfile: 'trusted-project',
       capabilities: DEFAULT_PRIMARY_CAPABILITIES.slice(),

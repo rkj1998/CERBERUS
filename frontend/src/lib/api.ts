@@ -130,16 +130,25 @@ export async function transcribeAudioBlob(blob: Blob): Promise<string> {
 export async function fetchProviders(): Promise<{
   providers: Array<Record<string, unknown>>;
   keychainMode: boolean;
+  defaultProvider?: string;
+  defaultModel?: string;
+  defaultReasoningEffort?: string;
 }> {
   const res = await apiFetch('/api/providers');
   if (!res.ok) throw new Error(`Providers HTTP ${res.status}`);
   const data = (await res.json()) as {
     providers?: Array<Record<string, unknown>>;
     keychainMode?: boolean;
+    defaultProvider?: string;
+    defaultModel?: string;
+    defaultReasoningEffort?: string;
   };
   return {
     providers: Array.isArray(data.providers) ? data.providers : [],
     keychainMode: Boolean(data.keychainMode),
+    defaultProvider: typeof data.defaultProvider === 'string' ? data.defaultProvider : undefined,
+    defaultModel: typeof data.defaultModel === 'string' ? data.defaultModel : undefined,
+    defaultReasoningEffort: typeof data.defaultReasoningEffort === 'string' ? data.defaultReasoningEffort : undefined,
   };
 }
 
@@ -161,8 +170,16 @@ export async function saveProviderEngineKey(
   key: string,
   baseUrl?: string,
   model?: string,
-  reasoningEffort?: string
-): Promise<{ ok: boolean; model?: string; reasoningEffort?: string; error?: string }> {
+  reasoningEffort?: string,
+  setAsDefault?: boolean
+): Promise<{
+  ok: boolean;
+  model?: string;
+  reasoningEffort?: string;
+  defaultProvider?: string;
+  defaultModel?: string;
+  error?: string;
+}> {
   const res = await apiFetch('/api/providers/save', {
     method: 'POST',
     body: JSON.stringify({
@@ -171,18 +188,56 @@ export async function saveProviderEngineKey(
       ...(baseUrl ? { baseUrl } : {}),
       ...(model ? { model } : {}),
       ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+      ...(setAsDefault === true ? { setAsDefault: true } : {}),
     }),
   });
   const data = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
     model?: string;
     reasoningEffort?: string;
+    defaultProvider?: string;
+    defaultModel?: string;
     error?: string;
   };
   return {
     ok: Boolean(res.ok && data.ok !== false),
     model: data.model,
     reasoningEffort: data.reasoningEffort,
+    defaultProvider: data.defaultProvider,
+    defaultModel: data.defaultModel,
+    error: data.error,
+  };
+}
+
+export async function saveProjectDefaultProvider(payload: {
+  provider: string;
+  model: string;
+  reasoningEffort?: string;
+  projectId?: string;
+  syncOverseer?: boolean;
+}): Promise<{
+  ok: boolean;
+  defaultProvider?: string;
+  defaultModel?: string;
+  defaultReasoningEffort?: string;
+  error?: string;
+}> {
+  const res = await apiFetch('/api/projects/default-provider', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    defaultProvider?: string;
+    defaultModel?: string;
+    defaultReasoningEffort?: string;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    defaultProvider: data.defaultProvider,
+    defaultModel: data.defaultModel,
+    defaultReasoningEffort: data.defaultReasoningEffort,
     error: data.error,
   };
 }

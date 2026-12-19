@@ -44,6 +44,7 @@ import {
   runCronJobNow,
   saveAutonomyPosture,
   saveErpPolicies,
+  saveProjectDefaultProvider,
   saveWorkspaceLayout,
   setBrowserLiveCapture,
   speakStationText,
@@ -215,6 +216,9 @@ export interface CommandState {
   audioEnabled: boolean;
   showAgentBadges: boolean;
   keychainMode: boolean;
+  defaultProvider: string;
+  defaultModel: string;
+  defaultReasoningEffort: AgentNode['reasoningEffort'];
   providers: ProviderInfo[];
   ollamaModels: ModelInfo[];
   runs: RunRecord[];
@@ -350,6 +354,9 @@ let state: CommandState = {
   audioEnabled: isAudioEnabled(),
   showAgentBadges: true,
   keychainMode: false,
+  defaultProvider: '',
+  defaultModel: '',
+  defaultReasoningEffort: '',
   providers: [],
   ollamaModels: [],
   runs: [],
@@ -1401,7 +1408,7 @@ async function pollSnapshots(): Promise<void> {
 
 async function pollProviders(allowAutoPrompt = false): Promise<void> {
   try {
-    const [{ providers: raw, keychainMode }, ollama] = await Promise.all([
+    const [{ providers: raw, keychainMode, defaultProvider, defaultModel, defaultReasoningEffort }, ollama] = await Promise.all([
       fetchProviders(),
       fetchProviderModels('ollama').catch(() => ({ models: [] as ModelInfo[] })),
     ]);
@@ -1421,10 +1428,16 @@ async function pollProviders(allowAutoPrompt = false): Promise<void> {
     const anyReady = providers.some((p) => p.configured) || ollamaModels.length > 0;
     const shouldPrompt = allowAutoPrompt && !providerAutoPromptDone && !anyReady;
     if (allowAutoPrompt) providerAutoPromptDone = true;
+    const normDefProv = defaultProvider === 'google' ? 'gemini' : (defaultProvider || state.defaultProvider);
     setState({
       providers,
       keychainMode,
       ollamaModels,
+      ...(normDefProv ? { defaultProvider: normDefProv } : {}),
+      ...(defaultModel !== undefined ? { defaultModel: defaultModel || state.defaultModel } : {}),
+      ...(defaultReasoningEffort !== undefined
+        ? { defaultReasoningEffort: (defaultReasoningEffort || '') as AgentNode['reasoningEffort'] }
+        : {}),
       ...(shouldPrompt ? { providersModalOpen: true } : {}),
     });
   } catch {
@@ -1660,7 +1673,19 @@ async function pollProjects(): Promise<void> {
     if (!res || res.ok === false) return;
     const patch: Partial<CommandState> = {};
     if (Array.isArray(res.projects)) patch.projects = res.projects as ProjectSummary[];
-    if (typeof res.activeProjectId === 'string') patch.activeProjectId = res.activeProjectId;
+    if (typeof res.activeProjectId === 'string') {
+      patch.activeProjectId = res.activeProjectId;
+      const activeMeta = (patch.projects || state.projects).find((p) => p.id === res.activeProjectId);
+      if (activeMeta?.defaultProvider) {
+        patch.defaultProvider = activeMeta.defaultProvider === 'google' ? 'gemini' : activeMeta.defaultProvider;
+      }
+      if (activeMeta?.defaultModel) {
+        patch.defaultModel = activeMeta.defaultModel;
+      }
+      if (activeMeta?.defaultReasoningEffort !== undefined) {
+        patch.defaultReasoningEffort = activeMeta.defaultReasoningEffort || '';
+      }
+    }
     if (Array.isArray(res.blueprints)) patch.blueprints = res.blueprints as ProjectBlueprint[];
     if (Array.isArray(res.sessions)) patch.sessions = res.sessions as SessionSummary[];
     if (typeof res.activeSessionId === 'string') patch.activeSessionId = res.activeSessionId;
@@ -2171,7 +2196,7 @@ export const commandActions = {
         role: String(srv.role ?? spec.role ?? prev.role ?? ''),
         persona: String(srv.persona ?? spec.persona ?? prev.persona ?? ''),
         model: String(srv.model ?? spec.model ?? ''),
-        provider: String(srv.provider ?? spec.provider ?? prev.provider ?? ''),
+        provider: String(srv.provider !== undefined ? srv.provider : (spec.provider ?? prev.provider ?? '')),
         reasoningEffort: String(srv.reasoningEffort ?? spec.reasoningEffort ?? prev.reasoningEffort ?? '') as AgentNode['reasoningEffort'],
         avatarId: String(srv.avatarId ?? spec.avatarId ?? prev.avatarId ?? ''),
         avatarColor: String(srv.avatarColor ?? spec.avatarColor ?? prev.avatarColor ?? ''),
@@ -2346,6 +2371,29 @@ export const commandActions = {
   },
   refreshProviders() {
     void pollProviders(false);
+  },
+  async setProjectDefaultProvider(
+    provider: string,
+    model: string,
+    reasoningEffort?: AgentNode['reasoningEffort']
+  ) {
+    const normProv = provider.trim().toLowerCase() === 'google' ? 'gemini' : provider.trim().toLowerCase();
+    const res = await saveProjectDefaultProvider({
+      provider: normProv,
+      model: model.trim(),
+      reasoningEffort: reasoningEffort ?? '',
+      projectId: state.activeProjectId,
+      syncOverseer: true,
+    });
+    if (res.ok) {
+      setState({
+        defaultProvider: res.defaultProvider || normProv,
+        defaultModel: res.defaultModel || model.trim(),
+        defaultReasoningEffort: (res.defaultReasoningEffort || reasoningEffort || '') as AgentNode['reasoningEffort'],
+      });
+      await Promise.all([pollProviders(false), pollProjects(), pollRoster()]);
+    }
+    return res;
   },
   toggleAudio() {
     const next = setAudioEnabled(!state.audioEnabled);
@@ -2706,18 +2754,29 @@ export const commandActions = {
     try {
       const selected = state.agents[agentId];
       const configuredProv = state.providers.find((p) => p.configured);
+      const rawSelectedProv = selected?.provider ? (selected.provider === 'google' ? 'gemini' : selected.provider) : '';
       const resolvedProvider =
-        selected?.provider ||
+        rawSelectedProv ||
+        state.defaultProvider ||
         window.__CERBERUS_DEV__?.prov ||
         configuredProv?.id ||
         undefined;
       const activeProvInfo = state.providers.find((p) => p.id === resolvedProvider) || configuredProv;
       const resolvedModel =
         selected?.model ||
+        (resolvedProvider && resolvedProvider === state.defaultProvider && state.defaultModel ? state.defaultModel : '') ||
         window.__CERBERUS_DEV__?.model ||
         activeProvInfo?.model ||
-        (resolvedProvider === 'openrouter' ? 'google/gemini-4-hydrogen' : undefined);
-      const resolvedEffort = selected?.reasoningEffort || activeProvInfo?.reasoningEffort || undefined;
+        (resolvedProvider === 'gemini'
+          ? 'gemini-4-hydrogen'
+          : resolvedProvider === 'openrouter'
+            ? 'google/gemini-4-hydrogen'
+            : undefined);
+      const resolvedEffort =
+        selected?.reasoningEffort ||
+        (resolvedProvider === state.defaultProvider ? state.defaultReasoningEffort : '') ||
+        activeProvInfo?.reasoningEffort ||
+        undefined;
 
       const isPrimary = agentId === 'agent' || /^(overseer|gemini)$/i.test(agentId) || /^(overseer|gemini)$/i.test(selected?.label || '');
       const placed = placedFromCapabilities(selected?.capabilities, isPrimary);

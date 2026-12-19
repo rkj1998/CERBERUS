@@ -312,7 +312,11 @@ export function ModelCatalogPicker({
                       <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-amber-200/90">
                         {formatPrice(m.pricing?.promptPer1M)} / {formatPrice(m.pricing?.completionPer1M)} / 1M
                       </span>
-                    ) : null}
+                    ) : (
+                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-semibold text-sky-200">
+                        Direct API
+                      </span>
+                    )}
                     {m.parameterSize && (
                       <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-slate-300">
                         {m.parameterSize}

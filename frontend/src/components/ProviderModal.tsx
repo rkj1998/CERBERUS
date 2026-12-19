@@ -37,10 +37,10 @@ const TABS: Array<{ id: ProviderTab; label: string; placeholder: string; hint: s
   },
   {
     id: 'gemini',
-    label: 'Google',
+    label: 'Google (Gemini Direct)',
     placeholder: 'AIza...',
-    hint: 'Gemini API key or Google Workspace OAuth connector.',
-    defaultModel: 'gemini-2.5-pro',
+    hint: 'Direct Google AI Studio / Gemini API key or Google Workspace OAuth connector.',
+    defaultModel: 'gemini-4-hydrogen',
   },
   {
     id: 'ollama',
@@ -153,6 +153,29 @@ export function ProviderModal() {
     }
   };
 
+  const handleSetAsProjectDefault = async () => {
+    const chosenModel = selectedModel.trim() || activeTabMeta.defaultModel;
+    if (!chosenModel) {
+      setFeedback({ ok: false, text: `Select a default model for ${activeTabMeta.label} first.` });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const r = await commandActions.setProjectDefaultProvider(tab, chosenModel, reasoningEffort);
+      if (r.ok) {
+        setFeedback({
+          ok: true,
+          text: `Active project default set to ${activeTabMeta.label} · ${r.defaultModel || chosenModel}. OVERSEER & unpinned agents now follow this default.`,
+        });
+      } else {
+        setFeedback({ ok: false, text: r.error || 'Could not update project default provider.' });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <AnimatePresence>
       {store.providersModalOpen && (
@@ -193,6 +216,28 @@ export function ProviderModal() {
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
               >
                 <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Project Default Engine Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-cyan-950/20 px-5 py-2 font-mono text-[10.5px]">
+              <div className="flex min-w-0 items-center gap-2 text-slate-300">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                <span className="text-slate-400">PROJECT DEFAULT:</span>
+                <strong className="truncate text-cyan-200">
+                  {store.defaultProvider ? (store.defaultProvider === 'gemini' ? 'google (gemini direct)' : store.defaultProvider) : 'unconfigured'}
+                  {store.defaultModel ? ` · ${store.defaultModel}` : ''}
+                </strong>
+              </div>
+              <button
+                type="button"
+                disabled={busy || (!selectedModel.trim() && !activeTabMeta.defaultModel)}
+                onClick={() => void handleSetAsProjectDefault()}
+                className="shrink-0 rounded-lg border border-cyan-400/55 bg-cyan-500/20 px-2.5 py-1 text-[10px] font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-45"
+              >
+                {store.defaultProvider === tab && (store.defaultModel || '') === (selectedModel.trim() || activeTabMeta.defaultModel)
+                  ? '✓ Active Default'
+                  : `Set ${activeTabMeta.label.split(' ')[0]} as Project Default`}
               </button>
             </div>
 

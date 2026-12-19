@@ -116,13 +116,32 @@ export function CrewRail() {
                       </span>
                     </div>
 
-                    <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-400">
-                      <span className="inline-flex items-center gap-1 truncate">
-                        <Cpu className="h-3 w-3 shrink-0 text-slate-500" />
-                        {a.model || 'default'}
-                      </span>
-                      <span className="shrink-0 text-slate-300">${a.usd.toFixed(4)}</span>
-                    </div>
+                    {(() => {
+                      const rawProv = a.provider || store.defaultProvider || 'openrouter';
+                      const dispProv = rawProv === 'gemini' ? 'google' : rawProv;
+                      const dispModel = a.model || store.defaultModel || 'default';
+                      const isOverride = Boolean(a.provider || a.model);
+                      return (
+                        <div className="mt-1.5 flex items-center justify-between gap-1.5 font-mono text-[10px] text-slate-400">
+                          <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                            <Cpu className="h-3 w-3 shrink-0 text-slate-500" />
+                            <span
+                              className={`shrink-0 rounded px-1 py-0.2 text-[8.5px] font-semibold lowercase ${
+                                dispProv === 'google'
+                                  ? 'bg-sky-500/20 text-sky-200'
+                                  : dispProv === 'openrouter'
+                                    ? 'bg-violet-500/20 text-violet-200'
+                                    : 'bg-slate-800 text-slate-300'
+                              }${isOverride ? '' : ' opacity-75'}`}
+                            >
+                              {dispProv}
+                            </span>
+                            <span className="truncate">{dispModel}</span>
+                          </span>
+                          <span className="shrink-0 text-slate-300">${a.usd.toFixed(4)}</span>
+                        </div>
+                      );
+                    })()}
 
                     {(() => {
                       const cs = store.cacheStats.agents[a.agentId];

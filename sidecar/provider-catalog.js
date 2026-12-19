@@ -60,11 +60,11 @@ const CURATED_FALLBACKS = Object.freeze({
   ],
   google: [
     {
-      id: 'gemini-2.5-pro',
-      name: 'Gemini 2.5 Pro',
+      id: 'gemini-4-neon',
+      name: 'Gemini 4 Neon',
       provider: 'google',
       context_length: 1048576,
-      pricing: { promptPer1M: 1.25, completionPer1M: 10 },
+      pricing: { promptPer1M: null, completionPer1M: null },
       free: false,
       local: false,
       supportsTools: true,
@@ -72,11 +72,47 @@ const CURATED_FALLBACKS = Object.freeze({
       tags: ['flagship', 'tools', 'reasoning'],
     },
     {
+      id: 'gemini-4-helium',
+      name: 'Gemini 4 Helium',
+      provider: 'google',
+      context_length: 1048576,
+      pricing: { promptPer1M: null, completionPer1M: null },
+      free: false,
+      local: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      tags: ['flagship', 'tools', 'reasoning'],
+    },
+    {
+      id: 'gemini-4-hydrogen',
+      name: 'Gemini 4 Hydrogen',
+      provider: 'google',
+      context_length: 1048576,
+      pricing: { promptPer1M: null, completionPer1M: null },
+      free: false,
+      local: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      tags: ['flagship', 'tools', 'reasoning'],
+    },
+    {
+      id: 'gemini-2.5-pro',
+      name: 'Gemini 2.5 Pro',
+      provider: 'google',
+      context_length: 1048576,
+      pricing: { promptPer1M: null, completionPer1M: null },
+      free: false,
+      local: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      tags: ['tools', 'reasoning'],
+    },
+    {
       id: 'gemini-2.5-flash',
       name: 'Gemini 2.5 Flash',
       provider: 'google',
       context_length: 1048576,
-      pricing: { promptPer1M: 0.15, completionPer1M: 0.6 },
+      pricing: { promptPer1M: null, completionPer1M: null },
       free: false,
       local: false,
       supportsTools: true,
@@ -88,7 +124,7 @@ const CURATED_FALLBACKS = Object.freeze({
       name: 'Gemini 2.0 Flash',
       provider: 'google',
       context_length: 1048576,
-      pricing: { promptPer1M: 0.1, completionPer1M: 0.4 },
+      pricing: { promptPer1M: null, completionPer1M: null },
       free: false,
       local: false,
       supportsTools: true,
@@ -477,8 +513,29 @@ function makeProviderCatalog(deps) {
         const resp = await fetchWithTimeout(fetchImpl, url, { headers: { Accept: 'application/json' } });
         if (!resp.ok) throw new Error('Google Gemini HTTP ' + resp.status);
         const data = await resp.json();
-        const models = normalizeGoogle(data);
-        result = { ok: true, provider, models: models.length ? models : CURATED_FALLBACKS.google.slice(), live: true, cached: false };
+        const liveModels = normalizeGoogle(data);
+        const seen = new Set(liveModels.map((m) => m.id));
+        const merged = liveModels.slice();
+        for (const fallbackModel of CURATED_FALLBACKS.google) {
+          if (!seen.has(fallbackModel.id)) {
+            seen.add(fallbackModel.id);
+            merged.push(fallbackModel);
+          }
+        }
+        merged.sort((a, b) => {
+          const score = (id) => {
+            if (/gemini-4/i.test(id)) return 60;
+            if (/gemini-3/i.test(id)) return 50;
+            if (/gemini-2\.5-pro/i.test(id)) return 45;
+            if (/gemini-2\.5-flash/i.test(id)) return 40;
+            if (/gemini-2\.0/i.test(id)) return 30;
+            if (/gemini-1\.5/i.test(id)) return 20;
+            return 10;
+          };
+          const diff = score(b.id) - score(a.id);
+          return diff !== 0 ? diff : a.id.localeCompare(b.id);
+        });
+        result = { ok: true, provider, models: merged.length ? merged : CURATED_FALLBACKS.google.slice(), live: true, cached: false };
       } else if (provider === 'openai') {
         if (!apiKey) {
           return { ok: true, provider, requiresKey: true, models: CURATED_FALLBACKS.openai.slice(), live: false, cached: false };

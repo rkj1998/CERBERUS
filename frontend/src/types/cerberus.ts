@@ -235,6 +235,9 @@ export interface ProjectSummary {
   blueprintId: string;
   theme: EnvironmentThemeId;
   preset: WorkspacePresetId;
+  defaultProvider?: string;
+  defaultModel?: string;
+  defaultReasoningEffort?: ReasoningEffort;
   activeSessionId: string;
   createdAt: number;
   updatedAt: number;
