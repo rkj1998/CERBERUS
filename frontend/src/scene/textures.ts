@@ -2,7 +2,11 @@ import * as THREE from 'three';
 
 export interface ProceduralSurfaceSet {
   floorColorMap: THREE.CanvasTexture;
+  floorNormalMap: THREE.CanvasTexture;
   floorRoughnessMap: THREE.CanvasTexture;
+  oakFloorColorMap: THREE.CanvasTexture;
+  oakFloorNormalMap: THREE.CanvasTexture;
+  oakFloorRoughnessMap: THREE.CanvasTexture;
   brushedRoughnessMap: THREE.CanvasTexture;
   brushedBumpMap: THREE.CanvasTexture;
 }
@@ -18,7 +22,11 @@ function configureRepeat(tex: THREE.CanvasTexture, repeatX: number, repeatY: num
   return tex;
 }
 
-function buildFloorMaps(): { color: THREE.CanvasTexture; roughness: THREE.CanvasTexture } {
+function buildFloorMaps(): {
+  color: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
+} {
   const size = 1024;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
@@ -29,6 +37,13 @@ function buildFloorMaps(): { color: THREE.CanvasTexture; roughness: THREE.Canvas
   roughCanvas.width = size;
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d')!;
+
+  const normalCanvas = document.createElement('canvas');
+  normalCanvas.width = size;
+  normalCanvas.height = size;
+  const nCtx = normalCanvas.getContext('2d')!;
+  nCtx.fillStyle = 'rgb(128,128,255)';
+  nCtx.fillRect(0, 0, size, size);
 
   // Deterministic PRNG for consistent PBR surface micro-variation
   let seed = 9187;
@@ -139,6 +154,16 @@ function buildFloorMaps(): { color: THREE.CanvasTexture; roughness: THREE.Canvas
     cCtx.fillStyle = '#1b283c';
     cCtx.fillRect(p + 2, 0, 1, size);
     cCtx.fillRect(0, p + 2, size, 1);
+
+    // Beveled normal-map edges for recessed tile seams
+    nCtx.fillStyle = 'rgb(96,128,255)';
+    nCtx.fillRect(p - 3, 0, 2, size);
+    nCtx.fillStyle = 'rgb(160,128,255)';
+    nCtx.fillRect(p + 1, 0, 2, size);
+    nCtx.fillStyle = 'rgb(128,96,255)';
+    nCtx.fillRect(0, p - 3, size, 2);
+    nCtx.fillStyle = 'rgb(128,160,255)';
+    nCtx.fillRect(0, p + 1, size, 2);
   }
 
   // Inlaid corridor runner strips (metallic dual-track channels with brushed sheen)
@@ -182,8 +207,107 @@ function buildFloorMaps(): { color: THREE.CanvasTexture; roughness: THREE.Canvas
 
   const color = configureRepeat(new THREE.CanvasTexture(colorCanvas), 12, 12);
   color.colorSpace = THREE.SRGBColorSpace;
+  const normal = configureRepeat(new THREE.CanvasTexture(normalCanvas), 12, 12);
   const roughness = configureRepeat(new THREE.CanvasTexture(roughCanvas), 12, 12);
-  return { color, roughness };
+  return { color, normal, roughness };
+}
+
+function buildOakFloorMaps(): {
+  color: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
+} {
+  const size = 1024;
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = size;
+  cCanvas.height = size;
+  const cCtx = cCanvas.getContext('2d')!;
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
+
+  const nCanvas = document.createElement('canvas');
+  nCanvas.width = size;
+  nCanvas.height = size;
+  const nCtx = nCanvas.getContext('2d')!;
+
+  cCtx.fillStyle = '#d4bd9c';
+  cCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#b4b4b4';
+  rCtx.fillRect(0, 0, size, size);
+  nCtx.fillStyle = 'rgb(128,128,255)';
+  nCtx.fillRect(0, 0, size, size);
+
+  let seed = 7717;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  const rows = 8;
+  const rowH = size / rows;
+  for (let row = 0; row < rows; row++) {
+    const y = row * rowH;
+    const cols = 3;
+    const stagger = (row % 2) * (size / cols / 2);
+    for (let col = -1; col <= cols; col++) {
+      const x = Math.floor(col * (size / cols) + stagger);
+      const pw = Math.ceil(size / cols);
+      const tone = Math.floor((rand() - 0.5) * 20);
+      const baseR = 212 + tone;
+      const baseG = 186 + Math.floor(tone * 0.85);
+      const baseB = 149 + Math.floor(tone * 0.7);
+      cCtx.fillStyle = `rgb(${baseR},${baseG},${baseB})`;
+      cCtx.fillRect(x, y + 1, pw, rowH - 2);
+
+      const roughBase = 165 + Math.floor((rand() - 0.5) * 28);
+      rCtx.fillStyle = `rgb(${roughBase},${roughBase},${roughBase})`;
+      rCtx.fillRect(x, y + 1, pw, rowH - 2);
+
+      // Organic oak grain streaks
+      for (let g = 0; g < 38; g++) {
+        const gy = y + 3 + rand() * (rowH - 6);
+        const alpha = 0.04 + rand() * 0.07;
+        const dark = rand() > 0.35;
+        cCtx.fillStyle = dark
+          ? `rgba(110, 78, 46, ${alpha})`
+          : `rgba(255, 240, 214, ${alpha * 0.8})`;
+        cCtx.fillRect(x + 2, gy, pw - 4, 1 + rand() * 1.5);
+        rCtx.fillStyle = dark ? 'rgba(210,210,210,0.16)' : 'rgba(130,130,130,0.14)';
+        rCtx.fillRect(x + 2, gy, pw - 4, 1.5);
+        nCtx.fillStyle = dark ? 'rgba(128,118,255,0.28)' : 'rgba(128,138,255,0.22)';
+        nCtx.fillRect(x + 2, gy, pw - 4, 1);
+      }
+
+      // Vertical plank end-joint bevel
+      cCtx.fillStyle = 'rgba(92, 66, 38, 0.45)';
+      cCtx.fillRect(x, y, 2, rowH);
+      rCtx.fillStyle = '#e0e0e0';
+      rCtx.fillRect(x, y, 2, rowH);
+      nCtx.fillStyle = 'rgb(96,128,255)';
+      nCtx.fillRect(x - 1, y, 2, rowH);
+      nCtx.fillStyle = 'rgb(160,128,255)';
+      nCtx.fillRect(x + 1, y, 2, rowH);
+    }
+
+    // Horizontal plank seam bevel
+    cCtx.fillStyle = 'rgba(90, 62, 34, 0.48)';
+    cCtx.fillRect(0, y, size, 2);
+    rCtx.fillStyle = '#e2e2e2';
+    rCtx.fillRect(0, y, size, 2);
+    nCtx.fillStyle = 'rgb(128,96,255)';
+    nCtx.fillRect(0, y - 1, size, 2);
+    nCtx.fillStyle = 'rgb(128,160,255)';
+    nCtx.fillRect(0, y + 1, size, 2);
+  }
+
+  const color = configureRepeat(new THREE.CanvasTexture(cCanvas), 6, 6);
+  color.colorSpace = THREE.SRGBColorSpace;
+  const normal = configureRepeat(new THREE.CanvasTexture(nCanvas), 6, 6);
+  const roughness = configureRepeat(new THREE.CanvasTexture(rCanvas), 6, 6);
+  return { color, normal, roughness };
 }
 
 function buildBrushedMetalMaps(): { roughness: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
@@ -237,10 +361,15 @@ function buildBrushedMetalMaps(): { roughness: THREE.CanvasTexture; bump: THREE.
 export function getProceduralSurfaces(): ProceduralSurfaceSet {
   if (cached) return cached;
   const floor = buildFloorMaps();
+  const oak = buildOakFloorMaps();
   const brushed = buildBrushedMetalMaps();
   cached = {
     floorColorMap: floor.color,
+    floorNormalMap: floor.normal,
     floorRoughnessMap: floor.roughness,
+    oakFloorColorMap: oak.color,
+    oakFloorNormalMap: oak.normal,
+    oakFloorRoughnessMap: oak.roughness,
     brushedRoughnessMap: brushed.roughness,
     brushedBumpMap: brushed.bump,
   };
@@ -583,4 +712,231 @@ export function getWoodSlatTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   cachedWoodSlatTex = tex;
   return tex;
+}
+
+const cachedSkyTextures: { light: THREE.CanvasTexture | null; dark: THREE.CanvasTexture | null } = {
+  light: null,
+  dark: null,
+};
+
+export function getSkyHorizonTexture(isLight: boolean): THREE.CanvasTexture {
+  const key = isLight ? 'light' : 'dark';
+  if (cachedSkyTextures[key]) return cachedSkyTextures[key]!;
+
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  if (isLight) {
+    grad.addColorStop(0.0, '#60a5fa');
+    grad.addColorStop(0.32, '#bfdbfe');
+    grad.addColorStop(0.5, '#fef3c7');
+    grad.addColorStop(0.62, '#e2e8f0');
+    grad.addColorStop(1.0, '#cbd5e1');
+  } else {
+    grad.addColorStop(0.0, '#050812');
+    grad.addColorStop(0.3, '#0f1c33');
+    grad.addColorStop(0.49, '#1e3a5f');
+    grad.addColorStop(0.56, '#334155');
+    grad.addColorStop(1.0, '#0b101b');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle horizon glow band
+  const sunGlow = ctx.createRadialGradient(w * 0.28, h * 0.48, 10, w * 0.28, h * 0.48, 260);
+  if (isLight) {
+    sunGlow.addColorStop(0, 'rgba(255, 251, 235, 0.85)');
+    sunGlow.addColorStop(1, 'rgba(255, 251, 235, 0)');
+  } else {
+    sunGlow.addColorStop(0, 'rgba(56, 189, 248, 0.26)');
+    sunGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  }
+  ctx.fillStyle = sunGlow;
+  ctx.fillRect(0, 0, w, h);
+
+  // Stylized distant city skyline silhouette along horizon
+  let seed = isLight ? 2027 : 8081;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const horizonY = h * 0.56;
+  let bx = 0;
+  while (bx < w) {
+    const bw = 14 + Math.floor(rand() * 34);
+    const bh = 18 + Math.floor(rand() * 68);
+    ctx.fillStyle = isLight ? 'rgba(148, 163, 184, 0.42)' : 'rgba(11, 18, 32, 0.82)';
+    ctx.fillRect(bx, horizonY - bh, bw - 2, bh + 18);
+    if (!isLight) {
+      // Subtle lit twilight skyline windows
+      for (let wy = horizonY - bh + 6; wy < horizonY - 4; wy += 9) {
+        for (let wx = bx + 3; wx < bx + bw - 6; wx += 7) {
+          if (rand() > 0.62) {
+            ctx.fillStyle = rand() > 0.3 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(125, 211, 252, 0.45)';
+            ctx.fillRect(wx, wy, 3, 4);
+          }
+        }
+      }
+    }
+    bx += bw;
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedSkyTextures[key] = tex;
+  return tex;
+}
+
+export interface BotanicalLeafTextureSet {
+  monstera: THREE.CanvasTexture;
+  fiddle: THREE.CanvasTexture;
+  snake: THREE.CanvasTexture;
+}
+
+let cachedLeafTextures: BotanicalLeafTextureSet | null = null;
+
+function createMonsteraLeafTex(): THREE.CanvasTexture {
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, s, s);
+
+  const grad = ctx.createLinearGradient(0, s, 0, 20);
+  grad.addColorStop(0, '#14532d');
+  grad.addColorStop(0.6, '#15803d');
+  grad.addColorStop(1, '#22c55e');
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(s * 0.5, s * 0.94);
+  ctx.bezierCurveTo(s * 0.08, s * 0.78, s * 0.06, s * 0.28, s * 0.5, s * 0.06);
+  ctx.bezierCurveTo(s * 0.94, s * 0.28, s * 0.92, s * 0.78, s * 0.5, s * 0.94);
+  ctx.closePath();
+  ctx.fill();
+
+  // Fenestration cutouts
+  ctx.globalCompositeOperation = 'destination-out';
+  for (const [side, yPct] of [
+    [-1, 0.34],
+    [-1, 0.52],
+    [-1, 0.68],
+    [1, 0.3],
+    [1, 0.48],
+    [1, 0.65],
+  ]) {
+    ctx.beginPath();
+    ctx.ellipse(s * (0.5 + side * 0.31), s * yPct, 36, 9, side * -0.25, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  // Midrib vein
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(s * 0.5, s * 0.95);
+  ctx.lineTo(s * 0.5, s * 0.14);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createFiddleLeafTex(): THREE.CanvasTexture {
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, s, s);
+
+  const grad = ctx.createLinearGradient(0, s, 0, 12);
+  grad.addColorStop(0, '#166534');
+  grad.addColorStop(0.65, '#15803d');
+  grad.addColorStop(1, '#16a34a');
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(s * 0.5, s * 0.94);
+  ctx.bezierCurveTo(s * 0.22, s * 0.78, s * 0.28, s * 0.52, s * 0.14, s * 0.3);
+  ctx.bezierCurveTo(s * 0.1, s * 0.12, s * 0.35, s * 0.04, s * 0.5, s * 0.08);
+  ctx.bezierCurveTo(s * 0.65, s * 0.04, s * 0.9, s * 0.12, s * 0.86, s * 0.3);
+  ctx.bezierCurveTo(s * 0.72, s * 0.52, s * 0.78, s * 0.78, s * 0.5, s * 0.94);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(134, 239, 172, 0.55)';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(s * 0.5, s * 0.94);
+  ctx.lineTo(s * 0.5, s * 0.12);
+  ctx.stroke();
+  for (let i = 0; i < 4; i++) {
+    const vy = s * (0.3 + i * 0.15);
+    ctx.beginPath();
+    ctx.moveTo(s * 0.5, vy + 10);
+    ctx.lineTo(s * 0.24, vy - 14);
+    ctx.moveTo(s * 0.5, vy + 10);
+    ctx.lineTo(s * 0.76, vy - 14);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSnakeLeafTex(): THREE.CanvasTexture {
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, s, s);
+
+  // Upright sword blade
+  ctx.fillStyle = '#166534';
+  ctx.beginPath();
+  ctx.moveTo(s * 0.36, s * 0.98);
+  ctx.quadraticCurveTo(s * 0.28, s * 0.45, s * 0.5, s * 0.04);
+  ctx.quadraticCurveTo(s * 0.72, s * 0.45, s * 0.64, s * 0.98);
+  ctx.closePath();
+  ctx.fill();
+
+  // Variegated pale yellow-green edges
+  ctx.strokeStyle = '#a3e635';
+  ctx.lineWidth = 10;
+  ctx.stroke();
+
+  // Horizontal snake-plant banding
+  ctx.fillStyle = 'rgba(134, 239, 172, 0.22)';
+  for (let y = 36; y < s - 16; y += 26) {
+    ctx.fillRect(s * 0.38, y, s * 0.24, 9);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function getBotanicalLeafTextures(): BotanicalLeafTextureSet {
+  if (cachedLeafTextures) return cachedLeafTextures;
+  cachedLeafTextures = {
+    monstera: createMonsteraLeafTex(),
+    fiddle: createFiddleLeafTex(),
+    snake: createSnakeLeafTex(),
+  };
+  return cachedLeafTextures;
 }

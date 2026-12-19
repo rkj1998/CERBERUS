@@ -3,6 +3,7 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { AgentTransit, AgentVisualState } from '../types/cerberus';
 import { resolveAvatarArchetype, type AvatarArchetype } from './avatarCatalog';
+import { AnimatedGlbAvatar } from './assets/ModelLoader';
 import {
   buildWalkwayPath,
   getLoungeNavPoints,
@@ -716,13 +717,22 @@ export function CrewAvatar({
 
   return (
     <group ref={groupRef} position={[initialLocalX, 0.02, initialLocalZ]}>
-      <StylizedFigure
+      <AnimatedGlbAvatar
         archetype={archetype}
         accent={accent}
         visualState={visualState}
         seated={!isWalking}
         isWalking={isWalking}
-        lastCompletedAt={lastCompletedAt}
+        fallback={
+          <StylizedFigure
+            archetype={archetype}
+            accent={accent}
+            visualState={visualState}
+            seated={!isWalking}
+            isWalking={isWalking}
+            lastCompletedAt={lastCompletedAt}
+          />
+        }
       />
     </group>
   );

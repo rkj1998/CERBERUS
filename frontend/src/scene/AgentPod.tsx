@@ -7,6 +7,7 @@ import type { AgentNode, AgentTransit, AgentVisualState } from '../types/cerberu
 import { resolveAvatarArchetype } from './avatarCatalog';
 import { CrewAvatar } from './CrewAvatar';
 import {
+  getBotanicalLeafTextures,
   getBrandMarkTexture,
   getMonitorScreenTextures,
   getProceduralSurfaces,
@@ -886,35 +887,23 @@ function ArticulatedOfficeChair({
   );
 }
 
-/** Layered multi-frond indoor plant in a ribbed matte ceramic planter */
+/** Alpha-tested multi-species indoor plant in a ribbed matte ceramic planter */
 function CubicleCornerPlanter({
   position,
   isLightTheme,
   scale = 1,
+  species = 'monstera',
 }: {
   position: [number, number, number];
   isLightTheme: boolean;
   scale?: number;
+  species?: 'monstera' | 'fiddle' | 'snake';
 }) {
+  const leafTextures = useMemo(() => getBotanicalLeafTextures(), []);
+  const leafTex = leafTextures[species];
   const potColor = isLightTheme ? '#ebe8e2' : '#2c3645';
   const rimColor = isLightTheme ? '#d6d2c9' : '#3b485c';
-  const frondSpecs: Array<{ yaw: number; tilt: number; len: number; y: number; color: string }> = [
-    // Lower spreading fronds
-    { yaw: 0.2, tilt: 0.95, len: 0.34, y: 0.44, color: '#14532d' },
-    { yaw: 1.45, tilt: 0.98, len: 0.36, y: 0.44, color: '#166534' },
-    { yaw: 2.7, tilt: 0.92, len: 0.33, y: 0.45, color: '#15803d' },
-    { yaw: 3.95, tilt: 1.0, len: 0.35, y: 0.44, color: '#166534' },
-    { yaw: 5.2, tilt: 0.94, len: 0.34, y: 0.45, color: '#14532d' },
-    // Mid-tier arched fronds
-    { yaw: 0.8, tilt: 0.62, len: 0.38, y: 0.52, color: '#15803d' },
-    { yaw: 2.1, tilt: 0.58, len: 0.4, y: 0.53, color: '#16a34a' },
-    { yaw: 3.35, tilt: 0.64, len: 0.37, y: 0.52, color: '#15803d' },
-    { yaw: 4.6, tilt: 0.56, len: 0.39, y: 0.53, color: '#16a34a' },
-    // Upper crown fronds
-    { yaw: 0.3, tilt: 0.28, len: 0.34, y: 0.6, color: '#22c55e' },
-    { yaw: 2.4, tilt: 0.3, len: 0.33, y: 0.6, color: '#16a34a' },
-    { yaw: 4.5, tilt: 0.26, len: 0.35, y: 0.61, color: '#22c55e' },
-  ];
+  const cardCount = species === 'snake' ? 8 : 10;
 
   return (
     <group position={position} scale={scale}>
@@ -923,7 +912,6 @@ function CubicleCornerPlanter({
         <cylinderGeometry args={[0.2, 0.145, 0.4, 16]} />
         <meshStandardMaterial color={potColor} roughness={0.58} metalness={0.06} />
       </mesh>
-      {/* Subtle architectural rib rings */}
       {[0.12, 0.21, 0.3, 0.38].map((ry) => (
         <mesh key={ry} position={[0, ry, 0]} rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry args={[0.155 + ry * 0.12, 0.008, 6, 20]} />
@@ -935,25 +923,33 @@ function CubicleCornerPlanter({
         <circleGeometry args={[0.185, 14]} />
         <meshStandardMaterial color="#2f2218" roughness={0.96} />
       </mesh>
-      {/* Central stem */}
-      <mesh position={[0, 0.5, 0]} castShadow>
-        <cylinderGeometry args={[0.02, 0.03, 0.24, 8]} />
-        <meshStandardMaterial color="#3f6212" roughness={0.82} />
-      </mesh>
-      {/* Layered arching botanical fronds */}
-      {frondSpecs.map((f, i) => (
-        <group key={i} position={[0, f.y, 0]} rotation={[0, f.yaw, 0]}>
-          <mesh
-            position={[0, Math.cos(f.tilt) * f.len * 0.5, Math.sin(f.tilt) * f.len * 0.5]}
-            rotation={[f.tilt, 0, 0]}
-            scale={[1.0, 1.0, 0.35]}
-            castShadow
+      {/* Alpha-tested double-sided botanical leaf cards */}
+      {Array.from({ length: cardCount }).map((_, i) => {
+        const yaw = (i / cardCount) * Math.PI * 2 + (i % 2) * 0.22;
+        const tier = i % 3;
+        const tilt = species === 'snake' ? 0.08 + tier * 0.05 : 0.28 + tier * 0.26;
+        const cardH = species === 'snake' ? 0.44 + (tier === 0 ? 0.14 : 0) : 0.36 + (tier === 1 ? 0.08 : 0);
+        const cardW = species === 'snake' ? 0.18 : species === 'monstera' ? 0.34 : 0.28;
+        const rad = species === 'snake' ? 0.045 + (i % 3) * 0.032 : 0.03 + tier * 0.024;
+        return (
+          <group
+            key={i}
+            position={[Math.sin(yaw) * rad, 0.39, Math.cos(yaw) * rad]}
+            rotation={[0, yaw, 0]}
           >
-            <capsuleGeometry args={[0.058, f.len, 4, 8]} />
-            <meshStandardMaterial color={f.color} roughness={0.68} metalness={0.02} />
-          </mesh>
-        </group>
-      ))}
+            <mesh position={[0, cardH * 0.46, Math.sin(tilt) * cardH * 0.24]} rotation={[tilt, 0, 0]} castShadow>
+              <planeGeometry args={[cardW, cardH]} />
+              <meshStandardMaterial
+                map={leafTex}
+                alphaTest={0.45}
+                side={THREE.DoubleSide}
+                roughness={0.55}
+                metalness={0.04}
+              />
+            </mesh>
+          </group>
+        );
+      })}
     </group>
   );
 }
@@ -1063,6 +1059,15 @@ function ExecutiveCommandDesk({
           <planeGeometry args={[0.42, 0.24]} />
           <meshStandardMaterial color={isActive ? '#10b981' : isError ? '#ef4444' : isApproval ? '#f59e0b' : '#334155'} emissive={isActive ? '#10b981' : isError ? '#ef4444' : isApproval ? '#f59e0b' : '#1e293b'} emissiveIntensity={isActive ? 1.15 : isApproval || isError ? 0.9 : 0.08} toneMapped={false} />
         </mesh>
+      </group>
+      {/* Neat book / binder stack on L-return wing */}
+      <group position={[0.92, 0.802, -0.96]}>
+        <RoundedBox position={[0, 0.018, 0]} args={[0.24, 0.034, 0.18]} radius={0.006} smoothness={2} castShadow>
+          <meshStandardMaterial color="#1e3a5f" roughness={0.64} />
+        </RoundedBox>
+        <RoundedBox position={[0.01, 0.048, 0.008]} rotation={[0, 0.16, 0]} args={[0.21, 0.028, 0.16]} radius={0.005} smoothness={2} castShadow>
+          <meshStandardMaterial color="#d97706" roughness={0.62} />
+        </RoundedBox>
       </group>
     </group>
   );
@@ -1283,8 +1288,8 @@ export function AgentPod({
             />
             <ExecutiveFloorCrest isLightTheme={isLightTheme} />
             <AcousticSlatAccentPanel width={2.8} height={1.15} position={[0, 1.12, -2.11]} />
-            <CubicleCornerPlanter position={[-2.02, 0.028, -1.82]} isLightTheme={isLightTheme} scale={1.15} />
-            <CubicleCornerPlanter position={[2.02, 0.028, -1.82]} isLightTheme={isLightTheme} scale={1.05} />
+            <CubicleCornerPlanter position={[-2.02, 0.028, -1.82]} isLightTheme={isLightTheme} scale={1.15} species="monstera" />
+            <CubicleCornerPlanter position={[2.02, 0.028, -1.82]} isLightTheme={isLightTheme} scale={1.05} species="fiddle" />
             <CubicleOverheadLamp isExecutive isLightTheme={isLightTheme} visualState={agent.visualState} />
           </>
         ) : (

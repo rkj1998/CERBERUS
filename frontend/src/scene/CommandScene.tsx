@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
-import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
+import { EffectComposer, Bloom, N8AO, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import {
@@ -14,28 +14,45 @@ import { DataConduits } from './DataConduits';
 import { OperationsComplex } from './OperationsComplex';
 import { PlacementSlots } from './PlacementSlots';
 import { CameraRig } from './CameraRig';
-import { getProceduralSurfaces } from './textures';
+import { getProceduralSurfaces, getSkyHorizonTexture } from './textures';
 import { ENVIRONMENT_THEMES, type EnvironmentThemeConfig } from './themes';
 import { WORKSPACE_PRESETS } from './workspacePresets';
 
+function SkyHorizonDome({ isLight }: { isLight: boolean }) {
+  const skyTex = useMemo(() => getSkyHorizonTexture(isLight), [isLight]);
+  return (
+    <mesh>
+      <sphereGeometry args={[68, 32, 20]} />
+      <meshBasicMaterial map={skyTex} side={THREE.BackSide} fog={false} depthWrite={false} />
+    </mesh>
+  );
+}
+
 function ArchitecturalFloor({ theme }: { theme: EnvironmentThemeConfig }) {
   const surfaces = useMemo(() => getProceduralSurfaces(), []);
+  const useOak =
+    theme.id === ('nordic-oak' as string) ||
+    theme.id === 'warm-executive' ||
+    theme.id === 'daylight-studio';
+  const normalScale = useMemo(() => new THREE.Vector2(useOak ? 0.35 : 0.3, useOak ? 0.35 : 0.3), [useOak]);
 
   return (
     <group>
-      {/* Clean tiled architectural studio floor (zero spiderweb lines) */}
+      {/* Crisp PBR tiled/oak architectural floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]} receiveShadow>
         <planeGeometry args={[26.2, 26.2]} />
         <meshStandardMaterial
-          map={theme.isLight ? undefined : surfaces.floorColorMap}
-          roughnessMap={surfaces.floorRoughnessMap}
-          color={theme.floorTint}
+          map={useOak ? surfaces.oakFloorColorMap : surfaces.floorColorMap}
+          normalMap={useOak ? surfaces.oakFloorNormalMap : surfaces.floorNormalMap}
+          normalScale={normalScale}
+          roughnessMap={useOak ? surfaces.oakFloorRoughnessMap : surfaces.floorRoughnessMap}
+          color={useOak ? '#f7f2ea' : theme.floorTint}
           metalness={theme.floorMetalness}
           roughness={theme.floorRoughness}
         />
       </mesh>
 
-      {/* Clean architectural studio tile grid (zero glowing concentric sci-fi rings) */}
+      {/* Subtle architectural tile grid */}
       <gridHelper args={[26, 26, theme.gridPrimary, theme.gridSecondary]} position={[0, 0.003, 0]} />
     </group>
   );
@@ -77,9 +94,9 @@ export function CommandScene() {
   return (
     <div className="fixed inset-0 h-full w-full">
       <Canvas
-        shadows
+        shadows="soft"
         dpr={[1, 2]}
-        camera={{ position: [-14, 17, 22], fov: 42, near: 0.1, far: 140 }}
+        camera={{ position: [-14, 17, 22], fov: 42, near: 0.1, far: 160 }}
         gl={{
           antialias: true,
           preserveDrawingBuffer: true,
@@ -89,6 +106,7 @@ export function CommandScene() {
       >
         <color attach="background" args={[theme.background]} />
         <fog attach="fog" args={[theme.fogColor, theme.fogNear, theme.fogFar]} />
+        <SkyHorizonDome isLight={theme.isLight} />
 
         {/* Studio HDRI-free procedural Lightformer environment */}
         <Environment resolution={256} frames={1} environmentIntensity={theme.isLight ? 0.85 : 0.72}>
@@ -137,16 +155,17 @@ export function CommandScene() {
         <ambientLight intensity={theme.ambientIntensity} color={theme.ambientColor} />
         <hemisphereLight args={[theme.hemiSky, theme.hemiGround, theme.hemiIntensity]} />
         <directionalLight
-          position={[10, 19, 12]}
+          position={[-14, 17, -14]}
           intensity={theme.keyIntensity}
           color={theme.keyColor}
           castShadow
-          shadow-mapSize={[1024, 1024]}
-          shadow-camera-left={-18}
-          shadow-camera-right={18}
-          shadow-camera-top={18}
-          shadow-camera-bottom={-18}
-          shadow-bias={-0.0004}
+          shadow-mapSize={[2048, 2048]}
+          shadow-camera-left={-17}
+          shadow-camera-right={17}
+          shadow-camera-top={17}
+          shadow-camera-bottom={-17}
+          shadow-bias={-0.0003}
+          shadow-radius={3}
         />
         <directionalLight position={[-13, 9, -11]} intensity={theme.rimLeftIntensity} color={theme.rimLeftColor} />
         <directionalLight position={[12, 6, 10]} intensity={theme.rimRightIntensity} color={theme.rimRightColor} />
@@ -211,12 +230,20 @@ export function CommandScene() {
         <CameraRig preset={store.cameraPreset} selectedAgentPos={selectedPos} />
 
         <EffectComposer multisampling={0}>
+          <N8AO
+            halfRes
+            aoRadius={0.7}
+            distanceFalloff={1.0}
+            intensity={theme.isLight ? 1.55 : 2.1}
+            quality="performance"
+            color={theme.isLight ? '#1e293b' : '#020617'}
+          />
           <Bloom
             mipmapBlur
-            luminanceThreshold={theme.bloomThreshold}
+            luminanceThreshold={1.05}
             luminanceSmoothing={0.22}
-            intensity={theme.bloomIntensity}
-            radius={0.5}
+            intensity={theme.isLight ? 0.22 : 0.35}
+            radius={0.48}
           />
           <Vignette eskil={false} offset={0.24} darkness={theme.vignetteDarkness} />
         </EffectComposer>

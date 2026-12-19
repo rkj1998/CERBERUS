@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { BuildToolMode, FurnitureItem, FurnitureKind } from '../types/cerberus';
 import type { EnvironmentThemeConfig } from './themes';
 import type { FloorZoneDef } from './workspacePresets';
-import { getProceduralSurfaces, getWovenRugTexture } from './textures';
+import { getBotanicalLeafTextures, getProceduralSurfaces, getWovenRugTexture } from './textures';
 import { CORRIDOR_X, CORRIDOR_Z, LOUNGE_ZONE, OUTBOX_ZONE } from './navigation';
 
 function ServerRackMesh({ isLight, accent }: { isLight: boolean; accent: string }) {
@@ -302,23 +302,18 @@ function GlassDividerMesh({ isLight }: { isLight: boolean }) {
   );
 }
 
-function PlanterMesh({ isLight }: { isLight: boolean }) {
+function PlanterMesh({
+  isLight,
+  species = 'monstera',
+}: {
+  isLight: boolean;
+  species?: 'monstera' | 'fiddle' | 'snake';
+}) {
+  const leafTextures = useMemo(() => getBotanicalLeafTextures(), []);
+  const leafTex = leafTextures[species];
   const potColor = isLight ? '#ebe8e2' : '#2c3645';
   const rimColor = isLight ? '#d6d2c9' : '#3b485c';
-  const frondSpecs: Array<{ yaw: number; tilt: number; len: number; y: number; color: string }> = [
-    { yaw: 0.1, tilt: 0.96, len: 0.48, y: 0.72, color: '#14532d' },
-    { yaw: 1.35, tilt: 1.0, len: 0.5, y: 0.72, color: '#166534' },
-    { yaw: 2.6, tilt: 0.94, len: 0.47, y: 0.73, color: '#15803d' },
-    { yaw: 3.85, tilt: 0.98, len: 0.49, y: 0.72, color: '#166534' },
-    { yaw: 5.1, tilt: 0.95, len: 0.48, y: 0.73, color: '#14532d' },
-    { yaw: 0.72, tilt: 0.62, len: 0.56, y: 0.88, color: '#15803d' },
-    { yaw: 2.0, tilt: 0.58, len: 0.58, y: 0.9, color: '#16a34a' },
-    { yaw: 3.25, tilt: 0.64, len: 0.54, y: 0.88, color: '#15803d' },
-    { yaw: 4.5, tilt: 0.56, len: 0.57, y: 0.9, color: '#16a34a' },
-    { yaw: 0.4, tilt: 0.28, len: 0.5, y: 1.02, color: '#22c55e' },
-    { yaw: 2.5, tilt: 0.3, len: 0.48, y: 1.02, color: '#16a34a' },
-    { yaw: 4.6, tilt: 0.26, len: 0.51, y: 1.04, color: '#22c55e' },
-  ];
+  const cardCount = species === 'snake' ? 9 : 11;
 
   return (
     <group>
@@ -338,25 +333,33 @@ function PlanterMesh({ isLight }: { isLight: boolean }) {
         <circleGeometry args={[0.34, 14]} />
         <meshStandardMaterial color="#2f2218" roughness={0.96} />
       </mesh>
-      {/* Woody central stem */}
-      <mesh position={[0, 0.88, 0]} castShadow>
-        <cylinderGeometry args={[0.036, 0.052, 0.46, 10]} />
-        <meshStandardMaterial color="#4d3d28" roughness={0.84} />
-      </mesh>
-      {/* Layered multi-frond botanical foliage */}
-      {frondSpecs.map((f, i) => (
-        <group key={i} position={[0, f.y, 0]} rotation={[0, f.yaw, 0]}>
-          <mesh
-            position={[0, Math.cos(f.tilt) * f.len * 0.5, Math.sin(f.tilt) * f.len * 0.5]}
-            rotation={[f.tilt, 0, 0]}
-            scale={[1.0, 1.0, 0.34]}
-            castShadow
+      {/* Alpha-tested double-sided botanical foliage cards */}
+      {Array.from({ length: cardCount }).map((_, i) => {
+        const yaw = (i / cardCount) * Math.PI * 2 + (i % 2) * 0.18;
+        const tier = i % 3;
+        const tilt = species === 'snake' ? 0.08 + tier * 0.06 : 0.28 + tier * 0.26;
+        const cardH = species === 'snake' ? 0.72 + (tier === 0 ? 0.22 : 0) : 0.58 + (tier === 1 ? 0.1 : 0);
+        const cardW = species === 'snake' ? 0.28 : species === 'monstera' ? 0.56 : 0.48;
+        const rad = species === 'snake' ? 0.08 + (i % 3) * 0.055 : 0.06 + tier * 0.04;
+        return (
+          <group
+            key={i}
+            position={[Math.sin(yaw) * rad, 0.66, Math.cos(yaw) * rad]}
+            rotation={[0, yaw, 0]}
           >
-            <capsuleGeometry args={[0.092, f.len, 4, 8]} />
-            <meshStandardMaterial color={f.color} roughness={0.68} metalness={0.02} />
-          </mesh>
-        </group>
-      ))}
+            <mesh position={[0, cardH * 0.46, Math.sin(tilt) * cardH * 0.26]} rotation={[tilt, 0, 0]} castShadow>
+              <planeGeometry args={[cardW, cardH]} />
+              <meshStandardMaterial
+                map={leafTex}
+                alphaTest={0.45}
+                side={THREE.DoubleSide}
+                roughness={0.55}
+                metalness={0.04}
+              />
+            </mesh>
+          </group>
+        );
+      })}
     </group>
   );
 }
@@ -1029,6 +1032,13 @@ function IdleLoungeRoom({ isLight }: { isLight: boolean }) {
             <meshStandardMaterial color={sofaFabric} roughness={0.88} />
           </RoundedBox>
         ))}
+        {/* Plush angled throw cushions */}
+        <RoundedBox position={[-1.38, 0.54, 0.14]} rotation={[-0.22, 0.34, 0.08]} args={[0.38, 0.34, 0.12]} radius={0.05} smoothness={3} castShadow>
+          <meshStandardMaterial color="#d97706" roughness={0.86} />
+        </RoundedBox>
+        <RoundedBox position={[1.38, 0.54, 0.14]} rotation={[-0.2, -0.28, -0.06]} args={[0.38, 0.34, 0.12]} radius={0.05} smoothness={3} castShadow>
+          <meshStandardMaterial color={isLight ? '#0ea5e9' : '#334155'} roughness={0.86} />
+        </RoundedBox>
       </group>
 
       {/* West 2-seat plush sofa (aligned with LOUNGE_SEATS 3, 4 at local x = -2.85) */}
@@ -1055,6 +1065,10 @@ function IdleLoungeRoom({ isLight }: { isLight: boolean }) {
             <meshStandardMaterial color={sofaFabric} roughness={0.88} />
           </RoundedBox>
         ))}
+        {/* Plush throw cushion on West sofa */}
+        <RoundedBox position={[-0.86, 0.54, -0.14]} rotation={[0.2, 0.32, -0.06]} args={[0.36, 0.32, 0.12]} radius={0.05} smoothness={3} castShadow>
+          <meshStandardMaterial color="#10b981" roughness={0.86} />
+        </RoundedBox>
       </group>
 
       {/* East pair of lounge armchairs */}
@@ -1123,11 +1137,18 @@ function IdleLoungeRoom({ isLight }: { isLight: boolean }) {
             <meshStandardMaterial color="#f8fafc" roughness={0.3} />
           </mesh>
         ))}
+        {/* Small binder/book stack on sideboard */}
+        <RoundedBox position={[-0.02, 0.81, 0.1]} args={[0.18, 0.032, 0.14]} radius={0.006} smoothness={2} castShadow>
+          <meshStandardMaterial color="#0284c7" roughness={0.62} />
+        </RoundedBox>
+        <RoundedBox position={[-0.01, 0.838, 0.1]} rotation={[0, 0.12, 0]} args={[0.16, 0.026, 0.13]} radius={0.005} smoothness={2} castShadow>
+          <meshStandardMaterial color="#f59e0b" roughness={0.62} />
+        </RoundedBox>
       </group>
 
       {/* Corner lounge planter */}
       <group position={[-3.2, 0.028, -1.9]} scale={0.72}>
-        <PlanterMesh isLight={isLight} />
+        <PlanterMesh isLight={isLight} species="fiddle" />
       </group>
 
       {/* Warm brass floor lamp with tapered fabric shade + single shared warm pointLight */}
@@ -1238,8 +1259,142 @@ function OutboxDeliveryZone({ isLight }: { isLight: boolean }) {
 
       {/* Corner planter */}
       <group position={[-2.5, 0.028, 1.85]} scale={0.7}>
-        <PlanterMesh isLight={isLight} />
+        <PlanterMesh isLight={isLight} species="snake" />
       </group>
+    </group>
+  );
+}
+
+function MullionedWindowWall({
+  theme,
+  hasCenterPier = false,
+  position,
+  rotationY = 0,
+}: {
+  theme: EnvironmentThemeConfig;
+  hasCenterPier?: boolean;
+  position: [number, number, number];
+  rotationY?: number;
+}) {
+  const frameColor = theme.isLight ? '#94a3b8' : '#334155';
+  const glassColor = theme.isLight ? '#e0f2fe' : '#1e3a5f';
+  const mullionXs = [-12.8, -9.6, -6.4, -3.2, 0, 3.2, 6.4, 9.6, 12.8];
+
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {/* Low architectural window sill */}
+      <mesh position={[0, 0.21, 0]} castShadow receiveShadow>
+        <boxGeometry args={[26.2, 0.42, 0.42]} />
+        <meshStandardMaterial color={theme.wallColor} roughness={theme.isLight ? 0.68 : 0.56} metalness={theme.isLight ? 0.08 : 0.42} />
+      </mesh>
+      {/* Top window header beam */}
+      <mesh position={[0, 2.58, 0]} castShadow receiveShadow>
+        <boxGeometry args={[26.2, 0.24, 0.42]} />
+        <meshStandardMaterial color={theme.wallColor} roughness={theme.isLight ? 0.68 : 0.56} metalness={theme.isLight ? 0.08 : 0.42} />
+      </mesh>
+      {/* Horizontal transom bar */}
+      <mesh position={[0, 2.05, 0]}>
+        <boxGeometry args={[26.2, 0.075, 0.16]} />
+        <meshStandardMaterial color={frameColor} metalness={0.86} roughness={0.28} />
+      </mesh>
+      {/* Solid center architectural pier on North wall for KPI Wallboard */}
+      {hasCenterPier && (
+        <mesh position={[0, 1.35, 0]} castShadow receiveShadow>
+          <boxGeometry args={[5.4, 2.68, 0.44]} />
+          <meshStandardMaterial color={theme.wallColor} roughness={theme.isLight ? 0.68 : 0.58} metalness={theme.isLight ? 0.08 : 0.4} />
+        </mesh>
+      )}
+      {/* Clear/tinted architectural glass panes */}
+      <mesh position={[0, 1.44, 0]}>
+        <boxGeometry args={[26.0, 2.04, 0.04]} />
+        <meshPhysicalMaterial
+          color={glassColor}
+          transmission={0.68}
+          thickness={0.08}
+          ior={1.45}
+          roughness={0.08}
+          metalness={0.04}
+          transparent
+          opacity={theme.isLight ? 0.22 : 0.26}
+          depthWrite={false}
+        />
+      </mesh>
+      {/* Brushed aluminum vertical mullions */}
+      {mullionXs.map((x) => (
+        <mesh key={x} position={[x, 1.44, 0.04]} castShadow>
+          <boxGeometry args={[0.14, 2.1, 0.2]} />
+          <meshStandardMaterial color={frameColor} metalness={0.88} roughness={0.26} />
+        </mesh>
+      ))}
+      {/* Subtle architectural accent trim lines */}
+      <mesh position={[0, 2.48, 0.22]}>
+        <planeGeometry args={[25.2, 0.04]} />
+        <meshStandardMaterial color={theme.accentPrimary} emissive={theme.accentPrimary} emissiveIntensity={theme.isLight ? 0.5 : 1.1} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 0.22, 0.22]}>
+        <planeGeometry args={[25.2, 0.032]} />
+        <meshStandardMaterial color={theme.accentSecondary} emissive={theme.accentSecondary} emissiveIntensity={theme.isLight ? 0.4 : 0.9} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+function WaterCoolerProp({ position, isLight }: { position: [number, number, number]; isLight: boolean }) {
+  return (
+    <group position={position}>
+      <RoundedBox position={[0, 0.5, 0]} args={[0.42, 0.98, 0.4]} radius={0.04} smoothness={2} castShadow receiveShadow>
+        <meshStandardMaterial color={isLight ? '#f1f5f9' : '#334155'} roughness={0.38} metalness={0.22} />
+      </RoundedBox>
+      <mesh position={[0, 1.24, 0]} castShadow>
+        <cylinderGeometry args={[0.155, 0.165, 0.48, 16]} />
+        <meshPhysicalMaterial
+          color="#bae6fd"
+          transmission={0.78}
+          thickness={0.18}
+          ior={1.33}
+          roughness={0.08}
+          transparent
+          opacity={0.72}
+        />
+      </mesh>
+      <mesh position={[-0.06, 0.72, -0.21]}>
+        <boxGeometry args={[0.04, 0.06, 0.03]} />
+        <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.45} toneMapped={false} />
+      </mesh>
+      <mesh position={[0.06, 0.72, -0.21]}>
+        <boxGeometry args={[0.04, 0.06, 0.03]} />
+        <meshStandardMaterial color="#ef4444" emissive="#ef4444" emissiveIntensity={0.45} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+function WallClockProp({ position, isLight }: { position: [number, number, number]; isLight: boolean }) {
+  const hourRef = useRef<THREE.Mesh>(null);
+  const minRef = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    if (minRef.current) minRef.current.rotation.z = -t * 0.18;
+    if (hourRef.current) hourRef.current.rotation.z = -t * 0.015 - 0.8;
+  });
+  return (
+    <group position={position}>
+      <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <cylinderGeometry args={[0.3, 0.3, 0.06, 24]} />
+        <meshStandardMaterial color={isLight ? '#475569' : '#1e293b'} metalness={0.85} roughness={0.28} />
+      </mesh>
+      <mesh position={[0, 0, 0.034]}>
+        <circleGeometry args={[0.255, 24]} />
+        <meshStandardMaterial color={isLight ? '#f8fafc' : '#e2e8f0'} roughness={0.45} />
+      </mesh>
+      <mesh ref={hourRef} position={[0, 0.04, 0.04]}>
+        <boxGeometry args={[0.022, 0.12, 0.01]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.4} />
+      </mesh>
+      <mesh ref={minRef} position={[0, 0.06, 0.044]}>
+        <boxGeometry args={[0.014, 0.18, 0.01]} />
+        <meshStandardMaterial color="#0284c7" roughness={0.4} />
+      </mesh>
     </group>
   );
 }
@@ -1312,58 +1467,13 @@ export function OperationsComplex({
         />
       </mesh>
 
-      {/* Cutaway North & West Perimeter Architectural Walls */}
-      <group position={[0, 0, -13.0]}>
-        <mesh position={[0, 1.35, 0]} castShadow receiveShadow>
-          <boxGeometry args={[26.2, 2.7, 0.45]} />
-          <meshStandardMaterial
-            color={theme.wallColor}
-            metalness={theme.isLight ? 0.1 : 0.76}
-            roughness={theme.isLight ? 0.75 : 0.64}
-            roughnessMap={surfaces.brushedRoughnessMap}
-          />
-        </mesh>
-        <mesh position={[0, 2.52, 0.24]}>
-          <planeGeometry args={[25.2, 0.065]} />
-          <meshStandardMaterial color={theme.accentPrimary} emissive={theme.accentPrimary} emissiveIntensity={1.55} toneMapped={false} />
-        </mesh>
-        <mesh position={[0, 0.22, 0.24]}>
-          <planeGeometry args={[25.2, 0.045]} />
-          <meshStandardMaterial color={theme.accentSecondary} emissive={theme.accentSecondary} emissiveIntensity={1.2} toneMapped={false} />
-        </mesh>
-        {[-9.6, -4.8, 0, 4.8, 9.6].map((x) => (
-          <mesh key={x} position={[x, 1.35, 0.24]} castShadow>
-            <boxGeometry args={[0.24, 2.66, 0.14]} />
-            <meshStandardMaterial color={theme.pilasterColor} metalness={theme.isLight ? 0.28 : 0.88} roughness={0.38} />
-          </mesh>
-        ))}
-      </group>
+      {/* Floor-to-ceiling Mullioned Office Windows on North & West Perimeter */}
+      <MullionedWindowWall theme={theme} hasCenterPier position={[0, 0, -13.0]} />
+      <MullionedWindowWall theme={theme} position={[-13.0, 0, 0]} rotationY={Math.PI / 2} />
 
-      <group position={[-13.0, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-        <mesh position={[0, 1.35, 0]} castShadow receiveShadow>
-          <boxGeometry args={[26.2, 2.7, 0.45]} />
-          <meshStandardMaterial
-            color={theme.wallColor}
-            metalness={theme.isLight ? 0.1 : 0.76}
-            roughness={theme.isLight ? 0.75 : 0.64}
-            roughnessMap={surfaces.brushedRoughnessMap}
-          />
-        </mesh>
-        <mesh position={[0, 2.52, 0.24]}>
-          <planeGeometry args={[25.2, 0.065]} />
-          <meshStandardMaterial color={theme.accentPrimary} emissive={theme.accentPrimary} emissiveIntensity={1.55} toneMapped={false} />
-        </mesh>
-        <mesh position={[0, 0.22, 0.24]}>
-          <planeGeometry args={[25.2, 0.045]} />
-          <meshStandardMaterial color={theme.accentSecondary} emissive={theme.accentSecondary} emissiveIntensity={1.2} toneMapped={false} />
-        </mesh>
-        {[-9.6, -4.8, 0, 4.8, 9.6].map((x) => (
-          <mesh key={x} position={[x, 1.35, 0.24]} castShadow>
-            <boxGeometry args={[0.24, 2.66, 0.14]} />
-            <meshStandardMaterial color={theme.pilasterColor} metalness={theme.isLight ? 0.28 : 0.88} roughness={0.38} />
-          </mesh>
-        ))}
-      </group>
+      {/* Lived-in Props (outside walkways & seats) */}
+      <WaterCoolerProp position={[-2.6, 0, 9.6]} isLight={theme.isLight} />
+      <WallClockProp position={[2.25, 2.05, -12.74]} isLight={theme.isLight} />
 
       {/* Flush Architectural Walkway Corridor Grid */}
       <WalkwayGridOverlay isLight={theme.isLight} accent={theme.accentPrimary} />
