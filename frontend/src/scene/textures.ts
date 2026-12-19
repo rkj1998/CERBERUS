@@ -258,3 +258,329 @@ export function getBrandMarkTexture(): THREE.Texture {
   cachedBrandMarkTex = tex;
   return tex;
 }
+
+export interface MonitorScreenTextureSet {
+  code: THREE.CanvasTexture;
+  telemetry: THREE.CanvasTexture;
+  charts: THREE.CanvasTexture;
+}
+
+let cachedMonitorScreens: MonitorScreenTextureSet | null = null;
+
+function createCodeScreenTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#07111e';
+  ctx.fillRect(0, 0, w, h);
+
+  // Top tab bar
+  ctx.fillStyle = '#0e1d30';
+  ctx.fillRect(0, 0, w, 24);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(58, 0, 108, 2);
+  ctx.fillStyle = '#64748b';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(14 + i * 14, 12, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(58, 6, 108, 12);
+  ctx.fillRect(174, 7, 82, 10);
+
+  // Left sidebar explorer
+  ctx.fillStyle = '#0a1626';
+  ctx.fillRect(0, 24, 92, h - 42);
+  ctx.fillStyle = '#1e3a5f';
+  ctx.fillRect(91, 24, 1, h - 42);
+  const treeWidths = [56, 44, 62, 38, 52, 48, 34, 58];
+  treeWidths.forEach((tw, idx) => {
+    ctx.fillStyle = idx === 2 ? '#38bdf8' : '#334155';
+    ctx.fillRect(12 + (idx % 3 === 1 ? 8 : 0), 38 + idx * 18, tw, 6);
+  });
+
+  // Syntax-highlighted code lines
+  const palette = ['#7dd3fc', '#34d399', '#fbbf24', '#94a3b8', '#c084fc'];
+  let y = 40;
+  for (let row = 0; row < 14; row++) {
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(102, y, 16, 5);
+
+    const indent = ((row * 7) % 4) * 14;
+    let x = 128 + indent;
+    const tokens = 2 + (row % 3);
+    for (let tok = 0; tok < tokens; tok++) {
+      const tw = 26 + ((row * 17 + tok * 29) % 72);
+      ctx.fillStyle = palette[(row + tok * 2) % palette.length];
+      ctx.globalAlpha = tok === 0 ? 0.92 : 0.72;
+      ctx.fillRect(x, y, Math.min(tw, w - x - 18), 6);
+      x += tw + 10;
+      if (x > w - 34) break;
+    }
+    ctx.globalAlpha = 1;
+    y += 13;
+  }
+
+  // Bottom status bar
+  ctx.fillStyle = '#0c233a';
+  ctx.fillRect(0, h - 18, w, 18);
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(10, h - 12, 48, 6);
+  ctx.fillStyle = '#10b981';
+  ctx.fillRect(w - 64, h - 12, 52, 6);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createTelemetryScreenTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#07111c';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle grid
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
+  ctx.lineWidth = 1;
+  for (let gx = 32; gx < w; gx += 48) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 52);
+    ctx.lineTo(gx, h - 22);
+    ctx.stroke();
+  }
+  for (let gy = 56; gy < h - 16; gy += 36) {
+    ctx.beginPath();
+    ctx.moveTo(16, gy);
+    ctx.lineTo(w - 16, gy);
+    ctx.stroke();
+  }
+
+  // KPI header pills
+  const pillColors = ['#38bdf8', '#10b981', '#fbbf24', '#a78bfa'];
+  for (let i = 0; i < 4; i++) {
+    const px = 16 + i * 122;
+    ctx.fillStyle = '#0f2033';
+    ctx.fillRect(px, 14, 110, 30);
+    ctx.fillStyle = pillColors[i];
+    ctx.fillRect(px, 14, 4, 30);
+    ctx.fillStyle = pillColors[i];
+    ctx.fillRect(px + 14, 24, 52, 7);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(px + 14, 35, 34, 4);
+  }
+
+  // Histogram bars on right
+  const bars = [0.42, 0.68, 0.54, 0.85, 0.62, 0.92, 0.74, 0.58, 0.81, 0.49];
+  bars.forEach((b, i) => {
+    const bh = b * 126;
+    const bx = 278 + i * 21;
+    const grad = ctx.createLinearGradient(0, h - 28 - bh, 0, h - 28);
+    grad.addColorStop(0, '#22d3ee');
+    grad.addColorStop(1, '#0c4a6e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(bx, h - 28 - bh, 14, bh);
+  });
+
+  // Glowing sparkline curve on left
+  const pts = [0.65, 0.58, 0.62, 0.44, 0.5, 0.34, 0.39, 0.25, 0.31, 0.18, 0.24, 0.14];
+  ctx.beginPath();
+  pts.forEach((v, i) => {
+    const sx = 22 + i * 21;
+    const sy = 62 + v * 150;
+    if (i === 0) ctx.moveTo(sx, sy);
+    else ctx.lineTo(sx, sy);
+  });
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Fill under curve
+  ctx.lineTo(22 + (pts.length - 1) * 21, h - 28);
+  ctx.lineTo(22, h - 28);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createChartsScreenTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#08121f';
+  ctx.fillRect(0, 0, w, h);
+
+  // Donut gauge on left
+  const cx = 104;
+  const cy = 112;
+  ctx.lineWidth = 18;
+  ctx.strokeStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#10b981';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 56, -Math.PI * 0.5, Math.PI * 0.72);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 56, Math.PI * 0.76, Math.PI * 1.25);
+  ctx.stroke();
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(cx - 22, cy - 8, 44, 10);
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(cx - 14, cy + 8, 28, 5);
+
+  // Dual trend curves top-right
+  const drawCurve = (vals: number[], color: string) => {
+    ctx.beginPath();
+    vals.forEach((v, i) => {
+      const px = 200 + i * 32;
+      const py = 36 + v * 84;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+  };
+  drawCurve([0.75, 0.62, 0.68, 0.45, 0.52, 0.3, 0.36, 0.22, 0.16, 0.2], '#38bdf8');
+  drawCurve([0.85, 0.78, 0.72, 0.7, 0.58, 0.55, 0.48, 0.44, 0.39, 0.34], '#fbbf24');
+
+  // Tabular ledger rows bottom-right
+  for (let r = 0; r < 5; r++) {
+    const ry = 144 + r * 19;
+    ctx.fillStyle = r % 2 === 0 ? '#0e1e32' : '#0a1626';
+    ctx.fillRect(200, ry, 294, 15);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(210, ry + 5, 68, 5);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(306, ry + 5, 52, 5);
+    ctx.fillStyle = r === 1 ? '#fbbf24' : '#10b981';
+    ctx.fillRect(422, ry + 5, 56, 5);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function getMonitorScreenTextures(): MonitorScreenTextureSet {
+  if (cachedMonitorScreens) return cachedMonitorScreens;
+  cachedMonitorScreens = {
+    code: createCodeScreenTexture(),
+    telemetry: createTelemetryScreenTexture(),
+    charts: createChartsScreenTexture(),
+  };
+  return cachedMonitorScreens;
+}
+
+let cachedWovenRugTex: THREE.CanvasTexture | null = null;
+
+export function getWovenRugTexture(): THREE.CanvasTexture {
+  if (cachedWovenRugTex) return cachedWovenRugTex;
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#7c6a57';
+  ctx.fillRect(0, 0, size, size);
+
+  let seed = 3137;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Warm woven textile crosshatch
+  for (let y = 0; y < size; y += 4) {
+    const shade = 116 + Math.floor((rand() - 0.5) * 18);
+    ctx.fillStyle = `rgba(${shade + 12}, ${shade - 2}, ${shade - 18}, 0.55)`;
+    ctx.fillRect(0, y, size, 2);
+  }
+  for (let x = 0; x < size; x += 6) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,248,235,0.09)' : 'rgba(30,22,16,0.12)';
+    ctx.fillRect(x, 0, 2, size);
+  }
+
+  // Architectural inset border frame
+  ctx.strokeStyle = 'rgba(245, 222, 179, 0.36)';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(24, 24, size - 48, size - 48);
+  ctx.strokeStyle = 'rgba(58, 42, 28, 0.35)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(40, 40, size - 80, size - 80);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  cachedWovenRugTex = tex;
+  return tex;
+}
+
+let cachedWoodSlatTex: THREE.CanvasTexture | null = null;
+
+export function getWoodSlatTexture(): THREE.CanvasTexture {
+  if (cachedWoodSlatTex) return cachedWoodSlatTex;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  // Dark acoustic felt backing
+  ctx.fillStyle = '#14110f';
+  ctx.fillRect(0, 0, size, size);
+
+  // Vertical walnut/oak acoustic slats
+  const slatCount = 16;
+  const step = size / slatCount;
+  for (let i = 0; i < slatCount; i++) {
+    const x = i * step + 2;
+    const w = step - 5;
+    const tone = i % 3 === 0 ? '#78563a' : i % 3 === 1 ? '#6b4c33' : '#856143';
+    ctx.fillStyle = tone;
+    ctx.fillRect(x, 0, w, size);
+    // Subtle left catch-light edge
+    ctx.fillStyle = 'rgba(255, 232, 200, 0.16)';
+    ctx.fillRect(x, 0, 2, size);
+    // Subtle right shadow edge
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fillRect(x + w - 1, 0, 1, size);
+  }
+
+  const tex = configureRepeat(new THREE.CanvasTexture(canvas), 2, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedWoodSlatTex = tex;
+  return tex;
+}

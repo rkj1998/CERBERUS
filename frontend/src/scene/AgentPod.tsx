@@ -1,12 +1,17 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
+import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import type { AgentNode, AgentTransit, AgentVisualState } from '../types/cerberus';
 import { resolveAvatarArchetype } from './avatarCatalog';
 import { CrewAvatar } from './CrewAvatar';
-import { getBrandMarkTexture, getProceduralSurfaces } from './textures';
+import {
+  getBrandMarkTexture,
+  getMonitorScreenTextures,
+  getProceduralSurfaces,
+  getWoodSlatTexture,
+} from './textures';
 import {
   buildWalkwayPath,
   getBayYaw,
@@ -555,7 +560,7 @@ function CubicleOverheadLamp({
   );
 }
 
-/** Curved 3-segment monitor with subtle animated screen glow */
+/** Curved 3-segment monitor with live dynamic CanvasTexture code/telemetry/charts screen visuals */
 function CurvedMonitorAssembly({
   width,
   height,
@@ -563,6 +568,7 @@ function CurvedMonitorAssembly({
   baseIntensity,
   isActive,
   isApproval,
+  screenVariant = 'code',
   phaseOffset = 0,
 }: {
   width: number;
@@ -571,8 +577,11 @@ function CurvedMonitorAssembly({
   baseIntensity: number;
   isActive: boolean;
   isApproval: boolean;
+  screenVariant?: 'code' | 'telemetry' | 'charts';
   phaseOffset?: number;
 }) {
+  const screenTextures = useMemo(() => getMonitorScreenTextures(), []);
+  const tex = screenTextures[screenVariant];
   const centerMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const leftMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const rightMatRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -580,14 +589,14 @@ function CurvedMonitorAssembly({
   useFrame((state) => {
     const t = state.clock.elapsedTime + phaseOffset;
     const pulse = isActive
-      ? 0.18 * Math.sin(t * 3.1)
+      ? 0.14 * Math.sin(t * 3.1)
       : isApproval
-        ? 0.22 * Math.sin(t * 4.4)
-        : 0.05 * Math.sin(t * 1.2);
+        ? 0.2 * Math.sin(t * 4.4)
+        : 0.03 * Math.sin(t * 1.2);
     const val = Math.max(0.08, baseIntensity + pulse);
     if (centerMatRef.current) centerMatRef.current.emissiveIntensity = val;
-    if (leftMatRef.current) leftMatRef.current.emissiveIntensity = val * 0.94;
-    if (rightMatRef.current) rightMatRef.current.emissiveIntensity = val * 0.94;
+    if (leftMatRef.current) leftMatRef.current.emissiveIntensity = val * 0.92;
+    if (rightMatRef.current) rightMatRef.current.emissiveIntensity = val * 0.92;
   });
 
   const centerW = width * 0.48;
@@ -595,6 +604,7 @@ function CurvedMonitorAssembly({
   const wingAngle = 0.22;
   const wingOffsetX = centerW * 0.5 + (wingW * 0.5) * Math.cos(wingAngle) - 0.01;
   const wingOffsetZ = (wingW * 0.5) * Math.sin(wingAngle);
+  const useTint = isActive ? '#e0f7ff' : screenColor;
 
   return (
     <group>
@@ -603,40 +613,43 @@ function CurvedMonitorAssembly({
         <boxGeometry args={[0.05, height * 0.72, 0.045]} />
         <meshStandardMaterial color="#1e293b" metalness={0.88} roughness={0.22} />
       </mesh>
-      <mesh position={[0, -height * 0.86, -0.02]}>
-        <boxGeometry args={[0.16, 0.02, 0.12]} />
+      <RoundedBox position={[0, -height * 0.86, -0.02]} args={[0.17, 0.022, 0.13]} radius={0.006} smoothness={2}>
         <meshStandardMaterial color="#334155" metalness={0.9} roughness={0.24} />
-      </mesh>
+      </RoundedBox>
 
       {/* Center panel */}
-      <mesh castShadow>
-        <boxGeometry args={[centerW, height, 0.028]} />
+      <RoundedBox args={[centerW, height, 0.028]} radius={0.006} smoothness={2} castShadow>
         <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
-      </mesh>
+      </RoundedBox>
       <mesh position={[0, 0, 0.016]}>
-        <planeGeometry args={[centerW - 0.03, height - 0.04]} />
+        <planeGeometry args={[centerW - 0.026, height - 0.036]} />
         <meshStandardMaterial
           ref={centerMatRef}
-          color={screenColor}
-          emissive={screenColor}
+          map={tex}
+          emissiveMap={tex}
+          color={useTint}
+          emissive={useTint}
           emissiveIntensity={baseIntensity}
+          roughness={0.2}
           toneMapped={false}
         />
       </mesh>
 
       {/* Left curved wing */}
       <group position={[-wingOffsetX, 0, wingOffsetZ]} rotation={[0, wingAngle, 0]}>
-        <mesh castShadow>
-          <boxGeometry args={[wingW, height, 0.028]} />
+        <RoundedBox args={[wingW, height, 0.028]} radius={0.006} smoothness={2} castShadow>
           <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
-        </mesh>
+        </RoundedBox>
         <mesh position={[0, 0, 0.016]}>
-          <planeGeometry args={[wingW - 0.02, height - 0.04]} />
+          <planeGeometry args={[wingW - 0.02, height - 0.036]} />
           <meshStandardMaterial
             ref={leftMatRef}
-            color={screenColor}
-            emissive={screenColor}
-            emissiveIntensity={baseIntensity * 0.94}
+            map={tex}
+            emissiveMap={tex}
+            color={useTint}
+            emissive={useTint}
+            emissiveIntensity={baseIntensity * 0.92}
+            roughness={0.2}
             toneMapped={false}
           />
         </mesh>
@@ -644,21 +657,60 @@ function CurvedMonitorAssembly({
 
       {/* Right curved wing */}
       <group position={[wingOffsetX, 0, wingOffsetZ]} rotation={[0, -wingAngle, 0]}>
-        <mesh castShadow>
-          <boxGeometry args={[wingW, height, 0.028]} />
+        <RoundedBox args={[wingW, height, 0.028]} radius={0.006} smoothness={2} castShadow>
           <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.22} />
-        </mesh>
+        </RoundedBox>
         <mesh position={[0, 0, 0.016]}>
-          <planeGeometry args={[wingW - 0.02, height - 0.04]} />
+          <planeGeometry args={[wingW - 0.02, height - 0.036]} />
           <meshStandardMaterial
             ref={rightMatRef}
-            color={screenColor}
-            emissive={screenColor}
-            emissiveIntensity={baseIntensity * 0.94}
+            map={tex}
+            emissiveMap={tex}
+            color={useTint}
+            emissive={useTint}
+            emissiveIntensity={baseIntensity * 0.92}
+            roughness={0.2}
             toneMapped={false}
           />
         </mesh>
       </group>
+    </group>
+  );
+}
+
+/** Grounded low-profile mechanical keyboard and curved ergonomic mouse */
+function KeyboardAndMouseProps({
+  position,
+  isLightTheme,
+  accentColor,
+}: {
+  position: [number, number, number];
+  isLightTheme: boolean;
+  accentColor: string;
+}) {
+  const chassis = isLightTheme ? '#334155' : '#182130';
+  const keycap = isLightTheme ? '#475569' : '#263245';
+  return (
+    <group position={position}>
+      {/* Low-profile keyboard chassis */}
+      <RoundedBox position={[-0.08, 0.012, 0]} args={[0.42, 0.022, 0.145]} radius={0.006} smoothness={2} castShadow>
+        <meshStandardMaterial color={chassis} metalness={0.62} roughness={0.38} />
+      </RoundedBox>
+      {/* Subtle keycap deck */}
+      <mesh position={[-0.08, 0.024, 0]}>
+        <boxGeometry args={[0.385, 0.008, 0.115]} />
+        <meshStandardMaterial color={keycap} roughness={0.72} metalness={0.1} />
+      </mesh>
+      {/* Subtle front accent strip on keyboard */}
+      <mesh position={[-0.08, 0.014, -0.074]}>
+        <boxGeometry args={[0.26, 0.005, 0.004]} />
+        <meshStandardMaterial color={accentColor} emissive={accentColor} emissiveIntensity={0.45} toneMapped={false} />
+      </mesh>
+      {/* Sculpted ergonomic mouse */}
+      <mesh position={[0.24, 0.012, 0]} scale={[0.72, 0.52, 1.15]} castShadow>
+        <sphereGeometry args={[0.042, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
+        <meshStandardMaterial color={chassis} roughness={0.34} metalness={0.45} />
+      </mesh>
     </group>
   );
 }
@@ -802,33 +854,29 @@ function ArticulatedOfficeChair({
         <cylinderGeometry args={[0.03, 0.036, 0.34, 10]} />
         <meshStandardMaterial color={baseMetal} metalness={0.9} roughness={0.2} />
       </mesh>
-      {/* Contoured seat cushion */}
-      <mesh position={[0, 0.41, 0.02]} castShadow>
-        <boxGeometry args={[0.48, 0.065, 0.46]} />
-        <meshStandardMaterial color={fabric} roughness={0.74} />
-      </mesh>
+      {/* Contoured rounded seat cushion */}
+      <RoundedBox position={[0, 0.41, 0.02]} args={[0.48, 0.072, 0.46]} radius={0.028} smoothness={3} castShadow>
+        <meshStandardMaterial color={fabric} roughness={0.78} metalness={0.04} />
+      </RoundedBox>
       {/* Twin armrests */}
       {[-0.26, 0.26].map((ax, idx) => (
         <group key={idx} position={[ax, 0.52, 0]}>
           <mesh position={[0, -0.05, 0]}>
-            <boxGeometry args={[0.032, 0.14, 0.04]} />
+            <cylinderGeometry args={[0.018, 0.018, 0.14, 10]} />
             <meshStandardMaterial color={baseMetal} metalness={0.86} roughness={0.26} />
           </mesh>
-          <mesh position={[0, 0.03, 0.02]} castShadow>
-            <boxGeometry args={[0.055, 0.026, 0.24]} />
+          <RoundedBox position={[0, 0.03, 0.02]} args={[0.06, 0.028, 0.25]} radius={0.01} smoothness={2} castShadow>
             <meshStandardMaterial color="#0f172a" roughness={0.62} />
-          </mesh>
+          </RoundedBox>
         </group>
       ))}
-      {/* Backrest spine + mesh frame + headrest */}
-      <mesh position={[0, 0.68, -0.22]} rotation={[-0.08, 0, 0]} castShadow>
-        <boxGeometry args={[0.44, 0.54, 0.055]} />
-        <meshStandardMaterial color={fabric} roughness={0.72} />
-      </mesh>
-      <mesh position={[0, 0.99, -0.24]} rotation={[0.08, 0, 0]} castShadow>
-        <boxGeometry args={[0.26, 0.12, 0.045]} />
-        <meshStandardMaterial color={fabric} roughness={0.68} />
-      </mesh>
+      {/* Contoured backrest spine + mesh frame + headrest */}
+      <RoundedBox position={[0, 0.68, -0.22]} rotation={[-0.08, 0, 0]} args={[0.44, 0.54, 0.064]} radius={0.026} smoothness={3} castShadow>
+        <meshStandardMaterial color={fabric} roughness={0.76} metalness={0.04} />
+      </RoundedBox>
+      <RoundedBox position={[0, 0.99, -0.24]} rotation={[0.08, 0, 0]} args={[0.27, 0.125, 0.052]} radius={0.022} smoothness={3} castShadow>
+        <meshStandardMaterial color={fabric} roughness={0.72} metalness={0.04} />
+      </RoundedBox>
       {/* Subtle lumbar accent stripe */}
       <mesh position={[0, 0.64, -0.252]}>
         <boxGeometry args={[0.28, 0.025, 0.01]} />
@@ -838,7 +886,7 @@ function ArticulatedOfficeChair({
   );
 }
 
-/** Compact grounded corner planter for cubicle interiors */
+/** Layered multi-frond indoor plant in a ribbed matte ceramic planter */
 function CubicleCornerPlanter({
   position,
   isLightTheme,
@@ -848,32 +896,64 @@ function CubicleCornerPlanter({
   isLightTheme: boolean;
   scale?: number;
 }) {
+  const potColor = isLightTheme ? '#ebe8e2' : '#2c3645';
+  const rimColor = isLightTheme ? '#d6d2c9' : '#3b485c';
+  const frondSpecs: Array<{ yaw: number; tilt: number; len: number; y: number; color: string }> = [
+    // Lower spreading fronds
+    { yaw: 0.2, tilt: 0.95, len: 0.34, y: 0.44, color: '#14532d' },
+    { yaw: 1.45, tilt: 0.98, len: 0.36, y: 0.44, color: '#166534' },
+    { yaw: 2.7, tilt: 0.92, len: 0.33, y: 0.45, color: '#15803d' },
+    { yaw: 3.95, tilt: 1.0, len: 0.35, y: 0.44, color: '#166534' },
+    { yaw: 5.2, tilt: 0.94, len: 0.34, y: 0.45, color: '#14532d' },
+    // Mid-tier arched fronds
+    { yaw: 0.8, tilt: 0.62, len: 0.38, y: 0.52, color: '#15803d' },
+    { yaw: 2.1, tilt: 0.58, len: 0.4, y: 0.53, color: '#16a34a' },
+    { yaw: 3.35, tilt: 0.64, len: 0.37, y: 0.52, color: '#15803d' },
+    { yaw: 4.6, tilt: 0.56, len: 0.39, y: 0.53, color: '#16a34a' },
+    // Upper crown fronds
+    { yaw: 0.3, tilt: 0.28, len: 0.34, y: 0.6, color: '#22c55e' },
+    { yaw: 2.4, tilt: 0.3, len: 0.33, y: 0.6, color: '#16a34a' },
+    { yaw: 4.5, tilt: 0.26, len: 0.35, y: 0.61, color: '#22c55e' },
+  ];
+
   return (
     <group position={position} scale={scale}>
+      {/* Ribbed ceramic planter body */}
       <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.2, 0.16, 0.4, 12]} />
-        <meshStandardMaterial color={isLightTheme ? '#f1f5f9' : '#263042'} roughness={0.64} metalness={0.12} />
+        <cylinderGeometry args={[0.2, 0.145, 0.4, 16]} />
+        <meshStandardMaterial color={potColor} roughness={0.58} metalness={0.06} />
       </mesh>
-      <mesh position={[0, 0.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.18, 12]} />
-        <meshStandardMaterial color="#3b2c20" roughness={0.95} />
+      {/* Subtle architectural rib rings */}
+      {[0.12, 0.21, 0.3, 0.38].map((ry) => (
+        <mesh key={ry} position={[0, ry, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.155 + ry * 0.12, 0.008, 6, 20]} />
+          <meshStandardMaterial color={rimColor} roughness={0.52} metalness={0.08} />
+        </mesh>
+      ))}
+      {/* Dark soil bed */}
+      <mesh position={[0, 0.395, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.185, 14]} />
+        <meshStandardMaterial color="#2f2218" roughness={0.96} />
       </mesh>
-      <mesh position={[0, 0.58, 0]} castShadow>
-        <cylinderGeometry args={[0.022, 0.032, 0.38, 8]} />
-        <meshStandardMaterial color="#5c4033" roughness={0.85} />
+      {/* Central stem */}
+      <mesh position={[0, 0.5, 0]} castShadow>
+        <cylinderGeometry args={[0.02, 0.03, 0.24, 8]} />
+        <meshStandardMaterial color="#3f6212" roughness={0.82} />
       </mesh>
-      <mesh position={[0, 0.82, 0]} castShadow>
-        <dodecahedronGeometry args={[0.24, 1]} />
-        <meshStandardMaterial color="#15803d" roughness={0.74} />
-      </mesh>
-      <mesh position={[0.11, 0.72, 0.08]} castShadow>
-        <dodecahedronGeometry args={[0.15, 0]} />
-        <meshStandardMaterial color="#16a34a" roughness={0.72} />
-      </mesh>
-      <mesh position={[-0.11, 0.74, -0.07]} castShadow>
-        <dodecahedronGeometry args={[0.16, 0]} />
-        <meshStandardMaterial color="#166534" roughness={0.76} />
-      </mesh>
+      {/* Layered arching botanical fronds */}
+      {frondSpecs.map((f, i) => (
+        <group key={i} position={[0, f.y, 0]} rotation={[0, f.yaw, 0]}>
+          <mesh
+            position={[0, Math.cos(f.tilt) * f.len * 0.5, Math.sin(f.tilt) * f.len * 0.5]}
+            rotation={[f.tilt, 0, 0]}
+            scale={[1.0, 1.0, 0.35]}
+            castShadow
+          >
+            <capsuleGeometry args={[0.058, f.len, 4, 8]} />
+            <meshStandardMaterial color={f.color} roughness={0.68} metalness={0.02} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }
@@ -913,16 +993,19 @@ function ExecutiveCommandDesk({
 
   return (
     <group position={[0, 0, -0.05]}>
-      {/* Main front desk slab */}
-      <mesh position={[-0.12, 0.76, 0.15]} castShadow receiveShadow>
-        <boxGeometry args={[2.35, 0.075, 0.84]} />
-        <meshStandardMaterial color={deskTop} roughness={0.42} metalness={isLightTheme ? 0.08 : 0.35} />
+      {/* Main rounded front command desk slab */}
+      <RoundedBox position={[-0.12, 0.76, 0.15]} args={[2.38, 0.08, 0.86]} radius={0.032} smoothness={3} castShadow receiveShadow>
+        <meshStandardMaterial color={deskTop} roughness={0.4} metalness={isLightTheme ? 0.06 : 0.28} />
+      </RoundedBox>
+      {/* Subtle curved command front trim bar */}
+      <mesh position={[-0.12, 0.76, 0.585]} rotation={[0, 0, Math.PI / 2]}>
+        <capsuleGeometry args={[0.012, 2.05, 4, 10]} />
+        <meshStandardMaterial color={isActive ? '#22d3ee' : isApproval ? '#f59e0b' : isError ? '#ef4444' : '#475569'} emissive={isActive ? '#22d3ee' : isApproval ? '#f59e0b' : isError ? '#ef4444' : '#1e293b'} emissiveIntensity={isActive || isApproval || isError ? 0.85 : 0.12} toneMapped={false} />
       </mesh>
       {/* Right L-return wing */}
-      <mesh position={[0.92, 0.76, -0.52]} castShadow receiveShadow>
-        <boxGeometry args={[0.76, 0.075, 1.25]} />
-        <meshStandardMaterial color={deskTop} roughness={0.42} metalness={isLightTheme ? 0.08 : 0.35} />
-      </mesh>
+      <RoundedBox position={[0.92, 0.76, -0.52]} args={[0.78, 0.08, 1.26]} radius={0.032} smoothness={3} castShadow receiveShadow>
+        <meshStandardMaterial color={deskTop} roughness={0.4} metalness={isLightTheme ? 0.06 : 0.28} />
+      </RoundedBox>
       {/* Front architectural modesty panel */}
       <mesh position={[-0.12, 0.42, 0.52]} castShadow receiveShadow>
         <boxGeometry args={[2.22, 0.62, 0.05]} />
@@ -944,7 +1027,7 @@ function ExecutiveCommandDesk({
         <planeGeometry args={[1.05, 0.34]} />
         <meshStandardMaterial color="#0f172a" roughness={0.85} />
       </mesh>
-      {/* Dual Curved Ultrawide Executive Monitors (angled toward the Overseer seated at z = -0.82) */}
+      {/* Dual Curved Ultrawide Executive Monitors with live CanvasTextures */}
       {[
         [-0.56, 1.09, 0.28, -0.18],
         [0.18, 1.09, 0.28, 0.18],
@@ -957,10 +1040,13 @@ function ExecutiveCommandDesk({
             baseIntensity={screenIntensity}
             isActive={isActive}
             isApproval={isApproval}
+            screenVariant={idx === 0 ? 'telemetry' : 'charts'}
             phaseOffset={idx * 1.4}
           />
         </group>
       ))}
+      {/* Grounded keyboard, mouse, desk task lamp, coffee mug, and cable tray */}
+      <KeyboardAndMouseProps position={[-0.18, 0.802, -0.06]} isLightTheme={isLightTheme} accentColor={screenColor} />
       {/* Grounded desk task lamp, coffee mug, and under-desk cable tray */}
       <DeskTaskLamp position={[-1.02, 0.798, 0.26]} isLightTheme={isLightTheme} isActive={isActive || isApproval || isError} />
       <CoffeeMugProp position={[-0.86, 0.798, -0.08]} isLightTheme={isLightTheme} />
@@ -1017,10 +1103,9 @@ function SpecialistDesk({
 
   return (
     <group position={[0, 0, 0.16]}>
-      <mesh position={[0, 0.76, 0]} castShadow receiveShadow>
-        <boxGeometry args={[1.76, 0.065, 0.78]} />
-        <meshStandardMaterial color={deskTop} roughness={0.44} metalness={isLightTheme ? 0.08 : 0.36} />
-      </mesh>
+      <RoundedBox position={[0, 0.76, 0]} args={[1.78, 0.072, 0.8]} radius={0.03} smoothness={3} castShadow receiveShadow>
+        <meshStandardMaterial color={deskTop} roughness={0.42} metalness={isLightTheme ? 0.06 : 0.28} />
+      </RoundedBox>
       <mesh position={[-0.8, 0.37, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.07, 0.74, 0.7]} />
         <meshStandardMaterial color={frame} metalness={0.85} roughness={0.26} />
@@ -1043,6 +1128,7 @@ function SpecialistDesk({
             baseIntensity={screenIntensity}
             isActive={isActive}
             isApproval={isApproval}
+            screenVariant={idx === 0 ? 'code' : 'telemetry'}
             phaseOffset={idx * 1.1}
           />
         </group>
@@ -1051,6 +1137,7 @@ function SpecialistDesk({
         <planeGeometry args={[0.74, 0.26]} />
         <meshStandardMaterial color="#111827" roughness={0.85} />
       </mesh>
+      <KeyboardAndMouseProps position={[0, 0.798, -0.12]} isLightTheme={isLightTheme} accentColor={screenColor} />
       {/* Grounded desk task lamp, coffee mug, and under-desk cable tray */}
       <DeskTaskLamp position={[-0.72, 0.793, 0.16]} isLightTheme={isLightTheme} isActive={isActive || isApproval || isError} />
       <CoffeeMugProp position={[0.64, 0.793, -0.14]} isLightTheme={isLightTheme} />
@@ -1061,26 +1148,49 @@ function SpecialistDesk({
   );
 }
 
-/** Cleanly inlaid CEREBERUS emblem on the Central Executive Cubicle floor */
+/** Acoustic wood-slat accent panel mounted cleanly along bay rear wall */
+function AcousticSlatAccentPanel({
+  width,
+  height,
+  position,
+}: {
+  width: number;
+  height: number;
+  position: [number, number, number];
+}) {
+  const slatTex = useMemo(() => getWoodSlatTexture(), []);
+  return (
+    <mesh position={position} receiveShadow>
+      <planeGeometry args={[width, height]} />
+      <meshStandardMaterial map={slatTex} roughness={0.72} metalness={0.06} />
+    </mesh>
+  );
+}
+
+/** Cleanly inlaid CEREBERUS emblem on the Central Executive Cubicle floor with beveled metal rim */
 function ExecutiveFloorCrest({ isLightTheme }: { isLightTheme: boolean }) {
   const brandTex = useMemo(() => getBrandMarkTexture(), []);
   return (
     <group position={[0, 0.032, 1.38]}>
+      {/* Beveled architectural rim frame */}
+      <RoundedBox position={[0, -0.002, 0]} args={[1.64, 0.012, 1.64]} radius={0.04} smoothness={2}>
+        <meshStandardMaterial color={isLightTheme ? '#94a3b8' : '#334155'} metalness={0.86} roughness={0.28} />
+      </RoundedBox>
       {/* Subtle architectural dark-glass inlay frame */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.56, 1.56]} />
+      <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[1.52, 1.52]} />
         <meshStandardMaterial
           color={isLightTheme ? '#1e293b' : '#08101c'}
           metalness={0.6}
-          roughness={0.35}
+          roughness={0.32}
           transparent
-          opacity={isLightTheme ? 0.22 : 0.65}
+          opacity={isLightTheme ? 0.24 : 0.72}
         />
       </mesh>
       {/* Crisp inlaid CEREBERUS hound crest */}
-      <mesh position={[0, 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, 0.009, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[1.32, 1.32]} />
-        <meshBasicMaterial map={brandTex} transparent opacity={0.94} depthWrite={false} toneMapped={false} />
+        <meshBasicMaterial map={brandTex} transparent opacity={0.96} depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
   );
@@ -1172,6 +1282,7 @@ export function AgentPod({
               visualState={agent.visualState}
             />
             <ExecutiveFloorCrest isLightTheme={isLightTheme} />
+            <AcousticSlatAccentPanel width={2.8} height={1.15} position={[0, 1.12, -2.11]} />
             <CubicleCornerPlanter position={[-2.02, 0.028, -1.82]} isLightTheme={isLightTheme} scale={1.15} />
             <CubicleCornerPlanter position={[2.02, 0.028, -1.82]} isLightTheme={isLightTheme} scale={1.05} />
             <CubicleOverheadLamp isExecutive isLightTheme={isLightTheme} visualState={agent.visualState} />
@@ -1191,6 +1302,7 @@ export function AgentPod({
               isLightTheme={isLightTheme}
               visualState={agent.visualState}
             />
+            <AcousticSlatAccentPanel width={1.9} height={0.95} position={[0, 1.02, -1.44]} />
             <CubicleCornerPlanter position={[-1.34, 0.028, -1.18]} isLightTheme={isLightTheme} scale={0.92} />
             <CubicleOverheadLamp isExecutive={false} isLightTheme={isLightTheme} visualState={agent.visualState} />
           </>

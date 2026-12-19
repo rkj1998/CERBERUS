@@ -91,37 +91,45 @@ export function CommandScene() {
         <fog attach="fog" args={[theme.fogColor, theme.fogNear, theme.fogFar]} />
 
         {/* Studio HDRI-free procedural Lightformer environment */}
-        <Environment resolution={256} frames={1}>
+        <Environment resolution={256} frames={1} environmentIntensity={theme.isLight ? 0.85 : 0.72}>
           <Lightformer
             form="rect"
-            intensity={theme.isLight ? 2.8 : 2.2}
+            intensity={theme.isLight ? 2.6 : 2.1}
             color={theme.isLight ? '#ffffff' : '#e2f1ff'}
-            scale={[20, 4, 1]}
+            scale={[22, 5, 1]}
             position={[0, 12, 0]}
             rotation={[Math.PI / 2, 0, 0]}
           />
           <Lightformer
             form="rect"
-            intensity={theme.isLight ? 1.4 : 1.8}
+            intensity={theme.isLight ? 1.5 : 1.9}
             color={theme.rimLeftColor}
-            scale={[14, 2.2, 1]}
+            scale={[16, 2.6, 1]}
             position={[-14, 6, -4]}
             rotation={[0, Math.PI / 2, 0]}
           />
           <Lightformer
             form="rect"
-            intensity={theme.isLight ? 1.2 : 1.5}
+            intensity={theme.isLight ? 1.3 : 1.6}
             color={theme.rimRightColor}
-            scale={[14, 2.2, 1]}
+            scale={[16, 2.6, 1]}
             position={[14, 6, -4]}
             rotation={[0, -Math.PI / 2, 0]}
           />
           <Lightformer
             form="ring"
-            intensity={1.1}
+            intensity={theme.isLight ? 1.15 : 1.35}
             color={theme.isLight ? '#f8fafc' : '#cbd5e1'}
-            scale={10}
+            scale={14}
             position={[0, 7, -15]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={theme.isLight ? 0.8 : 0.95}
+            color={theme.isLight ? '#fef3c7' : '#38bdf8'}
+            scale={[18, 2.0, 1]}
+            position={[0, 3.5, 16]}
+            rotation={[0, Math.PI, 0]}
           />
         </Environment>
 

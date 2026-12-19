@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
+import { Html, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import type { BuildToolMode, FurnitureItem, FurnitureKind } from '../types/cerberus';
 import type { EnvironmentThemeConfig } from './themes';
 import type { FloorZoneDef } from './workspacePresets';
-import { getProceduralSurfaces } from './textures';
+import { getProceduralSurfaces, getWovenRugTexture } from './textures';
 import { CORRIDOR_X, CORRIDOR_Z, LOUNGE_ZONE, OUTBOX_ZONE } from './navigation';
 
 function ServerRackMesh({ isLight, accent }: { isLight: boolean; accent: string }) {
@@ -303,36 +303,60 @@ function GlassDividerMesh({ isLight }: { isLight: boolean }) {
 }
 
 function PlanterMesh({ isLight }: { isLight: boolean }) {
+  const potColor = isLight ? '#ebe8e2' : '#2c3645';
+  const rimColor = isLight ? '#d6d2c9' : '#3b485c';
+  const frondSpecs: Array<{ yaw: number; tilt: number; len: number; y: number; color: string }> = [
+    { yaw: 0.1, tilt: 0.96, len: 0.48, y: 0.72, color: '#14532d' },
+    { yaw: 1.35, tilt: 1.0, len: 0.5, y: 0.72, color: '#166534' },
+    { yaw: 2.6, tilt: 0.94, len: 0.47, y: 0.73, color: '#15803d' },
+    { yaw: 3.85, tilt: 0.98, len: 0.49, y: 0.72, color: '#166534' },
+    { yaw: 5.1, tilt: 0.95, len: 0.48, y: 0.73, color: '#14532d' },
+    { yaw: 0.72, tilt: 0.62, len: 0.56, y: 0.88, color: '#15803d' },
+    { yaw: 2.0, tilt: 0.58, len: 0.58, y: 0.9, color: '#16a34a' },
+    { yaw: 3.25, tilt: 0.64, len: 0.54, y: 0.88, color: '#15803d' },
+    { yaw: 4.5, tilt: 0.56, len: 0.57, y: 0.9, color: '#16a34a' },
+    { yaw: 0.4, tilt: 0.28, len: 0.5, y: 1.02, color: '#22c55e' },
+    { yaw: 2.5, tilt: 0.3, len: 0.48, y: 1.02, color: '#16a34a' },
+    { yaw: 4.6, tilt: 0.26, len: 0.51, y: 1.04, color: '#22c55e' },
+  ];
+
   return (
     <group>
-      {/* Architectural ceramic/stone planter pot */}
+      {/* Ribbed matte ceramic planter */}
       <mesh position={[0, 0.34, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.38, 0.3, 0.68, 12]} />
-        <meshStandardMaterial color={isLight ? '#f1f5f9' : '#2c3645'} roughness={0.62} metalness={0.12} />
+        <cylinderGeometry args={[0.37, 0.28, 0.68, 18]} />
+        <meshStandardMaterial color={potColor} roughness={0.58} metalness={0.06} />
       </mesh>
-      {/* Soil bed */}
-      <mesh position={[0, 0.68, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.33, 12]} />
-        <meshStandardMaterial color="#3b2c20" roughness={0.95} />
+      {[0.18, 0.34, 0.5, 0.65].map((ry) => (
+        <mesh key={ry} position={[0, ry, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.295 + ry * 0.115, 0.014, 6, 22]} />
+          <meshStandardMaterial color={rimColor} roughness={0.52} metalness={0.08} />
+        </mesh>
+      ))}
+      {/* Dark soil bed */}
+      <mesh position={[0, 0.675, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.34, 14]} />
+        <meshStandardMaterial color="#2f2218" roughness={0.96} />
       </mesh>
-      {/* Sculpted woody trunk */}
-      <mesh position={[0, 1.02, 0]} castShadow>
-        <cylinderGeometry args={[0.045, 0.065, 0.72, 8]} />
-        <meshStandardMaterial color="#5c4033" roughness={0.85} />
+      {/* Woody central stem */}
+      <mesh position={[0, 0.88, 0]} castShadow>
+        <cylinderGeometry args={[0.036, 0.052, 0.46, 10]} />
+        <meshStandardMaterial color="#4d3d28" roughness={0.84} />
       </mesh>
-      {/* Layered architectural greenery canopy */}
-      <mesh position={[0, 1.48, 0]} castShadow>
-        <dodecahedronGeometry args={[0.42, 1]} />
-        <meshStandardMaterial color="#15803d" roughness={0.74} />
-      </mesh>
-      <mesh position={[0.2, 1.28, 0.14]} castShadow>
-        <dodecahedronGeometry args={[0.26, 0]} />
-        <meshStandardMaterial color="#16a34a" roughness={0.72} />
-      </mesh>
-      <mesh position={[-0.2, 1.32, -0.12]} castShadow>
-        <dodecahedronGeometry args={[0.28, 0]} />
-        <meshStandardMaterial color="#166534" roughness={0.76} />
-      </mesh>
+      {/* Layered multi-frond botanical foliage */}
+      {frondSpecs.map((f, i) => (
+        <group key={i} position={[0, f.y, 0]} rotation={[0, f.yaw, 0]}>
+          <mesh
+            position={[0, Math.cos(f.tilt) * f.len * 0.5, Math.sin(f.tilt) * f.len * 0.5]}
+            rotation={[f.tilt, 0, 0]}
+            scale={[1.0, 1.0, 0.34]}
+            castShadow
+          >
+            <capsuleGeometry args={[0.092, f.len, 4, 8]} />
+            <meshStandardMaterial color={f.color} roughness={0.68} metalness={0.02} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }
@@ -757,11 +781,23 @@ function FloorZoneOverlay({ zone, isLight }: { zone: FloorZoneDef; isLight: bool
 }
 
 function WalkwayGridOverlay({ isLight, accent }: { isLight: boolean; accent: string }) {
-  const laneColor = isLight ? '#cbd5e1' : '#1b2638';
-  const trimColor = isLight ? '#94a3b8' : '#2d415f';
+  const laneColor = isLight ? '#cbd5e1' : '#182233';
+  const railColor = isLight ? '#94a3b8' : '#324868';
+  const tickColor = isLight ? '#64748b' : '#4a6b96';
   const w = 1.6;
   const ringSpan = CORRIDOR_X * 2 + w;
   const edgeOffset = w * 0.5 - 0.03;
+  const hRunnerLen = ringSpan + 6.4;
+  const hTicks = useMemo(() => {
+    const arr: number[] = [];
+    for (let x = -7.2; x <= 7.2; x += 1.2) arr.push(x);
+    return arr;
+  }, []);
+  const vTicks = useMemo(() => {
+    const arr: number[] = [];
+    for (let z = -3.6; z <= 3.6; z += 1.2) arr.push(z);
+    return arr;
+  }, []);
 
   return (
     <group>
@@ -769,13 +805,21 @@ function WalkwayGridOverlay({ isLight, accent }: { isLight: boolean; accent: str
       {[-CORRIDOR_Z, CORRIDOR_Z].map((rz) => (
         <group key={`h-${rz}`} position={[0, 0.005, rz]}>
           <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-            <planeGeometry args={[ringSpan + 6.4, w]} />
-            <meshStandardMaterial color={laneColor} roughness={isLight ? 0.78 : 0.62} metalness={isLight ? 0.06 : 0.32} />
+            <planeGeometry args={[hRunnerLen, w]} />
+            <meshStandardMaterial color={laneColor} roughness={isLight ? 0.78 : 0.6} metalness={isLight ? 0.08 : 0.34} />
           </mesh>
+          {/* Outer brushed-metal runner inlay rails */}
           {[-edgeOffset, edgeOffset].map((ez) => (
             <mesh key={ez} position={[0, 0.002, ez]} rotation={[-Math.PI / 2, 0, 0]}>
-              <planeGeometry args={[ringSpan + 6.4, 0.04]} />
-              <meshStandardMaterial color={trimColor} emissive={accent} emissiveIntensity={isLight ? 0.1 : 0.22} toneMapped={false} />
+              <planeGeometry args={[hRunnerLen, 0.045]} />
+              <meshStandardMaterial color={railColor} emissive={accent} emissiveIntensity={isLight ? 0.12 : 0.28} metalness={0.82} roughness={0.28} toneMapped={false} />
+            </mesh>
+          ))}
+          {/* Subtle recessed center guide ticks */}
+          {hTicks.map((tx) => (
+            <mesh key={tx} position={[tx, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[0.38, 0.05]} />
+              <meshStandardMaterial color={tickColor} emissive={accent} emissiveIntensity={isLight ? 0.08 : 0.2} roughness={0.4} metalness={0.6} toneMapped={false} />
             </mesh>
           ))}
         </group>
@@ -785,31 +829,41 @@ function WalkwayGridOverlay({ isLight, accent }: { isLight: boolean; accent: str
         <group key={`v-${rx}`} position={[rx, 0.005, 0]}>
           <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
             <planeGeometry args={[w, CORRIDOR_Z * 2]} />
-            <meshStandardMaterial color={laneColor} roughness={isLight ? 0.78 : 0.62} metalness={isLight ? 0.06 : 0.32} />
+            <meshStandardMaterial color={laneColor} roughness={isLight ? 0.78 : 0.6} metalness={isLight ? 0.08 : 0.34} />
           </mesh>
           {[-edgeOffset, edgeOffset].map((ex) => (
             <mesh key={ex} position={[ex, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <planeGeometry args={[0.04, CORRIDOR_Z * 2 - w]} />
-              <meshStandardMaterial color={trimColor} emissive={accent} emissiveIntensity={isLight ? 0.1 : 0.22} toneMapped={false} />
+              <planeGeometry args={[0.045, CORRIDOR_Z * 2 - w]} />
+              <meshStandardMaterial color={railColor} emissive={accent} emissiveIntensity={isLight ? 0.12 : 0.28} metalness={0.82} roughness={0.28} toneMapped={false} />
+            </mesh>
+          ))}
+          {vTicks.map((tz) => (
+            <mesh key={tz} position={[0, 0.002, tz]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[0.05, 0.38]} />
+              <meshStandardMaterial color={tickColor} emissive={accent} emissiveIntensity={isLight ? 0.08 : 0.2} roughness={0.4} metalness={0.6} toneMapped={false} />
             </mesh>
           ))}
         </group>
       ))}
-      {/* Connector spur: Central Hub -> South Corridor */}
-      <mesh position={[0, 0.005, 3.55]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[2.0, 2.1]} />
-        <meshStandardMaterial color={laneColor} roughness={isLight ? 0.78 : 0.62} metalness={isLight ? 0.06 : 0.32} />
-      </mesh>
-      {/* Connector spur: South Corridor -> Idle Lounge entrance */}
-      <mesh position={[LOUNGE_ZONE.center[0], 0.005, 5.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[2.2, 1.9]} />
-        <meshStandardMaterial color={laneColor} roughness={isLight ? 0.78 : 0.62} metalness={isLight ? 0.06 : 0.32} />
-      </mesh>
-      {/* Connector spur: South Corridor -> Outbox Delivery entrance */}
-      <mesh position={[OUTBOX_ZONE.center[0], 0.005, 5.5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[2.2, 1.9]} />
-        <meshStandardMaterial color={laneColor} roughness={isLight ? 0.78 : 0.62} metalness={isLight ? 0.06 : 0.32} />
-      </mesh>
+      {/* Connector spurs with runner trim: Hub, Lounge, Outbox */}
+      {[
+        { x: 0, z: 3.55, w: 2.0, d: 2.1 },
+        { x: LOUNGE_ZONE.center[0], z: 5.5, w: 2.2, d: 1.9 },
+        { x: OUTBOX_ZONE.center[0], z: 5.5, w: 2.2, d: 1.9 },
+      ].map((spur, i) => (
+        <group key={`spur-${i}`} position={[spur.x, 0.005, spur.z]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+            <planeGeometry args={[spur.w, spur.d]} />
+            <meshStandardMaterial color={laneColor} roughness={isLight ? 0.78 : 0.6} metalness={isLight ? 0.08 : 0.34} />
+          </mesh>
+          {[-spur.w * 0.5 + 0.04, spur.w * 0.5 - 0.04].map((ex) => (
+            <mesh key={ex} position={[ex, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[0.04, spur.d]} />
+              <meshStandardMaterial color={railColor} emissive={accent} emissiveIntensity={isLight ? 0.12 : 0.24} metalness={0.82} roughness={0.28} toneMapped={false} />
+            </mesh>
+          ))}
+        </group>
+      ))}
     </group>
   );
 }
@@ -879,35 +933,44 @@ function LoungeArmchair({
 }) {
   const fabric = isLight ? '#78716c' : '#334155';
   const cushion = isLight ? '#d6d3d1' : '#475569';
-  const leg = isLight ? '#44403c' : '#1e293b';
+  const leg = isLight ? '#5c4632' : '#2c221b';
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {/* Base & seat cushion */}
-      <mesh position={[0, 0.1, 0]} castShadow>
-        <boxGeometry args={[0.72, 0.16, 0.68]} />
-        <meshStandardMaterial color={leg} roughness={0.6} />
-      </mesh>
-      <mesh position={[0, 0.28, 0.03]} castShadow receiveShadow>
-        <boxGeometry args={[0.68, 0.2, 0.6]} />
-        <meshStandardMaterial color={cushion} roughness={0.85} />
-      </mesh>
-      {/* Backrest */}
-      <mesh position={[0, 0.58, -0.26]} rotation={[-0.08, 0, 0]} castShadow>
-        <boxGeometry args={[0.68, 0.52, 0.16]} />
-        <meshStandardMaterial color={fabric} roughness={0.86} />
-      </mesh>
-      {/* Armrests */}
-      {[-0.36, 0.36].map((ax, i) => (
-        <mesh key={i} position={[ax, 0.42, -0.02]} castShadow>
-          <boxGeometry args={[0.1, 0.34, 0.64]} />
-          <meshStandardMaterial color={fabric} roughness={0.86} />
+      {/* Tapered warm wood legs */}
+      {[
+        [-0.27, -0.24],
+        [0.27, -0.24],
+        [-0.27, 0.24],
+        [0.27, 0.24],
+      ].map(([lx, lz], i) => (
+        <mesh key={i} position={[lx, 0.09, lz]} castShadow>
+          <cylinderGeometry args={[0.024, 0.016, 0.18, 8]} />
+          <meshStandardMaterial color={leg} roughness={0.62} />
         </mesh>
+      ))}
+      {/* Plush rounded base & seat cushion */}
+      <RoundedBox position={[0, 0.2, 0]} args={[0.72, 0.14, 0.68]} radius={0.04} smoothness={3} castShadow>
+        <meshStandardMaterial color={fabric} roughness={0.86} />
+      </RoundedBox>
+      <RoundedBox position={[0, 0.32, 0.04]} args={[0.62, 0.14, 0.58]} radius={0.055} smoothness={3} castShadow receiveShadow>
+        <meshStandardMaterial color={cushion} roughness={0.88} />
+      </RoundedBox>
+      {/* Rounded backrest */}
+      <RoundedBox position={[0, 0.59, -0.25]} rotation={[-0.1, 0, 0]} args={[0.68, 0.52, 0.16]} radius={0.06} smoothness={3} castShadow>
+        <meshStandardMaterial color={fabric} roughness={0.88} />
+      </RoundedBox>
+      {/* Rounded armrests */}
+      {[-0.36, 0.36].map((ax, i) => (
+        <RoundedBox key={i} position={[ax, 0.42, -0.01]} args={[0.11, 0.32, 0.64]} radius={0.045} smoothness={3} castShadow>
+          <meshStandardMaterial color={fabric} roughness={0.86} />
+        </RoundedBox>
       ))}
     </group>
   );
 }
 
 function IdleLoungeRoom({ isLight }: { isLight: boolean }) {
+  const rugTex = useMemo(() => getWovenRugTexture(), []);
   const [cx, cz] = LOUNGE_ZONE.center;
   const [w, d] = LOUNGE_ZONE.size;
   const halfW = w * 0.5;
@@ -918,6 +981,7 @@ function IdleLoungeRoom({ isLight }: { isLight: boolean }) {
   const sofaFabric = isLight ? '#57534e' : '#3b3530';
   const sofaCushion = isLight ? '#a8a29e' : '#574e47';
   const tableTop = isLight ? '#c2a680' : '#3f3228';
+  const legColor = isLight ? '#5c4632' : '#29201a';
   const accent = '#f59e0b';
 
   return (
@@ -928,6 +992,12 @@ function IdleLoungeRoom({ isLight }: { isLight: boolean }) {
         <meshStandardMaterial color={floorColor} roughness={0.84} metalness={0.04} />
       </mesh>
 
+      {/* Soft woven area rug beneath the coffee table */}
+      <mesh position={[0, 0.032, -0.1]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[3.8, 2.5]} />
+        <meshStandardMaterial map={rugTex} roughness={0.94} metalness={0.02} />
+      </mesh>
+
       {/* Low glass-and-slate walls with wide open North doorway facing corridor */}
       <GlassLoungeWallSegment position={[0, 0, halfD]} width={w} isLight={isLight} accent={accent} />
       <GlassLoungeWallSegment position={[-halfW, 0, 0]} rotationY={Math.PI / 2} width={d} isLight={isLight} accent={accent} />
@@ -935,76 +1005,122 @@ function IdleLoungeRoom({ isLight }: { isLight: boolean }) {
       <GlassLoungeWallSegment position={[-(doorW * 0.5 + northFinW * 0.5), 0, -halfD]} width={northFinW} isLight={isLight} accent={accent} />
       <GlassLoungeWallSegment position={[doorW * 0.5 + northFinW * 0.5, 0, -halfD]} width={northFinW} isLight={isLight} accent={accent} />
 
-      {/* South 3-seat sofa (aligned with LOUNGE_SEATS 0, 1, 2 at world z = 10.55 -> local z = +1.55) */}
+      {/* South 3-seat plush sofa (aligned with LOUNGE_SEATS 0, 1, 2 at local z = +1.55) */}
       <group position={[0, 0.028, 1.55]}>
-        <mesh position={[0, 0.14, 0.08]} castShadow receiveShadow>
-          <boxGeometry args={[3.4, 0.24, 0.86]} />
+        {[-1.55, 0, 1.55].map((lx) => (
+          <mesh key={lx} position={[lx, 0.06, 0.08]} castShadow>
+            <cylinderGeometry args={[0.028, 0.02, 0.12, 8]} />
+            <meshStandardMaterial color={legColor} roughness={0.62} />
+          </mesh>
+        ))}
+        <RoundedBox position={[0, 0.17, 0.08]} args={[3.42, 0.2, 0.86]} radius={0.05} smoothness={3} castShadow receiveShadow>
           <meshStandardMaterial color={sofaFabric} roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 0.32, 0.02]} castShadow receiveShadow>
-          <boxGeometry args={[3.2, 0.14, 0.72]} />
-          <meshStandardMaterial color={sofaCushion} roughness={0.84} />
-        </mesh>
-        <mesh position={[0, 0.62, 0.37]} castShadow>
-          <boxGeometry args={[3.4, 0.54, 0.18]} />
+        </RoundedBox>
+        {[-1.08, 0, 1.08].map((sx) => (
+          <RoundedBox key={sx} position={[sx, 0.33, 0.02]} args={[1.04, 0.15, 0.72]} radius={0.055} smoothness={3} castShadow receiveShadow>
+            <meshStandardMaterial color={sofaCushion} roughness={0.86} />
+          </RoundedBox>
+        ))}
+        <RoundedBox position={[0, 0.62, 0.37]} args={[3.42, 0.54, 0.19]} radius={0.065} smoothness={3} castShadow>
           <meshStandardMaterial color={sofaFabric} roughness={0.88} />
-        </mesh>
+        </RoundedBox>
         {[-1.74, 1.74].map((ax, i) => (
-          <mesh key={i} position={[ax, 0.44, 0.08]} castShadow>
-            <boxGeometry args={[0.14, 0.42, 0.84]} />
+          <RoundedBox key={i} position={[ax, 0.44, 0.08]} args={[0.16, 0.42, 0.84]} radius={0.05} smoothness={3} castShadow>
             <meshStandardMaterial color={sofaFabric} roughness={0.88} />
-          </mesh>
+          </RoundedBox>
         ))}
       </group>
 
-      {/* West 2-seat sofa (aligned with LOUNGE_SEATS 3, 4 at world x = -10.25 -> local x = -2.85) */}
+      {/* West 2-seat plush sofa (aligned with LOUNGE_SEATS 3, 4 at local x = -2.85) */}
       <group position={[-2.85, 0.028, -0.1]} rotation={[0, Math.PI / 2, 0]}>
-        <mesh position={[0, 0.14, -0.08]} castShadow receiveShadow>
-          <boxGeometry args={[2.35, 0.24, 0.84]} />
-          <meshStandardMaterial color={sofaFabric} roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 0.32, -0.02]} castShadow receiveShadow>
-          <boxGeometry args={[2.18, 0.14, 0.7]} />
-          <meshStandardMaterial color={sofaCushion} roughness={0.84} />
-        </mesh>
-        <mesh position={[0, 0.62, -0.37]} castShadow>
-          <boxGeometry args={[2.35, 0.54, 0.18]} />
-          <meshStandardMaterial color={sofaFabric} roughness={0.88} />
-        </mesh>
-        {[-1.2, 1.2].map((ax, i) => (
-          <mesh key={i} position={[ax, 0.44, -0.08]} castShadow>
-            <boxGeometry args={[0.14, 0.42, 0.82]} />
-            <meshStandardMaterial color={sofaFabric} roughness={0.88} />
+        {[-1.0, 1.0].map((lx) => (
+          <mesh key={lx} position={[lx, 0.06, -0.08]} castShadow>
+            <cylinderGeometry args={[0.028, 0.02, 0.12, 8]} />
+            <meshStandardMaterial color={legColor} roughness={0.62} />
           </mesh>
+        ))}
+        <RoundedBox position={[0, 0.17, -0.08]} args={[2.36, 0.2, 0.84]} radius={0.05} smoothness={3} castShadow receiveShadow>
+          <meshStandardMaterial color={sofaFabric} roughness={0.88} />
+        </RoundedBox>
+        {[-0.56, 0.56].map((sx) => (
+          <RoundedBox key={sx} position={[sx, 0.33, -0.02]} args={[1.08, 0.15, 0.7]} radius={0.055} smoothness={3} castShadow receiveShadow>
+            <meshStandardMaterial color={sofaCushion} roughness={0.86} />
+          </RoundedBox>
+        ))}
+        <RoundedBox position={[0, 0.62, -0.37]} args={[2.36, 0.54, 0.19]} radius={0.065} smoothness={3} castShadow>
+          <meshStandardMaterial color={sofaFabric} roughness={0.88} />
+        </RoundedBox>
+        {[-1.2, 1.2].map((ax, i) => (
+          <RoundedBox key={i} position={[ax, 0.44, -0.08]} args={[0.16, 0.42, 0.82]} radius={0.05} smoothness={3} castShadow>
+            <meshStandardMaterial color={sofaFabric} roughness={0.88} />
+          </RoundedBox>
         ))}
       </group>
 
-      {/* East pair of lounge armchairs (LOUNGE_SEATS 5, 6 at local x = +2.85, z = -0.7 & +0.5) */}
+      {/* East pair of lounge armchairs */}
       <LoungeArmchair position={[2.85, 0.028, -0.7]} rotationY={-Math.PI / 2} isLight={isLight} />
       <LoungeArmchair position={[2.85, 0.028, 0.5]} rotationY={-Math.PI / 2} isLight={isLight} />
 
-      {/* North pair of lounge armchairs (LOUNGE_SEATS 7, 8 at local [-2.0, -1.65] & [2.2, -1.65]) */}
+      {/* North pair of lounge armchairs */}
       <LoungeArmchair position={[-2.0, 0.028, -1.65]} rotationY={0} isLight={isLight} />
       <LoungeArmchair position={[2.2, 0.028, -1.65]} rotationY={0} isLight={isLight} />
 
-      {/* Central low coffee table with subtle warm accent strip & mugs */}
+      {/* Rounded low coffee table with stacked magazines & ceramic mugs */}
       <group position={[0, 0.028, -0.1]}>
-        <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.4, 0.36, 0.68]} />
+        <RoundedBox position={[0, 0.18, 0]} args={[1.4, 0.34, 0.68]} radius={0.04} smoothness={2} castShadow receiveShadow>
           <meshStandardMaterial color={isLight ? '#44403c' : '#1f2937'} metalness={0.78} roughness={0.34} />
-        </mesh>
-        <mesh position={[0, 0.39, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.8, 0.06, 0.95]} />
-          <meshStandardMaterial color={tableTop} roughness={0.42} metalness={0.08} />
-        </mesh>
+        </RoundedBox>
+        <RoundedBox position={[0, 0.385, 0]} args={[1.82, 0.068, 0.96]} radius={0.028} smoothness={3} castShadow receiveShadow>
+          <meshStandardMaterial color={tableTop} roughness={0.4} metalness={0.08} />
+        </RoundedBox>
         <mesh position={[0, 0.422, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[1.1, 0.06]} />
-          <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={isLight ? 0.35 : 0.65} toneMapped={false} />
+          <planeGeometry args={[1.1, 0.05]} />
+          <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={isLight ? 0.32 : 0.6} toneMapped={false} />
         </mesh>
-        {[-0.45, 0.42].map((mx, i) => (
-          <mesh key={i} position={[mx, 0.46, i === 0 ? -0.18 : 0.16]} castShadow>
-            <cylinderGeometry args={[0.04, 0.036, 0.09, 10]} />
-            <meshStandardMaterial color={i === 0 ? '#f8fafc' : '#e2e8f0'} roughness={0.3} />
+        {/* Stacked magazines / dossier folio */}
+        <RoundedBox position={[-0.28, 0.435, 0.22]} rotation={[0, 0.14, 0]} args={[0.38, 0.032, 0.28]} radius={0.006} smoothness={2} castShadow>
+          <meshStandardMaterial color="#e2e8f0" roughness={0.68} />
+        </RoundedBox>
+        <RoundedBox position={[-0.26, 0.462, 0.21]} rotation={[0, -0.08, 0]} args={[0.34, 0.022, 0.25]} radius={0.005} smoothness={2} castShadow>
+          <meshStandardMaterial color="#0ea5e9" roughness={0.55} />
+        </RoundedBox>
+        {/* Ceramic coffee mugs */}
+        {[-0.48, 0.44].map((mx, i) => (
+          <group key={i} position={[mx, 0.42, i === 0 ? -0.18 : 0.14]}>
+            <mesh position={[0, 0.046, 0]} castShadow>
+              <cylinderGeometry args={[0.04, 0.035, 0.092, 12]} />
+              <meshStandardMaterial color={i === 0 ? '#f8fafc' : '#e2e8f0'} roughness={0.32} />
+            </mesh>
+            <mesh position={[0, 0.088, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[0.034, 10]} />
+              <meshStandardMaterial color="#2c1810" roughness={0.26} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+
+      {/* Compact espresso / sideboard console tucked cleanly in SE corner of Lounge */}
+      <group position={[2.65, 0.028, 1.85]}>
+        <RoundedBox position={[0, 0.4, 0]} args={[1.18, 0.78, 0.46]} radius={0.03} smoothness={2} castShadow receiveShadow>
+          <meshStandardMaterial color={isLight ? '#8b7355' : '#2a2420'} roughness={0.52} metalness={0.14} />
+        </RoundedBox>
+        {/* Espresso machine silhouette */}
+        <RoundedBox position={[-0.28, 0.94, 0]} args={[0.28, 0.3, 0.26]} radius={0.02} smoothness={2} castShadow>
+          <meshStandardMaterial color="#1f2937" metalness={0.84} roughness={0.26} />
+        </RoundedBox>
+        <mesh position={[-0.28, 0.92, 0.135]}>
+          <planeGeometry args={[0.14, 0.04]} />
+          <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.85} toneMapped={false} />
+        </mesh>
+        {/* Cup tray */}
+        <mesh position={[0.24, 0.805, 0]} castShadow>
+          <boxGeometry args={[0.38, 0.024, 0.26]} />
+          <meshStandardMaterial color={isLight ? '#cbd5e1' : '#334155'} metalness={0.7} roughness={0.32} />
+        </mesh>
+        {[0.15, 0.31].map((cxCup) => (
+          <mesh key={cxCup} position={[cxCup, 0.855, 0]} castShadow>
+            <cylinderGeometry args={[0.032, 0.028, 0.075, 10]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.3} />
           </mesh>
         ))}
       </group>
@@ -1014,19 +1130,19 @@ function IdleLoungeRoom({ isLight }: { isLight: boolean }) {
         <PlanterMesh isLight={isLight} />
       </group>
 
-      {/* Warm ambient corner floor lamp + single shared warm pointLight */}
+      {/* Warm brass floor lamp with tapered fabric shade + single shared warm pointLight */}
       <group position={[-3.15, 0.028, 1.95]}>
         <mesh position={[0, 0.025, 0]} castShadow>
-          <cylinderGeometry args={[0.2, 0.22, 0.05, 14]} />
-          <meshStandardMaterial color={isLight ? '#44403c' : '#334155'} metalness={0.85} roughness={0.28} />
+          <cylinderGeometry args={[0.2, 0.22, 0.05, 16]} />
+          <meshStandardMaterial color={isLight ? '#a17f2c' : '#8c6d27'} metalness={0.86} roughness={0.28} />
         </mesh>
-        <mesh position={[0, 0.95, 0]} castShadow>
-          <cylinderGeometry args={[0.025, 0.028, 1.85, 10]} />
-          <meshStandardMaterial color={isLight ? '#44403c' : '#334155'} metalness={0.88} roughness={0.26} />
+        <mesh position={[0, 0.94, 0]} castShadow>
+          <cylinderGeometry args={[0.02, 0.024, 1.84, 12]} />
+          <meshStandardMaterial color={isLight ? '#a17f2c' : '#8c6d27'} metalness={0.88} roughness={0.26} />
         </mesh>
         <mesh position={[0, 1.92, 0]}>
-          <cylinderGeometry args={[0.22, 0.28, 0.32, 14]} />
-          <meshStandardMaterial color="#fef3c7" emissive="#fde68a" emissiveIntensity={isLight ? 0.8 : 1.35} toneMapped={false} />
+          <cylinderGeometry args={[0.19, 0.3, 0.34, 18, 1, true]} />
+          <meshStandardMaterial color="#fef3c7" emissive="#fde68a" emissiveIntensity={isLight ? 0.72 : 1.25} side={THREE.DoubleSide} toneMapped={false} />
         </mesh>
       </group>
       <pointLight position={[0, 2.5, 0]} color="#fde68a" intensity={isLight ? 0.65 : 1.15} distance={8.5} decay={2} />
@@ -1035,6 +1151,23 @@ function IdleLoungeRoom({ isLight }: { isLight: boolean }) {
 }
 
 function OutboxDeliveryZone({ isLight }: { isLight: boolean }) {
+  const ringRef = useRef<THREE.Mesh>(null);
+  const bar0Ref = useRef<THREE.MeshStandardMaterial>(null);
+  const bar1Ref = useRef<THREE.MeshStandardMaterial>(null);
+  const bar2Ref = useRef<THREE.MeshStandardMaterial>(null);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    if (ringRef.current) {
+      const s = 0.88 + Math.sin(t * 2.2) * 0.08;
+      ringRef.current.scale.set(s, s, 1);
+    }
+    const pulse = (offset: number) => 0.55 + 0.65 * (0.5 + 0.5 * Math.sin(t * 3.0 + offset));
+    if (bar0Ref.current) bar0Ref.current.emissiveIntensity = pulse(0);
+    if (bar1Ref.current) bar1Ref.current.emissiveIntensity = pulse(1.1);
+    if (bar2Ref.current) bar2Ref.current.emissiveIntensity = pulse(2.2);
+  });
+
   const [cx, cz] = OUTBOX_ZONE.center;
   const [w, d] = OUTBOX_ZONE.size;
   const halfW = w * 0.5;
@@ -1052,6 +1185,12 @@ function OutboxDeliveryZone({ isLight }: { isLight: boolean }) {
         <meshStandardMaterial color={floorColor} roughness={0.68} metalness={isLight ? 0.08 : 0.38} />
       </mesh>
 
+      {/* Subtle animated floor transfer ring in front of delivery pedestal */}
+      <mesh ref={ringRef} position={[0, 0.033, -0.55]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.72, 0.82, 32]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={isLight ? 0.45 : 0.95} side={THREE.DoubleSide} transparent opacity={0.65} toneMapped={false} />
+      </mesh>
+
       {/* Low glass/slate partitions with wide open North entrance */}
       <GlassLoungeWallSegment position={[0, 0, halfD]} width={w} height={1.45} isLight={isLight} accent={accent} />
       <GlassLoungeWallSegment position={[-halfW, 0, 0]} rotationY={Math.PI / 2} width={d} height={1.45} isLight={isLight} accent={accent} />
@@ -1059,20 +1198,42 @@ function OutboxDeliveryZone({ isLight }: { isLight: boolean }) {
       <GlassLoungeWallSegment position={[-(doorW * 0.5 + northFinW * 0.5), 0, -halfD]} width={northFinW} height={1.45} isLight={isLight} accent={accent} />
       <GlassLoungeWallSegment position={[doorW * 0.5 + northFinW * 0.5, 0, -halfD]} width={northFinW} height={1.45} isLight={isLight} accent={accent} />
 
-      {/* Clean delivery drop counter with glowing emerald intake tray */}
-      <group position={[0, 0.028, 0.7]}>
-        <mesh position={[0, 0.44, 0]} castShadow receiveShadow>
-          <boxGeometry args={[2.2, 0.88, 0.88]} />
-          <meshStandardMaterial color={isLight ? '#475569' : '#142420'} metalness={0.78} roughness={0.34} />
+      {/* Sleek illuminated pedestal / terminal console with animated status bars */}
+      <group position={[0, 0.028, 0.72]}>
+        <RoundedBox position={[0, 0.44, 0]} args={[2.22, 0.86, 0.9]} radius={0.04} smoothness={3} castShadow receiveShadow>
+          <meshStandardMaterial color={isLight ? '#475569' : '#142420'} metalness={0.78} roughness={0.32} />
+        </RoundedBox>
+        <RoundedBox position={[0, 0.9, 0]} args={[2.36, 0.068, 0.98]} radius={0.028} smoothness={3} castShadow receiveShadow>
+          <meshStandardMaterial color={isLight ? '#cbd5e1' : '#1f352f'} metalness={0.84} roughness={0.26} />
+        </RoundedBox>
+        {/* Glowing emerald intake tray */}
+        <mesh position={[-0.22, 0.938, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[1.38, 0.56]} />
+          <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={isLight ? 0.55 : 1.05} toneMapped={false} />
         </mesh>
-        <mesh position={[0, 0.9, 0]} castShadow receiveShadow>
-          <boxGeometry args={[2.32, 0.06, 0.96]} />
-          <meshStandardMaterial color={isLight ? '#cbd5e1' : '#1f352f'} metalness={0.82} roughness={0.28} />
-        </mesh>
-        <mesh position={[0, 0.935, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[1.65, 0.56]} />
-          <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={isLight ? 0.6 : 1.15} toneMapped={false} />
-        </mesh>
+        {/* Angled status terminal display */}
+        <group position={[0.78, 1.18, -0.14]} rotation={[-0.36, -0.28, 0]}>
+          <RoundedBox args={[0.52, 0.34, 0.036]} radius={0.012} smoothness={2} castShadow>
+            <meshStandardMaterial color="#0f172a" metalness={0.86} roughness={0.24} />
+          </RoundedBox>
+          <mesh position={[0, 0, 0.02]}>
+            <planeGeometry args={[0.44, 0.26]} />
+            <meshStandardMaterial color="#064e3b" emissive="#10b981" emissiveIntensity={0.45} toneMapped={false} />
+          </mesh>
+        </group>
+        {/* Pulsing front status bars */}
+        {[-0.58, 0, 0.58].map((bx, i) => (
+          <mesh key={bx} position={[bx, 0.52, -0.456]}>
+            <planeGeometry args={[0.42, 0.045]} />
+            <meshStandardMaterial
+              ref={i === 0 ? bar0Ref : i === 1 ? bar1Ref : bar2Ref}
+              color={accent}
+              emissive={accent}
+              emissiveIntensity={0.85}
+              toneMapped={false}
+            />
+          </mesh>
+        ))}
       </group>
 
       {/* Corner planter */}
