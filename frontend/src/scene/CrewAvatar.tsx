@@ -1,18 +1,28 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { AgentTransit, AgentVisualState } from '../types/cerberus';
 import { resolveAvatarArchetype, type AvatarArchetype } from './avatarCatalog';
+import {
+  buildWalkwayPath,
+  getLoungeNavPoints,
+  getOutboxNavPoints,
+  getWorkstationNavPoints,
+  type Point2D,
+} from './navigation';
 
 interface CrewAvatarProps {
   agentId: string;
   avatarId?: string;
   avatarColor?: string;
   homePos: [number, number, number];
+  isExecutive?: boolean;
+  loungeSeatIndex?: number;
   visualState: AgentVisualState;
   lastCompletedAt?: number;
   transit?: AgentTransit;
   targetPos?: [number, number, number];
+  transitTargetIsOutbox?: boolean;
   seatOffset?: [number, number];
   seatRotationY?: number;
 }
@@ -236,6 +246,7 @@ export function StylizedFigure({
   accent,
   visualState,
   seated = false,
+  isWalking = false,
   lastCompletedAt = 0,
   previewRotate = false,
 }: {
@@ -243,6 +254,7 @@ export function StylizedFigure({
   accent: string;
   visualState: AgentVisualState;
   seated?: boolean;
+  isWalking?: boolean;
   lastCompletedAt?: number;
   previewRotate?: boolean;
 }) {
@@ -299,9 +311,15 @@ export function StylizedFigure({
       }
     }
 
-    // Articulated arms: seated typing, alert raised hand, or idle/walking swing
+    // Articulated arms: walking swing, seated typing, alert raised hand, or relaxed idle
     if (leftArmRef.current && rightArmRef.current) {
-      if (visualState === 'streaming') {
+      if (isWalking) {
+        const swing = Math.sin(t * 9.5) * 0.36;
+        leftArmRef.current.rotation.x = -swing;
+        rightArmRef.current.rotation.x = swing;
+        leftArmRef.current.rotation.z = 0.08;
+        rightArmRef.current.rotation.z = -0.08;
+      } else if (visualState === 'streaming') {
         leftArmRef.current.rotation.x = -1.05 + Math.sin(t * 11.5) * 0.12;
         rightArmRef.current.rotation.x = -1.05 + Math.cos(t * 12.2) * 0.12;
         leftArmRef.current.rotation.z = 0.14;
@@ -324,11 +342,17 @@ export function StylizedFigure({
       }
     }
 
-    // Seated vs standing legs
+    // Walking stride vs seated vs standing legs
     if (leftLegRef.current && rightLegRef.current) {
-      const legPitch = seated ? -1.35 : 0;
-      leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, legPitch, Math.min(1, delta * 8));
-      rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, legPitch, Math.min(1, delta * 8));
+      if (isWalking) {
+        const stride = Math.sin(t * 9.5) * 0.48;
+        leftLegRef.current.rotation.x = stride;
+        rightLegRef.current.rotation.x = -stride;
+      } else {
+        const legPitch = seated ? -1.35 : 0;
+        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, legPitch, Math.min(1, delta * 8));
+        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, legPitch, Math.min(1, delta * 8));
+      }
     }
   });
 
@@ -450,84 +474,212 @@ export function StylizedFigure({
   );
 }
 
+const WALK_SPEED = 4.4;
+
+function lerpAngle(current: number, target: number, alpha: number): number {
+  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * alpha;
+}
+
 export function CrewAvatar({
   agentId,
   avatarId,
   avatarColor,
   homePos,
+  isExecutive = false,
+  loungeSeatIndex = 0,
   visualState,
   lastCompletedAt,
   transit,
   targetPos,
-  seatOffset = [0, -0.45],
-  seatRotationY = 0,
+  transitTargetIsOutbox = false,
 }: CrewAvatarProps) {
   const groupRef = useRef<THREE.Group>(null);
   const archetype = useMemo(() => resolveAvatarArchetype(avatarId, agentId), [avatarId, agentId]);
   const accent = avatarColor || archetype.defaultAccent;
-  const isWalking = Boolean(transit && targetPos);
 
-  useFrame((state) => {
+  const workstationNav = useMemo(
+    () => getWorkstationNavPoints(isExecutive, homePos),
+    [isExecutive, homePos[0], homePos[2]]
+  );
+  const loungeNav = useMemo(() => getLoungeNavPoints(loungeSeatIndex), [loungeSeatIndex]);
+
+  const targetMode: 'lounge' | 'workstation' = visualState === 'idle' ? 'lounge' : 'workstation';
+  const activeNav = targetMode === 'lounge' ? loungeNav : workstationNav;
+
+  // Persistent world-space position & waypoint queue
+  const initializedRef = useRef(false);
+  const currentWorldPosRef = useRef<Point2D>([activeNav.seat[0], activeNav.seat[1]]);
+  const currentYawRef = useRef<number>(activeNav.seatYaw);
+  const prevModeRef = useRef<'lounge' | 'workstation'>(targetMode);
+  const waypointsRef = useRef<Point2D[]>([]);
+  const walkingRef = useRef(false);
+  const [isWalking, setIsWalking] = useState(false);
+
+  // One-time snap to initial seat on mount so avatars never pop in across the floor
+  if (!initializedRef.current) {
+    initializedRef.current = true;
+    currentWorldPosRef.current = [activeNav.seat[0], activeNav.seat[1]];
+    currentYawRef.current = activeNav.seatYaw;
+  }
+
+  // Recompute orthogonal walkway path whenever live state switches between lounge and workstation
+  useEffect(() => {
+    if (prevModeRef.current === targetMode) return;
+    const fromNav = prevModeRef.current === 'lounge' ? loungeNav : workstationNav;
+    const toNav = targetMode === 'lounge' ? loungeNav : workstationNav;
+    prevModeRef.current = targetMode;
+
+    const path = buildWalkwayPath(fromNav, toNav, 'seat-to-seat', currentWorldPosRef.current);
+    // Drop the starting point if we are already standing right on it
+    if (path.length > 1) {
+      const d0 = Math.hypot(
+        path[0][0] - currentWorldPosRef.current[0],
+        path[0][1] - currentWorldPosRef.current[1]
+      );
+      if (d0 < 0.15) path.shift();
+    }
+    waypointsRef.current = path;
+  }, [targetMode, loungeNav, workstationNav]);
+
+  // Precompute handoff walkway path only during an active dossier/outbox transit
+  const handoffPath = useMemo(() => {
+    if (!transit || !targetPos) return null;
+    const fromNav = targetMode === 'lounge' ? loungeNav : workstationNav;
+    const toNav = transitTargetIsOutbox
+      ? getOutboxNavPoints()
+      : getWorkstationNavPoints(false, targetPos);
+    const outPath = buildWalkwayPath(fromNav, toNav, 'seat-to-doorway');
+    return {
+      outPath,
+      backPath: [...outPath].reverse(),
+      targetDoorwayYaw: Math.atan2(
+        toNav.seat[0] - toNav.doorway[0],
+        toNav.seat[1] - toNav.doorway[1]
+      ),
+    };
+  }, [
+    transit?.id,
+    targetPos?.[0],
+    targetPos?.[2],
+    transitTargetIsOutbox,
+    targetMode,
+    loungeNav,
+    workstationNav,
+  ]);
+
+  useFrame((state, delta) => {
     if (!groupRef.current) return;
+    const dt = Math.min(delta, 0.05);
     const t = state.clock.elapsedTime;
-    // Seated cleanly behind the cubicle workstation desk
-    const deskSeatX = seatOffset[0];
-    const deskSeatZ = seatOffset[1];
+    let nowWalking = false;
 
-    if (transit && targetPos) {
+    if (transit && handoffPath) {
+      // Handoff transit: Phase 1 walk to target doorway, Phase 2 pause, Phase 3 return to state seat
       const elapsed = performance.now() - transit.createdAt;
       const p = Math.min(1, Math.max(0, elapsed / transit.durationMs));
-      const leg = p < 0.5 ? p * 2 : (1 - p) * 2;
-      const eased = leg * leg * (3 - 2 * leg);
-      const dx = (targetPos[0] - homePos[0]) * 0.72;
-      const dz = (targetPos[2] - homePos[2]) * 0.72;
-      groupRef.current.position.set(
-        deskSeatX + dx * eased,
-        0.02 + Math.abs(Math.sin(t * 10)) * 0.045,
-        deskSeatZ + dz * eased
-      );
-      groupRef.current.rotation.y = Math.atan2(dx, dz) + (p >= 0.5 ? Math.PI : 0);
+      const { outPath, backPath, targetDoorwayYaw } = handoffPath;
+
+      const sampleAt = (pts: Point2D[], u: number) => {
+        if (pts.length <= 1) return { x: pts[0]?.[0] ?? activeNav.seat[0], z: pts[0]?.[1] ?? activeNav.seat[1], yaw: currentYawRef.current };
+        let total = 0;
+        const segs: number[] = [];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+          segs.push(l);
+          total += l;
+        }
+        let d = Math.max(0, Math.min(1, u)) * total;
+        for (let i = 0; i < segs.length; i++) {
+          if (d <= segs[i] || i === segs.length - 1) {
+            const f = segs[i] > 1e-5 ? d / segs[i] : 0;
+            const p0 = pts[i];
+            const p1 = pts[i + 1];
+            return {
+              x: p0[0] + (p1[0] - p0[0]) * f,
+              z: p0[1] + (p1[1] - p0[1]) * f,
+              yaw: Math.atan2(p1[0] - p0[0], p1[1] - p0[1]),
+            };
+          }
+          d -= segs[i];
+        }
+        return { x: pts[pts.length - 1][0], z: pts[pts.length - 1][1], yaw: targetDoorwayYaw };
+      };
+
+      if (p < 0.45) {
+        const s = sampleAt(outPath, p / 0.45);
+        currentWorldPosRef.current = [s.x, s.z];
+        currentYawRef.current = lerpAngle(currentYawRef.current, s.yaw, Math.min(1, dt * 12));
+        nowWalking = true;
+      } else if (p < 0.62) {
+        const last = outPath[outPath.length - 1] || activeNav.seat;
+        currentWorldPosRef.current = [last[0], last[1]];
+        currentYawRef.current = lerpAngle(currentYawRef.current, targetDoorwayYaw, Math.min(1, dt * 10));
+        nowWalking = false;
+      } else {
+        const s = sampleAt(backPath, (p - 0.62) / 0.38);
+        currentWorldPosRef.current = [s.x, s.z];
+        currentYawRef.current = lerpAngle(currentYawRef.current, s.yaw, Math.min(1, dt * 12));
+        nowWalking = p < 0.99;
+      }
+    } else if (waypointsRef.current.length > 0) {
+      // Follow queued orthogonal walkway waypoints at constant speed
+      let remaining = WALK_SPEED * dt;
+      while (remaining > 0 && waypointsRef.current.length > 0) {
+        const nextPt = waypointsRef.current[0];
+        const dx = nextPt[0] - currentWorldPosRef.current[0];
+        const dz = nextPt[1] - currentWorldPosRef.current[1];
+        const dist = Math.hypot(dx, dz);
+        if (dist <= remaining || dist < 0.04) {
+          currentWorldPosRef.current = [nextPt[0], nextPt[1]];
+          remaining -= dist;
+          waypointsRef.current.shift();
+        } else {
+          const nx = currentWorldPosRef.current[0] + (dx / dist) * remaining;
+          const nz = currentWorldPosRef.current[1] + (dz / dist) * remaining;
+          currentWorldPosRef.current = [nx, nz];
+          const moveYaw = Math.atan2(dx, dz);
+          currentYawRef.current = lerpAngle(currentYawRef.current, moveYaw, Math.min(1, dt * 12));
+          remaining = 0;
+        }
+      }
+      nowWalking = waypointsRef.current.length > 0;
     } else {
-      groupRef.current.position.set(deskSeatX, 0.02, deskSeatZ);
-      groupRef.current.rotation.y = seatRotationY;
+      // Seated strictly at state-assigned seat (lounge sofa/chair or workstation desk)
+      currentWorldPosRef.current = [
+        THREE.MathUtils.lerp(currentWorldPosRef.current[0], activeNav.seat[0], Math.min(1, dt * 10)),
+        THREE.MathUtils.lerp(currentWorldPosRef.current[1], activeNav.seat[1], Math.min(1, dt * 10)),
+      ];
+      currentYawRef.current = lerpAngle(currentYawRef.current, activeNav.seatYaw, Math.min(1, dt * 10));
+      nowWalking = false;
     }
+
+    if (walkingRef.current !== nowWalking) {
+      walkingRef.current = nowWalking;
+      setIsWalking(nowWalking);
+    }
+
+    const bob = nowWalking ? Math.abs(Math.sin(t * 9.5)) * 0.032 : 0;
+    groupRef.current.position.set(
+      currentWorldPosRef.current[0] - homePos[0],
+      0.02 + bob,
+      currentWorldPosRef.current[1] - homePos[2]
+    );
+    groupRef.current.rotation.y = currentYawRef.current;
   });
 
-  return (
-    <group ref={groupRef} position={[seatOffset[0], 0.02, seatOffset[1]]}>
-      {/* Ergonomic Swivel Chair (visible when seated) */}
-      {!isWalking && (
-        <group position={[0, 0, -0.06]}>
-          {/* Star base & stem */}
-          <mesh position={[0, 0.03, 0]}>
-            <cylinderGeometry args={[0.24, 0.26, 0.04, 6]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.85} roughness={0.28} />
-          </mesh>
-          <mesh position={[0, 0.2, 0]}>
-            <cylinderGeometry args={[0.035, 0.04, 0.34, 8]} />
-            <meshStandardMaterial color="#475569" metalness={0.9} roughness={0.2} />
-          </mesh>
-          {/* Cushion + high ergonomic backrest */}
-          <mesh position={[0, 0.38, 0.04]} castShadow>
-            <boxGeometry args={[0.42, 0.06, 0.4]} />
-            <meshStandardMaterial color="#1f2937" roughness={0.7} />
-          </mesh>
-          <mesh position={[0, 0.72, -0.14]} rotation={[-0.1, 0, 0]} castShadow>
-            <boxGeometry args={[0.38, 0.62, 0.06]} />
-            <meshStandardMaterial color="#1f2937" roughness={0.68} />
-          </mesh>
-          <mesh position={[0, 0.96, -0.11]}>
-            <boxGeometry args={[0.28, 0.035, 0.02]} />
-            <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.6} toneMapped={false} />
-          </mesh>
-        </group>
-      )}
+  const initialLocalX = activeNav.seat[0] - homePos[0];
+  const initialLocalZ = activeNav.seat[1] - homePos[2];
 
+  return (
+    <group ref={groupRef} position={[initialLocalX, 0.02, initialLocalZ]}>
       <StylizedFigure
         archetype={archetype}
         accent={accent}
         visualState={visualState}
         seated={!isWalking}
+        isWalking={isWalking}
         lastCompletedAt={lastCompletedAt}
       />
     </group>

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PERIPHERAL_NODES } from '../store/commandStore';
 import type { AgentNode } from '../types/cerberus';
+export { OUTBOX_DELIVERY_POS } from './navigation';
 
 export const AGENT_RING_RADIUS = 4.2;
 export const PERIPHERAL_RING_RADIUS = 9.2;
@@ -18,10 +19,10 @@ export const CUBICLE_BAY_SLOTS: CubicleBaySlot[] = [
   {
     slotId: 1,
     zoneId: 'audit-cubicle',
-    label: 'AUDIT CUBICLE',
+    label: 'AUDIT BAY',
     suggestedRole: 'AP Reconciliation Specialist',
     suggestedAvatarId: 'auditor',
-    position: [-8.6, 0, -8.4],
+    position: [-8.6, 0, -8.6],
   },
   {
     slotId: 2,
@@ -29,7 +30,7 @@ export const CUBICLE_BAY_SLOTS: CubicleBaySlot[] = [
     label: 'ENGINEERING BAY',
     suggestedRole: 'Systems & SQL Engineer',
     suggestedAvatarId: 'engineer',
-    position: [8.6, 0, -8.4],
+    position: [8.6, 0, -8.6],
   },
   {
     slotId: 3,
@@ -37,47 +38,47 @@ export const CUBICLE_BAY_SLOTS: CubicleBaySlot[] = [
     label: 'RESEARCH BAY',
     suggestedRole: 'Contract & Compliance Auditor',
     suggestedAvatarId: 'analyst',
-    position: [-8.6, 0, 8.4],
+    position: [-8.8, 0, -1.6],
   },
   {
     slotId: 4,
-    zoneId: 'outbox-vault',
-    label: 'OUTBOX VAULT',
+    zoneId: 'operations-bay',
+    label: 'OPERATIONS BAY',
     suggestedRole: 'Inventory & Supply Chain Guard',
     suggestedAvatarId: 'operator',
-    position: [8.6, 0, 8.4],
+    position: [8.8, 0, -1.6],
   },
   {
     slotId: 5,
-    zoneId: 'west-bay-05',
-    label: 'WEST BAY 05',
+    zoneId: 'north-west-bay',
+    label: 'TREASURY BAY',
     suggestedRole: 'Vendor Comms & Outreach',
     suggestedAvatarId: 'diplomat',
-    position: [-9.2, 0, -2.0],
+    position: [-4.2, 0, -8.6],
   },
   {
     slotId: 6,
-    zoneId: 'east-bay-06',
-    label: 'EAST BAY 06',
+    zoneId: 'north-east-bay',
+    label: 'ANALYTICS BAY',
     suggestedRole: 'Treasury & GL Analyst',
     suggestedAvatarId: 'strategist',
-    position: [9.2, 0, -2.0],
+    position: [4.2, 0, -8.6],
   },
   {
     slotId: 7,
-    zoneId: 'west-bay-07',
-    label: 'WEST BAY 07',
+    zoneId: 'west-south-bay',
+    label: 'SECURITY BAY',
     suggestedRole: 'Security & KYC Sentinel',
     suggestedAvatarId: 'sentinel',
-    position: [-9.2, 0, 3.0],
+    position: [-8.8, 0, 2.6],
   },
   {
     slotId: 8,
-    zoneId: 'east-bay-08',
-    label: 'EAST BAY 08',
+    zoneId: 'east-south-bay',
+    label: 'LOGISTICS BAY',
     suggestedRole: 'Logistics & Fulfillment Ops',
     suggestedAvatarId: 'scout',
-    position: [9.2, 0, 3.0],
+    position: [8.8, 0, 2.6],
   },
 ];
 

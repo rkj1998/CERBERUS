@@ -2,6 +2,12 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { ConduitPulse, ToolCallRecord } from '../types/cerberus';
+import {
+  OUTBOX_DELIVERY_POS,
+  buildWalkwayPath,
+  getOutboxNavPoints,
+  getWorkstationNavPoints,
+} from './navigation';
 
 interface DataConduitsProps {
   agentPositions: Record<string, [number, number, number]>;
@@ -13,32 +19,33 @@ interface DataConduitsProps {
 
 function buildCorridorFloorCurve(
   from: [number, number, number],
-  to: [number, number, number]
+  to: [number, number, number],
+  fromIsExecutive: boolean,
+  toIsOutbox: boolean
 ): { curve: THREE.CatmullRomCurve3; doorwayPos: [number, number, number] } {
-  const dx = to[0] - from[0];
-  const dz = to[2] - from[2];
-  const dist = Math.hypot(dx, dz) || 1;
-  const stopBack = Math.min(1.65, dist * 0.32);
-  const ratio = Math.max(0.3, (dist - stopBack) / dist);
-  const endX = from[0] + dx * ratio;
-  const endZ = from[2] + dz * ratio;
-  const midX = (from[0] + endX) * 0.5;
-  const midZ = (from[2] + endZ) * 0.5;
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(from[0], 0.036, from[2]),
-    new THREE.Vector3(midX, 0.042, midZ),
-    new THREE.Vector3(endX, 0.036, endZ),
-  ]);
-  return { curve, doorwayPos: [endX, 0.038, endZ] };
+  const fromNav = getWorkstationNavPoints(fromIsExecutive, from);
+  const toNav = toIsOutbox ? getOutboxNavPoints() : getWorkstationNavPoints(false, to);
+  const pts = buildWalkwayPath(fromNav, toNav, 'seat-to-doorway');
+  const vecs = pts.map(([x, z]) => new THREE.Vector3(x, 0.038, z));
+  if (vecs.length < 2) {
+    vecs.push(new THREE.Vector3(to[0], 0.038, to[2]));
+  }
+  const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.08);
+  const last = vecs[vecs.length - 1];
+  return { curve, doorwayPos: [last.x, 0.04, last.z] };
 }
 
 function ActiveFloorPathIndicator({
   from,
   to,
+  fromIsExecutive,
+  toIsOutbox,
   pulse,
 }: {
   from: [number, number, number];
   to: [number, number, number];
+  fromIsExecutive: boolean;
+  toIsOutbox: boolean;
   pulse: ConduitPulse;
 }) {
   const orbRef = useRef<THREE.Group>(null);
@@ -47,8 +54,8 @@ function ActiveFloorPathIndicator({
   const ringMatRef = useRef<THREE.MeshStandardMaterial>(null);
 
   const { curve, doorwayPos } = useMemo(
-    () => buildCorridorFloorCurve(from, to),
-    [from[0], from[2], to[0], to[2]]
+    () => buildCorridorFloorCurve(from, to, fromIsExecutive, toIsOutbox),
+    [from[0], from[2], to[0], to[2], fromIsExecutive, toIsOutbox]
   );
   const tubeGeo = useMemo(() => new THREE.TubeGeometry(curve, 28, 0.02, 8, false), [curve]);
 
@@ -137,10 +144,20 @@ export function DataConduits({
     <group>
       {pulses.map((pulse) => {
         const from = agentPositions[pulse.fromAgentId];
-        const to = agentPositions[pulse.toTargetId];
-        // Only draw floor paths between actual stationed cubicles (never dangling to removed capability pylons)
+        const toIsOutbox = pulse.toTargetId === 'outbox:handoff';
+        const to = toIsOutbox ? OUTBOX_DELIVERY_POS : agentPositions[pulse.toTargetId];
+        // Only draw floor paths between stationed cubicles or to the Outbox Delivery zone
         if (!from || !to || (from[0] === to[0] && from[2] === to[2])) return null;
-        return <ActiveFloorPathIndicator key={pulse.id} from={from} to={to} pulse={pulse} />;
+        return (
+          <ActiveFloorPathIndicator
+            key={pulse.id}
+            from={from}
+            to={to}
+            fromIsExecutive={pulse.fromAgentId === 'agent'}
+            toIsOutbox={toIsOutbox}
+            pulse={pulse}
+          />
+        );
       })}
     </group>
   );

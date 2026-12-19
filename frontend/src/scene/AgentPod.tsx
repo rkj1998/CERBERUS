@@ -7,6 +7,13 @@ import type { AgentNode, AgentTransit, AgentVisualState } from '../types/cerberu
 import { resolveAvatarArchetype } from './avatarCatalog';
 import { CrewAvatar } from './CrewAvatar';
 import { getBrandMarkTexture, getProceduralSurfaces } from './textures';
+import {
+  buildWalkwayPath,
+  getBayYaw,
+  getOutboxNavPoints,
+  getWorkstationNavPoints,
+  samplePolyline,
+} from './navigation';
 
 function formatCtxCompact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -19,6 +26,7 @@ interface AgentPodProps {
   position: [number, number, number];
   selected: boolean;
   isLightTheme?: boolean;
+  loungeSeatIndex?: number;
   transit?: AgentTransit;
   transitTargetPos?: [number, number, number];
   onSelect: () => void;
@@ -46,34 +54,41 @@ const COLOR_IDLE_EXEC = new THREE.Color('#38bdf8');
 const COLOR_IDLE_SPEC = new THREE.Color('#64748b');
 const _workColor = new THREE.Color();
 
-/** Filter out any legacy movement waypoints pointing to removed capability cylinders/pylons */
+/** Allow ONLY real inter-agent handoffs and outbox deliveries; reject tool/peripheral waypoints */
 function isMeaningfulCorridorTransit(
+  agentId: string,
   transit: AgentTransit | undefined,
   homePos: [number, number, number],
   targetPos: [number, number, number] | undefined
 ): boolean {
   if (!transit || !targetPos) return false;
-  const tid = String((transit as { targetId?: string; toTargetId?: string }).targetId ?? (transit as { toTargetId?: string }).toTargetId ?? '').toLowerCase();
+  const tid = String(transit.targetNodeId || '').trim().toLowerCase();
+  if (!tid) return false;
+  if (tid === 'outbox:handoff') return true;
   if (
+    tid.startsWith('tool:') ||
+    tid.startsWith('mcp:') ||
     tid.startsWith('cap') ||
     tid.startsWith('pylon') ||
     tid.startsWith('cylinder') ||
-    tid.startsWith('peripheral') ||
-    tid.startsWith('tool:')
+    tid.startsWith('peripheral')
   ) {
     return false;
   }
+  if (tid === agentId.toLowerCase()) return false;
   const dx = targetPos[0] - homePos[0];
   const dz = targetPos[2] - homePos[2];
   return Math.hypot(dx, dz) > 0.5;
 }
 
-/** Physical 3D dossier/file-folder handoff animation + doorway transfer pulse during team.dispatch */
+/** Physical 3D dossier/file-folder handoff animation following the orthogonal walkway grid */
 function DossierHandoffRunner({
+  isExecutive,
   homePos,
   targetPos,
   transit,
 }: {
+  isExecutive: boolean;
   homePos: [number, number, number];
   targetPos: [number, number, number];
   transit: AgentTransit;
@@ -84,62 +99,55 @@ function DossierHandoffRunner({
   const startedAtRef = useRef<number>(performance.now());
   const lastKeyRef = useRef<string>('');
 
-  const key = `${targetPos[0].toFixed(2)},${targetPos[2].toFixed(2)},${String((transit as { id?: string }).id ?? '')}`;
+  const key = `${targetPos[0].toFixed(2)},${targetPos[2].toFixed(2)},${String(transit.id ?? '')}`;
   if (lastKeyRef.current !== key) {
     lastKeyRef.current = key;
     startedAtRef.current = performance.now();
   }
 
-  const durationMs = (transit as { durationMs?: number }).durationMs ?? 3200;
+  const durationMs = transit.durationMs ?? 3200;
+  const isOutbox = transit.targetNodeId === 'outbox:handoff';
 
-  // Compute local vector from sender cubicle center to target cubicle doorway
-  const { doorwayX, doorwayZ, yaw } = useMemo(() => {
-    const dx = targetPos[0] - homePos[0];
-    const dz = targetPos[2] - homePos[2];
-    const dist = Math.hypot(dx, dz) || 1;
-    const stopBack = Math.min(1.75, dist * 0.35);
-    const ratio = Math.max(0.25, (dist - stopBack) / dist);
-    return {
-      doorwayX: dx * ratio,
-      doorwayZ: dz * ratio,
-      yaw: Math.atan2(dx, dz),
-    };
-  }, [homePos[0], homePos[2], targetPos[0], targetPos[2]]);
+  const { localPath, doorwayLocalX, doorwayLocalZ } = useMemo(() => {
+    const fromNav = getWorkstationNavPoints(isExecutive, homePos);
+    const toNav = isOutbox ? getOutboxNavPoints() : getWorkstationNavPoints(false, targetPos);
+    const worldPts = buildWalkwayPath(fromNav, toNav, 'seat-to-doorway');
+    const localPts = worldPts.map(([wx, wz]): [number, number] => [wx - homePos[0], wz - homePos[2]]);
+    const last = localPts[localPts.length - 1] || [0, 0];
+    return { localPath: localPts, doorwayLocalX: last[0], doorwayLocalZ: last[1] };
+  }, [isExecutive, isOutbox, homePos[0], homePos[2], targetPos[0], targetPos[2]]);
 
   useFrame((state) => {
     const elapsed = performance.now() - startedAtRef.current;
-    const rawT = Math.min(1, Math.max(0, elapsed / durationMs));
-    const t = rawT;
+    const t = Math.min(1, Math.max(0, elapsed / durationMs));
 
     if (folderRef.current) {
-      if (t <= 0.42) {
-        // Phase 1: Carry glowing dossier from desk along corridor to target doorway
-        const p = t / 0.42;
+      if (t <= 0.44) {
+        const p = t / 0.44;
         const ease = p * p * (3 - 2 * p);
+        const s = samplePolyline(localPath, ease);
         folderRef.current.visible = true;
         folderRef.current.position.set(
-          doorwayX * ease,
+          s.x,
           0.94 + Math.abs(Math.sin(p * Math.PI * 6)) * 0.035,
-          doorwayZ * ease
+          s.z
         );
-        folderRef.current.rotation.set(0.12, yaw, 0.06 * Math.sin(p * Math.PI * 6));
+        folderRef.current.rotation.set(0.12, s.yaw, 0.06 * Math.sin(p * Math.PI * 6));
         folderRef.current.scale.setScalar(1);
       } else if (t <= 0.64) {
-        // Phase 2: Pause briefly at doorway while dossier transfers
-        const p = (t - 0.42) / 0.22;
+        const p = (t - 0.44) / 0.2;
         folderRef.current.visible = p < 0.85;
-        folderRef.current.position.set(doorwayX, 0.96 + Math.sin(p * Math.PI) * 0.08, doorwayZ);
-        folderRef.current.rotation.set(0.05, yaw + p * 0.35, 0);
+        folderRef.current.position.set(doorwayLocalX, 0.96 + Math.sin(p * Math.PI) * 0.08, doorwayLocalZ);
+        folderRef.current.rotation.set(0.05, p * 0.35, 0);
         folderRef.current.scale.setScalar(Math.max(0.01, 1 - p * 0.9));
       } else {
-        // Phase 3: Sender returns empty-handed to desk
         folderRef.current.visible = false;
       }
     }
 
     if (ringRef.current && ringMatRef.current) {
-      if (t >= 0.38 && t <= 0.76) {
-        const p = (t - 0.38) / 0.38;
+      if (t >= 0.4 && t <= 0.78) {
+        const p = (t - 0.4) / 0.38;
         ringRef.current.visible = true;
         const scale = 0.45 + p * 1.15;
         ringRef.current.scale.set(scale, scale, 1);
@@ -151,38 +159,37 @@ function DossierHandoffRunner({
     }
   });
 
+  const folderColor = isOutbox ? '#10b981' : '#22d3ee';
+
   return (
     <group>
       {/* Glowing 3D Dossier / File-Folder carried along the corridor */}
       <group ref={folderRef} visible={false}>
-        {/* Folder outer sleeve */}
         <mesh castShadow>
           <boxGeometry args={[0.24, 0.31, 0.042]} />
           <meshStandardMaterial color="#0f172a" metalness={0.65} roughness={0.3} />
         </mesh>
-        {/* Glowing cyan/emerald data spine */}
         <mesh position={[-0.115, 0, 0]}>
           <boxGeometry args={[0.022, 0.315, 0.048]} />
-          <meshStandardMaterial color="#22d3ee" emissive="#22d3ee" emissiveIntensity={1.65} toneMapped={false} />
+          <meshStandardMaterial color={folderColor} emissive={folderColor} emissiveIntensity={1.65} toneMapped={false} />
         </mesh>
-        {/* Folder top tab & illuminated document edge */}
         <mesh position={[0.04, 0.165, 0]}>
           <boxGeometry args={[0.12, 0.028, 0.03]} />
-          <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.35} toneMapped={false} />
+          <meshStandardMaterial color={folderColor} emissive={folderColor} emissiveIntensity={1.35} toneMapped={false} />
         </mesh>
         <mesh position={[0, 0, 0.023]}>
           <planeGeometry args={[0.17, 0.22]} />
-          <meshStandardMaterial color="#0ea5e9" emissive="#22d3ee" emissiveIntensity={0.85} toneMapped={false} />
+          <meshStandardMaterial color={folderColor} emissive={folderColor} emissiveIntensity={0.85} toneMapped={false} />
         </mesh>
       </group>
 
       {/* Subtle doorway transfer ring pulse */}
-      <mesh ref={ringRef} position={[doorwayX, 0.04, doorwayZ]} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
+      <mesh ref={ringRef} position={[doorwayLocalX, 0.04, doorwayLocalZ]} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
         <ringGeometry args={[0.38, 0.52, 28]} />
         <meshStandardMaterial
           ref={ringMatRef}
-          color="#22d3ee"
-          emissive="#22d3ee"
+          color={folderColor}
+          emissive={folderColor}
           emissiveIntensity={1.6}
           transparent
           opacity={0.85}
@@ -393,6 +400,20 @@ function CubiclePartitionShell({
       <mesh position={[0, 0.03, halfD]} material={sharedEdgeMat}>
         <boxGeometry args={[openFrontWidth - 0.24, 0.008, 0.028]} />
       </mesh>
+
+      {/* Glowing Perimeter Floor Border Strips framing the entire bay */}
+      <mesh position={[0, 0.032, -halfD + 0.08]} rotation={[-Math.PI / 2, 0, 0]} material={sharedEdgeMat}>
+        <planeGeometry args={[width - 0.12, 0.055]} />
+      </mesh>
+      <mesh position={[0, 0.032, halfD - 0.08]} rotation={[-Math.PI / 2, 0, 0]} material={sharedEdgeMat}>
+        <planeGeometry args={[width - 0.12, 0.055]} />
+      </mesh>
+      <mesh position={[-halfW + 0.08, 0.032, 0]} rotation={[-Math.PI / 2, 0, 0]} material={sharedEdgeMat}>
+        <planeGeometry args={[0.055, depth - 0.12]} />
+      </mesh>
+      <mesh position={[halfW - 0.08, 0.032, 0]} rotation={[-Math.PI / 2, 0, 0]} material={sharedEdgeMat}>
+        <planeGeometry args={[0.055, depth - 0.12]} />
+      </mesh>
     </group>
   );
 }
@@ -426,45 +447,46 @@ function CubicleOverheadLamp({
     const isApproval = visualState === 'approval';
     const isError = visualState === 'error';
 
-    let targetIntensity = isExecutive ? 1.15 : 0.9;
-    let targetEmissive = 0.55;
-    let targetPoolOpacity = 0.035;
+    let targetIntensity = 0;
+    let targetEmissive = 0.08;
+    let targetPoolOpacity = 0;
 
     if (isWorking) {
       targetColor.set('#e0f7ff');
-      targetIntensity = (isExecutive ? 3.2 : 2.5) + Math.sin(t * 2.6) * 0.18;
-      targetEmissive = 1.65 + Math.sin(t * 2.6) * 0.12;
-      targetPoolOpacity = 0.095;
+      targetIntensity = (isExecutive ? 3.0 : 2.3) + Math.sin(t * 2.6) * 0.18;
+      targetEmissive = 1.85 + Math.sin(t * 2.6) * 0.12;
+      targetPoolOpacity = 0.11;
     } else if (isApproval) {
       targetColor.set('#fbbf24');
-      targetIntensity = (isExecutive ? 2.85 : 2.25) + Math.sin(t * 4.2) * 0.35;
-      targetEmissive = 1.55 + Math.sin(t * 4.2) * 0.2;
-      targetPoolOpacity = 0.11;
+      targetIntensity = (isExecutive ? 2.4 : 2.0) + Math.sin(t * 4.5) * 0.45;
+      targetEmissive = 1.65 + Math.sin(t * 4.5) * 0.25;
+      targetPoolOpacity = 0.12;
     } else if (isError) {
       targetColor.set('#f87171');
-      targetIntensity = isExecutive ? 2.3 : 1.85;
-      targetEmissive = 1.35;
-      targetPoolOpacity = 0.085;
+      targetIntensity = isExecutive ? 2.0 : 1.55;
+      targetEmissive = 1.4;
+      targetPoolOpacity = 0.09;
     } else {
-      targetColor.set(isLightTheme ? '#fffbeb' : '#dbeafe');
+      targetColor.set(isLightTheme ? '#94a3b8' : '#64748b');
     }
 
     if (pointLightRef.current) {
-      pointLightRef.current.color.lerp(targetColor, 0.1);
-      pointLightRef.current.intensity = THREE.MathUtils.lerp(pointLightRef.current.intensity, targetIntensity, 0.1);
+      pointLightRef.current.color.lerp(targetColor, 0.12);
+      pointLightRef.current.intensity = THREE.MathUtils.lerp(pointLightRef.current.intensity, targetIntensity, 0.12);
+      pointLightRef.current.visible = pointLightRef.current.intensity > 0.02;
     }
     if (diffuserMatRef.current) {
-      diffuserMatRef.current.color.lerp(targetColor, 0.1);
-      diffuserMatRef.current.emissive.lerp(targetColor, 0.1);
+      diffuserMatRef.current.color.lerp(targetColor, 0.12);
+      diffuserMatRef.current.emissive.lerp(targetColor, 0.12);
       diffuserMatRef.current.emissiveIntensity = THREE.MathUtils.lerp(
         diffuserMatRef.current.emissiveIntensity,
         targetEmissive,
-        0.1
+        0.12
       );
     }
     if (poolMatRef.current) {
-      poolMatRef.current.color.lerp(targetColor, 0.1);
-      poolMatRef.current.opacity = THREE.MathUtils.lerp(poolMatRef.current.opacity, targetPoolOpacity, 0.1);
+      poolMatRef.current.color.lerp(targetColor, 0.12);
+      poolMatRef.current.opacity = THREE.MathUtils.lerp(poolMatRef.current.opacity, targetPoolOpacity, 0.12);
     }
   });
 
@@ -562,7 +584,7 @@ function CurvedMonitorAssembly({
       : isApproval
         ? 0.22 * Math.sin(t * 4.4)
         : 0.05 * Math.sin(t * 1.2);
-    const val = Math.max(0.35, baseIntensity + pulse);
+    const val = Math.max(0.08, baseIntensity + pulse);
     if (centerMatRef.current) centerMatRef.current.emissiveIntensity = val;
     if (leftMatRef.current) leftMatRef.current.emissiveIntensity = val * 0.94;
     if (rightMatRef.current) rightMatRef.current.emissiveIntensity = val * 0.94;
@@ -680,7 +702,7 @@ function DeskTaskLamp({
         <meshStandardMaterial
           color="#fef3c7"
           emissive="#fde68a"
-          emissiveIntensity={isActive ? 1.45 : 0.75}
+          emissiveIntensity={isActive ? 1.45 : 0.12}
           toneMapped={false}
         />
       </mesh>
@@ -859,17 +881,35 @@ function CubicleCornerPlanter({
 /** Spacious L-Shaped Executive Command Desk + Dual Monitors for OVERSEER */
 function ExecutiveCommandDesk({
   isLightTheme,
-  isActive,
-  isApproval,
+  visualState,
 }: {
   isLightTheme: boolean;
-  isActive: boolean;
-  isApproval: boolean;
+  visualState: AgentVisualState;
 }) {
+  const isActive = visualState === 'streaming';
+  const isApproval = visualState === 'approval';
+  const isError = visualState === 'error';
   const deskTop = isLightTheme ? '#ccb596' : '#242e3f';
   const frame = isLightTheme ? '#475569' : '#182130';
-  const screenColor = isApproval ? '#f59e0b' : isActive ? '#22d3ee' : '#38bdf8';
-  const screenIntensity = isActive || isApproval ? 1.35 : 0.72;
+  const screenColor = isApproval
+    ? '#f59e0b'
+    : isError
+      ? '#ef4444'
+      : isActive
+        ? '#22d3ee'
+        : isLightTheme
+          ? '#334155'
+          : '#1e293b';
+  const secondScreenColor = isApproval
+    ? '#fbbf24'
+    : isError
+      ? '#f87171'
+      : isActive
+        ? '#38bdf8'
+        : isLightTheme
+          ? '#334155'
+          : '#1e293b';
+  const screenIntensity = isActive ? 1.4 : isApproval ? 1.35 : isError ? 1.2 : 0.1;
 
   return (
     <group position={[0, 0, -0.05]}>
@@ -913,7 +953,7 @@ function ExecutiveCommandDesk({
           <CurvedMonitorAssembly
             width={0.76}
             height={0.36}
-            screenColor={idx === 0 ? screenColor : '#f59e0b'}
+            screenColor={idx === 0 ? screenColor : secondScreenColor}
             baseIntensity={screenIntensity}
             isActive={isActive}
             isApproval={isApproval}
@@ -922,7 +962,7 @@ function ExecutiveCommandDesk({
         </group>
       ))}
       {/* Grounded desk task lamp, coffee mug, and under-desk cable tray */}
-      <DeskTaskLamp position={[-1.02, 0.798, 0.26]} isLightTheme={isLightTheme} isActive={isActive || isApproval} />
+      <DeskTaskLamp position={[-1.02, 0.798, 0.26]} isLightTheme={isLightTheme} isActive={isActive || isApproval || isError} />
       <CoffeeMugProp position={[-0.86, 0.798, -0.08]} isLightTheme={isLightTheme} />
       <UnderDeskCableTray position={[-0.18, 0.64, 0.42]} width={1.45} heightToFloor={0.62} isLightTheme={isLightTheme} />
       {/* Articulated executive office chair at Overseer seat */}
@@ -935,7 +975,7 @@ function ExecutiveCommandDesk({
         </mesh>
         <mesh position={[0, 0, 0.015]}>
           <planeGeometry args={[0.42, 0.24]} />
-          <meshStandardMaterial color="#10b981" emissive="#10b981" emissiveIntensity={isActive ? 1.15 : 0.48} toneMapped={false} />
+          <meshStandardMaterial color={isActive ? '#10b981' : isError ? '#ef4444' : isApproval ? '#f59e0b' : '#334155'} emissive={isActive ? '#10b981' : isError ? '#ef4444' : isApproval ? '#f59e0b' : '#1e293b'} emissiveIntensity={isActive ? 1.15 : isApproval || isError ? 0.9 : 0.08} toneMapped={false} />
         </mesh>
       </group>
     </group>
@@ -945,17 +985,35 @@ function ExecutiveCommandDesk({
 /** Sleek Specialist Workstation Desk inside each Department Cubicle */
 function SpecialistDesk({
   isLightTheme,
-  isActive,
-  isApproval,
+  visualState,
 }: {
   isLightTheme: boolean;
-  isActive: boolean;
-  isApproval: boolean;
+  visualState: AgentVisualState;
 }) {
+  const isActive = visualState === 'streaming';
+  const isApproval = visualState === 'approval';
+  const isError = visualState === 'error';
   const deskTop = isLightTheme ? '#d2be9e' : '#242f42';
   const frame = isLightTheme ? '#475569' : '#1b2434';
-  const screenColor = isApproval ? '#f59e0b' : isActive ? '#22d3ee' : '#38bdf8';
-  const screenIntensity = isActive || isApproval ? 1.3 : 0.68;
+  const screenColor = isApproval
+    ? '#f59e0b'
+    : isError
+      ? '#ef4444'
+      : isActive
+        ? '#22d3ee'
+        : isLightTheme
+          ? '#334155'
+          : '#1e293b';
+  const secondScreenColor = isApproval
+    ? '#fbbf24'
+    : isError
+      ? '#f87171'
+      : isActive
+        ? '#38bdf8'
+        : isLightTheme
+          ? '#334155'
+          : '#1e293b';
+  const screenIntensity = isActive ? 1.4 : isApproval ? 1.35 : isError ? 1.2 : 0.1;
 
   return (
     <group position={[0, 0, 0.16]}>
@@ -981,7 +1039,7 @@ function SpecialistDesk({
           <CurvedMonitorAssembly
             width={0.62}
             height={0.32}
-            screenColor={idx === 0 ? screenColor : '#f59e0b'}
+            screenColor={idx === 0 ? screenColor : secondScreenColor}
             baseIntensity={screenIntensity}
             isActive={isActive}
             isApproval={isApproval}
@@ -994,7 +1052,7 @@ function SpecialistDesk({
         <meshStandardMaterial color="#111827" roughness={0.85} />
       </mesh>
       {/* Grounded desk task lamp, coffee mug, and under-desk cable tray */}
-      <DeskTaskLamp position={[-0.72, 0.793, 0.16]} isLightTheme={isLightTheme} isActive={isActive || isApproval} />
+      <DeskTaskLamp position={[-0.72, 0.793, 0.16]} isLightTheme={isLightTheme} isActive={isActive || isApproval || isError} />
       <CoffeeMugProp position={[0.64, 0.793, -0.14]} isLightTheme={isLightTheme} />
       <UnderDeskCableTray position={[0, 0.63, 0.27]} width={1.2} heightToFloor={0.6} isLightTheme={isLightTheme} />
       {/* Articulated office chair at specialist seat */}
@@ -1033,6 +1091,7 @@ export function AgentPod({
   position,
   selected,
   isLightTheme = false,
+  loungeSeatIndex = 0,
   transit,
   transitTargetPos,
   onSelect,
@@ -1041,21 +1100,15 @@ export function AgentPod({
   const edgeMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
 
   const isExecutive = agent.agentId === 'agent';
-  const isActive = agent.visualState === 'streaming';
-  const isApproval = agent.visualState === 'approval';
 
-  const hasMeaningfulTransit = isMeaningfulCorridorTransit(transit, position, transitTargetPos);
+  const hasMeaningfulTransit = isMeaningfulCorridorTransit(agent.agentId, transit, position, transitTargetPos);
   const effectiveTransit = hasMeaningfulTransit ? transit : undefined;
   const effectiveTransitTargetPos = hasMeaningfulTransit ? transitTargetPos : undefined;
 
-  // Specialist cubicles face cleanly toward the Central Executive Cubicle; Overseer faces +Z (front camera)
-  const cubicleYaw = useMemo(() => {
-    if (isExecutive) return 0;
-    if (Math.abs(position[0]) < 0.1 && Math.abs(position[2]) < 0.1) return 0;
-    return Math.atan2(-position[0], -position[2]);
-  }, [isExecutive, position[0], position[2]]);
+  // Cardinal bay orientation aligned with the orthogonal walkway grid
+  const cubicleYaw = useMemo(() => getBayYaw(isExecutive, position), [isExecutive, position[0], position[2]]);
 
-  // Rotate local seat offset [lx, lz] into world-aligned group space so CrewAvatar transit math stays exact
+  // Rotate local seat offset [lx, lz] into world-aligned group space so CrewAvatar seat alignment stays exact
   const localSeat = isExecutive ? [-0.18, -0.78] : [0, -0.58];
   const worldSeatOffset = useMemo<[number, number]>(() => {
     const cos = Math.cos(cubicleYaw);
@@ -1066,30 +1119,30 @@ export function AgentPod({
     ];
   }, [cubicleYaw, localSeat[0], localSeat[1]]);
 
-  // Animate refined architectural partition trim based on live agent state (toned down so overhead lamp & desk glow lead)
+  // Animate dynamic workstation border & edge trim strictly from live agent state
   useFrame((state) => {
     const mat = edgeMatRef.current;
     if (!mat) return;
     const t = state.clock.elapsedTime;
     if (agent.visualState === 'streaming') {
       const mix = 0.5 + 0.5 * Math.sin(t * 2.4 + position[0] * 0.4);
-      _workColor.copy(COLOR_CYAN).lerp(COLOR_EMERALD, mix);
+      _workColor.copy(COLOR_CYAN).lerp(COLOR_EMERALD, mix * 0.35);
       mat.color.copy(_workColor);
       mat.emissive.copy(_workColor);
-      mat.emissiveIntensity = 0.48 + Math.sin(t * 3.6 + position[2] * 0.3) * 0.14;
+      mat.emissiveIntensity = 1.15 + Math.sin(t * 3.0 + position[0] * 0.3) * 0.2;
     } else if (agent.visualState === 'approval') {
       mat.color.copy(COLOR_AMBER);
       mat.emissive.copy(COLOR_AMBER);
-      mat.emissiveIntensity = 0.58 + Math.sin(t * 5.2) * 0.18;
+      mat.emissiveIntensity = 1.05 + Math.sin(t * 4.5) * 0.4;
     } else if (agent.visualState === 'error') {
       mat.color.copy(COLOR_CRIMSON);
       mat.emissive.copy(COLOR_CRIMSON);
-      mat.emissiveIntensity = 0.72;
+      mat.emissiveIntensity = 1.0 + Math.sin(t * 2.6) * 0.18;
     } else {
-      const baseCol = selected || isExecutive ? COLOR_IDLE_EXEC : COLOR_IDLE_SPEC;
+      const baseCol = selected ? COLOR_IDLE_EXEC : COLOR_IDLE_SPEC;
       mat.color.copy(baseCol);
       mat.emissive.copy(baseCol);
-      mat.emissiveIntensity = selected ? 0.38 : isExecutive ? 0.18 : 0.1;
+      mat.emissiveIntensity = selected ? 0.3 : 0.05;
     }
   });
 
@@ -1116,8 +1169,7 @@ export function AgentPod({
             />
             <ExecutiveCommandDesk
               isLightTheme={isLightTheme}
-              isActive={isActive}
-              isApproval={isApproval}
+              visualState={agent.visualState}
             />
             <ExecutiveFloorCrest isLightTheme={isLightTheme} />
             <CubicleCornerPlanter position={[-2.02, 0.028, -1.82]} isLightTheme={isLightTheme} scale={1.15} />
@@ -1137,8 +1189,7 @@ export function AgentPod({
             />
             <SpecialistDesk
               isLightTheme={isLightTheme}
-              isActive={isActive}
-              isApproval={isApproval}
+              visualState={agent.visualState}
             />
             <CubicleCornerPlanter position={[-1.34, 0.028, -1.18]} isLightTheme={isLightTheme} scale={0.92} />
             <CubicleOverheadLamp isExecutive={false} isLightTheme={isLightTheme} visualState={agent.visualState} />
@@ -1146,16 +1197,19 @@ export function AgentPod({
         )}
       </group>
 
-      {/* Stylized articulated 3D crew avatar seated cleanly behind the cubicle desk */}
+      {/* Stylized articulated 3D crew avatar driven strictly by live state along the walkway grid */}
       <CrewAvatar
         agentId={agent.agentId}
         avatarId={agent.avatarId}
         avatarColor={agent.avatarColor}
         homePos={position}
+        isExecutive={isExecutive}
+        loungeSeatIndex={loungeSeatIndex}
         visualState={agent.visualState}
         lastCompletedAt={agent.lastCompletedAt}
         transit={effectiveTransit}
         targetPos={effectiveTransitTargetPos}
+        transitTargetIsOutbox={effectiveTransit?.targetNodeId === 'outbox:handoff'}
         seatOffset={worldSeatOffset}
         seatRotationY={cubicleYaw}
       />
@@ -1163,6 +1217,7 @@ export function AgentPod({
       {/* Physical 3D dossier handoff + doorway transfer ring during meaningful corridor dispatches */}
       {effectiveTransit && effectiveTransitTargetPos && (
         <DossierHandoffRunner
+          isExecutive={isExecutive}
           homePos={position}
           targetPos={effectiveTransitTargetPos}
           transit={effectiveTransit}

@@ -435,21 +435,32 @@ function upsertAgent(agentId: string, patch: Partial<AgentNode>): void {
 
 function pushPulse(fromAgentId: string, toTargetId: string, kind: ConduitPulse['kind'], color: string): void {
   const now = performance.now();
+  const senderId = fromAgentId || 'agent';
   const pulse: ConduitPulse = {
     id: nextId('pulse'),
-    fromAgentId: fromAgentId || 'agent',
+    fromAgentId: senderId,
     toTargetId,
     color,
     kind,
     createdAt: now,
     durationMs: 1400,
   };
+  const isOutboxDelivery = kind === 'workitem';
+  const isRealAgentHandoff = kind === 'crew' && Boolean(state.agents[toTargetId]) && toTargetId !== senderId;
+
+  if (!isOutboxDelivery && !isRealAgentHandoff) {
+    setState({
+      pulses: [...state.pulses.slice(-39), pulse],
+    });
+    return;
+  }
+
   const transit: AgentTransit = {
     id: nextId('tr'),
-    agentId: fromAgentId || 'agent',
-    targetNodeId: toTargetId,
+    agentId: senderId,
+    targetNodeId: isOutboxDelivery ? 'outbox:handoff' : toTargetId,
     createdAt: now,
-    durationMs: 2600,
+    durationMs: 3200,
   };
   setState({
     pulses: [...state.pulses.slice(-39), pulse],
@@ -2747,4 +2758,41 @@ function getSnapshot(): CommandState {
 
 export function useCommandStore(): CommandState {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV && typeof window !== 'undefined') {
+  (window as unknown as Record<string, unknown>).__CERBERUS_SCENE_DEBUG__ = {
+    setAgentState(agentId: string, visualState: AgentVisualState) {
+      const status = visualState === 'streaming' ? 'streaming' : visualState === 'error' ? 'error' : 'idle';
+      upsertAgent(agentId, { status, visualState });
+    },
+    ensureDemoCrew() {
+      const specs: Array<{ agentId: string; label: string; role: string; avatarId: string; baySlot: number }> = [
+        { agentId: 'auditor_1', label: 'AUDIT-01', role: 'AP Reconciliation Specialist', avatarId: 'auditor', baySlot: 1 },
+        { agentId: 'engineer_2', label: 'ENG-02', role: 'Systems & SQL Engineer', avatarId: 'engineer', baySlot: 2 },
+        { agentId: 'analyst_3', label: 'RES-03', role: 'Contract & Compliance Auditor', avatarId: 'analyst', baySlot: 3 },
+      ];
+      const nextAgents = { ...state.agents };
+      for (const s of specs) {
+        if (!nextAgents[s.agentId]) {
+          nextAgents[s.agentId] = {
+            ...DEFAULT_OVERSEER,
+            agentId: s.agentId,
+            label: s.label,
+            role: s.role,
+            avatarId: s.avatarId,
+            baySlot: s.baySlot,
+            status: 'idle',
+            visualState: 'idle',
+            updatedAt: Date.now(),
+          };
+        }
+      }
+      setState({ agents: nextAgents });
+    },
+    triggerHandoff(fromId: string, toId: string) {
+      const isOutbox = toId === 'outbox:handoff';
+      pushPulse(fromId, toId, isOutbox ? 'workitem' : 'crew', isOutbox ? '#10b981' : '#22d3ee');
+    },
+  };
 }

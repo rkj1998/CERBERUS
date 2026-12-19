@@ -5,6 +5,7 @@ import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { commandActions, useCommandStore } from '../store/commandStore';
 import {
+  OUTBOX_DELIVERY_POS,
   getAgentPositions,
   getPeripheralPositions,
 } from './layout';
@@ -169,8 +170,13 @@ export function CommandScene() {
           color={theme.isLight ? '#334155' : '#02040a'}
         />
 
-        {agentList.map((agent) => {
+        {agentList.map((agent, idx) => {
           const transit = store.transits.find((t) => t.agentId === agent.agentId);
+          const transitTargetPos = transit
+            ? transit.targetNodeId === 'outbox:handoff'
+              ? OUTBOX_DELIVERY_POS
+              : agentPositions[transit.targetNodeId]
+            : undefined;
           return (
             <AgentPod
               key={agent.agentId}
@@ -178,8 +184,9 @@ export function CommandScene() {
               position={agentPositions[agent.agentId] || [0, 0, 0]}
               selected={store.selectedAgentId === agent.agentId}
               isLightTheme={theme.isLight}
+              loungeSeatIndex={idx}
               transit={transit}
-              transitTargetPos={transit ? peripheralPositions[transit.targetNodeId] : undefined}
+              transitTargetPos={transitTargetPos}
               onSelect={() => commandActions.selectAgent(agent.agentId, true)}
             />
           );
