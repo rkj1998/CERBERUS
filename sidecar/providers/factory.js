@@ -289,17 +289,20 @@
     }
     if (profile.adapter === 'gemini') {
       /* GEMINI OAUTH: a Google sign-in rides Google's Code Assist backend (gemini.js codeAssist mode) with its access
-         token (opts.token). The host's codeAssistFor(token) names that sign-in's stored project and the one-shot
-         resolver that finds it (code-assist.js setupUser). Like every OAuth adapter, it gets no keyed catalog scope. */
+         token (opts.token). VERTEX AI: regional aiplatform.googleapis.com via Application Default Credentials. */
       const signIn = profile.authType === 'oauth_device_code';
+      const isVertex = profile.vertexai === true || opts.vertexai === true;
       return gemini.makeGeminiProvider(Object.assign({
         fetch: opts.fetch,
         clock: opts.clock,
-        key: signIn ? '' : opts.key,
+        key: (signIn || isVertex) ? '' : opts.key,
         baseUrl: opts.baseUrl || profile.baseUrl,
         reasoningEffort: opts.reasoningEffort,
+        vertexai: isVertex,
+        project: opts.project,
+        location: opts.location,
         codeAssist: signIn ? Object.assign({ token: opts.token || '' }, typeof opts.codeAssistFor === 'function' ? opts.codeAssistFor(opts.token || '') : {}) : undefined
-      }, catalogFor(id, opts.baseUrl || profile.baseUrl, signIn ? null : opts.key, !signIn)));
+      }, catalogFor(id, opts.baseUrl || profile.baseUrl, (signIn || isVertex) ? null : opts.key, !signIn && !isVertex)));
     }
     if (profile.adapter === 'claude-cli') {
       // A local child process, not HTTP: no fetch/key/baseUrl — the CLI's own sign-in is the credential.

@@ -2910,11 +2910,13 @@ export const commandActions = {
         (resolvedProvider && resolvedProvider === state.defaultProvider && state.defaultModel ? state.defaultModel : '') ||
         window.__CERBERUS_DEV__?.model ||
         activeProvInfo?.model ||
-        (resolvedProvider === 'gemini'
-          ? 'gemini-4-hydrogen'
-          : resolvedProvider === 'openrouter'
-            ? 'google/gemini-4-hydrogen'
-            : undefined);
+        (resolvedProvider === 'vertex'
+          ? 'gemini-4-helium'
+          : resolvedProvider === 'gemini'
+            ? 'gemini-4-hydrogen'
+            : resolvedProvider === 'openrouter'
+              ? 'google/gemini-4-hydrogen'
+              : undefined);
       const resolvedEffort =
         selected?.reasoningEffort ||
         (resolvedProvider === state.defaultProvider ? state.defaultReasoningEffort : '') ||

@@ -60,7 +60,7 @@ function runTeeView(name, payload) {
   // autonomous run is as observable as a browser one (crates, memory pulses, error strobes, cap denials).
   if (name === 'deliverable' || name === 'agent.run.error' || name === 'memory.write'
       || name === 'memory.recall' || name === 'capdenied' || name === 'agent.steer.applied'
-      || name === 'provider.fallback') return p;
+      || name === 'provider.fallback' || name === 'agent.thinking') return p;
   return null;
 }
 

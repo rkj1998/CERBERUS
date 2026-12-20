@@ -18,9 +18,93 @@
   const isAbort = provider.runtime.isAbort;
   const delay = provider.runtime.abortableDelay;
   const DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+  const DEFAULT_VERTEX_LOCATION = 'us-central1';
+  const DEFAULT_VERTEX_PROJECT = 'gen-lang-client-0199487199';
+  const VERTEX_CURATED_MODELS = [
+    { id: 'gemini-4-helium', name: 'Gemini 4 Helium (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
+    { id: 'gemini-4-neon', name: 'Gemini 4 Neon (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
+    { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
+    { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
+    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
+    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 }
+  ];
   const RETRY_DELAYS = [400, 1200];
   const CONNECT_TIMEOUT_DELAYS = [2000, 5000];
   const REWARM_MIN_MS = 5 * 60 * 1000;
+
+  let _adcTokenCache = { token: '', expiresAt: 0, projectId: '' };
+  function adcFilePath() {
+    try {
+      if (typeof process === 'undefined' || !process.env) return '';
+      if (process.env.GOOGLE_APPLICATION_CREDENTIALS) return String(process.env.GOOGLE_APPLICATION_CREDENTIALS);
+      const pathMod = require('path');
+      const osMod = require('os');
+      if (process.platform === 'win32') {
+        const appData = process.env.APPDATA || pathMod.join(osMod.homedir(), 'AppData', 'Roaming');
+        return pathMod.join(appData, 'gcloud', 'application_default_credentials.json');
+      }
+      return pathMod.join(osMod.homedir(), '.config', 'gcloud', 'application_default_credentials.json');
+    } catch (_) { return ''; }
+  }
+  function inspectAdc() {
+    try {
+      if (typeof require !== 'function') return { available: false, path: '', projectId: '', location: DEFAULT_VERTEX_LOCATION };
+      const fsMod = require('fs');
+      const p = adcFilePath();
+      const envProject = (typeof process !== 'undefined' && process.env && process.env.GOOGLE_CLOUD_PROJECT) ? String(process.env.GOOGLE_CLOUD_PROJECT).trim() : '';
+      const envLoc = (typeof process !== 'undefined' && process.env && (process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION))
+        ? String(process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION).trim()
+        : DEFAULT_VERTEX_LOCATION;
+      if (!p || !fsMod.existsSync(p)) {
+        return { available: false, path: p, projectId: envProject || DEFAULT_VERTEX_PROJECT, location: envLoc || DEFAULT_VERTEX_LOCATION };
+      }
+      const raw = JSON.parse(fsMod.readFileSync(p, 'utf8'));
+      const projectId = envProject || String(raw.quota_project_id || raw.project_id || '').trim() || DEFAULT_VERTEX_PROJECT;
+      return {
+        available: raw && (raw.type === 'authorized_user' && !!raw.refresh_token),
+        type: raw && raw.type || '',
+        path: p,
+        projectId,
+        location: envLoc || DEFAULT_VERTEX_LOCATION
+      };
+    } catch (_) {
+      return { available: false, path: '', projectId: DEFAULT_VERTEX_PROJECT, location: DEFAULT_VERTEX_LOCATION };
+    }
+  }
+  async function mintAdcAccessToken(doFetch, signal) {
+    const nowMs = Date.now();
+    if (_adcTokenCache.token && _adcTokenCache.expiresAt - 120000 > nowMs) {
+      return { token: _adcTokenCache.token, projectId: _adcTokenCache.projectId };
+    }
+    const fsMod = require('fs');
+    const info = inspectAdc();
+    if (!info.available || !info.path) {
+      throw new Error('Vertex AI ADC credentials not found (run gcloud auth application-default login or set GOOGLE_APPLICATION_CREDENTIALS)');
+    }
+    const creds = JSON.parse(fsMod.readFileSync(info.path, 'utf8'));
+    const body = new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: String(creds.client_id || ''),
+      client_secret: String(creds.client_secret || ''),
+      refresh_token: String(creds.refresh_token || '')
+    }).toString();
+    const res = await doFetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+      signal
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error('Vertex AI ADC token refresh failed (HTTP ' + res.status + '): ' + txt.slice(0, 240));
+    }
+    const j = await res.json();
+    const token = String(j.access_token || '');
+    const expiresInSec = Number(j.expires_in || 3600);
+    if (!token) throw new Error('Vertex AI ADC token refresh returned empty access_token');
+    _adcTokenCache = { token, expiresAt: nowMs + expiresInSec * 1000, projectId: info.projectId };
+    return { token, projectId: info.projectId };
+  }
 
   function cleanBaseUrl(value) {
     return String(value || DEFAULT_BASE).trim().replace(/\/+$/, '');
@@ -270,15 +354,29 @@
     const doFetch = opts.fetch || (typeof fetch !== 'undefined' ? fetch : null);
     if (!doFetch) throw new Error('gemini provider requires fetch (Node 18+) or opts.fetch');
     const key = opts.key || '';
+    const isVertex = opts.vertexai === true;
+    const adcMeta = isVertex ? inspectAdc() : null;
+    const vertexProject = isVertex ? String(opts.project || (typeof process !== 'undefined' && process.env && process.env.GOOGLE_CLOUD_PROJECT) || (adcMeta && adcMeta.projectId) || DEFAULT_VERTEX_PROJECT).trim() : '';
+    const vertexLocation = isVertex ? String(opts.location || (typeof process !== 'undefined' && process.env && (process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION)) || (adcMeta && adcMeta.location) || DEFAULT_VERTEX_LOCATION).trim() : '';
+    let vertexToken = '';
+    async function ensureVertexToken(signal) {
+      if (!isVertex) return;
+      const got = await mintAdcAccessToken(doFetch, signal);
+      vertexToken = got.token;
+    }
     /* opts.codeAssist = { token, projectId?, resolveProject?, sessionId? } — a Google sign-in, not a key. Requests go to
        cloudcode-pa v1internal:streamGenerateContent with the bearer token, wrapped {model, project, user_prompt_id,
        request}; each SSE frame arrives wrapped {response:{…}}. The project comes from the stored sign-in, else ONE
        resolveProject() (code-assist.js setupUser) before the first request. The model roster is code-assist.js MODELS
        (the backend publishes none), and a subscription call is never priced per token (priceOf null, like codex). */
-    const ca = (opts.codeAssist && codeAssistLib) ? opts.codeAssist : null;
+    const ca = (!isVertex && opts.codeAssist && codeAssistLib) ? opts.codeAssist : null;
     let caProject = ca ? String(ca.projectId || '') : '';
     let caPromptSeq = 0;
-    const baseUrl = ca ? codeAssistLib.ENDPOINT : cleanBaseUrl(opts.baseUrl);
+    const vertexHost = vertexLocation === 'global' ? 'aiplatform.googleapis.com' : (vertexLocation + '-aiplatform.googleapis.com');
+    const vertexBaseUrl = isVertex
+      ? ('https://' + vertexHost + '/v1/projects/' + encodeURIComponent(vertexProject) + '/locations/' + encodeURIComponent(vertexLocation) + '/publishers/google')
+      : '';
+    const baseUrl = isVertex ? vertexBaseUrl : (ca ? codeAssistLib.ENDPOINT : cleanBaseUrl(opts.baseUrl));
     /* The bearer token is read AFRESH before every turn (ca.getToken: the host's single-flight refresh), never held
        for the adapter's life: a Google access token lives about an hour, and a run that started near its end would
        otherwise 401 mid-run on a sign-in that is perfectly valid. ca.token is the token the adapter was built with. */
@@ -359,11 +457,13 @@
         const budget = LEGACY_BUDGET[want];
         if (budget == null) return;
         cfg.thinkingBudget = budget;                       // 0 disables only on supporting models
+        if (budget !== 0) cfg.includeThoughts = true;
       } else {
         // No level means "off" on this contract — MINIMAL is the floor, and some Gemini 3 models refuse to
         // stop thinking at all, so asking for none honestly means asking for as little as the model allows.
         const level = MODERN_LEVEL[want] || 'MEDIUM';
         cfg.thinkingLevel = allowed.includes(level.toLowerCase()) ? level : allowed[0].toUpperCase();
+        cfg.includeThoughts = true;
       }
       body.generationConfig = Object.assign({}, body.generationConfig, { thinkingConfig: cfg });
     }
@@ -390,7 +490,7 @@
       maybeRewarmCatalog();
       const body = buildBody(req);
       let res;
-      try { await ensureCaToken(); await ensureCaProject(); res = await requestWithRetry(req.model, body, req.signal, provider.runtime.preStreamRetries(req, RETRY_DELAYS.length)); }
+      try { await ensureCaToken(); await ensureCaProject(); await ensureVertexToken(req.signal); res = await requestWithRetry(req.model, body, req.signal, provider.runtime.preStreamRetries(req, RETRY_DELAYS.length)); }
       catch (e) { if (isAbort(e, req.signal)) return; throw e; }
       const reader = timeouts.idleGuardedReader(res.body.getReader(), { signal: req.signal, url: res.url || baseUrl });
       const dec = new TextDecoder();
@@ -534,12 +634,24 @@
               body: wireJson(codeAssistLib.wrapRequest(stripModelPrefix(model), caProject, body, (ca.sessionId || 'starnet') + '########' + (++caPromptSeq))),
               signal: guard.signal
             })
-            : await doFetch(baseUrl + '/' + modelPath(model) + ':streamGenerateContent?alt=sse', {
-              method: 'POST',
-              headers: headerBag(key),
-              body: wireJson(body),
-              signal: guard.signal
-            });
+            : isVertex
+              ? await doFetch(baseUrl + '/models/' + stripModelPrefix(model) + ':streamGenerateContent?alt=sse', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Accept': 'text/event-stream',
+                  'Authorization': 'Bearer ' + vertexToken,
+                  'x-goog-user-project': vertexProject
+                },
+                body: wireJson(body),
+                signal: guard.signal
+              })
+              : await doFetch(baseUrl + '/' + modelPath(model) + ':streamGenerateContent?alt=sse', {
+                method: 'POST',
+                headers: headerBag(key),
+                body: wireJson(body),
+                signal: guard.signal
+              });
         } catch (e) {
           if (isAbort(e, signal)) throw e;
           provider.runtime.stampRequestHost(e, baseUrl);   // a TLS/socket cause names no host: say which one we dialled
@@ -611,6 +723,7 @@
     async function fetchList() {
       // Code Assist publishes no model list: the roster Gemini CLI itself runs (code-assist.js MODELS).
       if (ca) return codeAssistLib.MODELS.map(m => normalizeModel({ name: m.id, displayName: m.name, inputTokenLimit: m.context_length })).filter(Boolean);
+      if (isVertex) return VERTEX_CURATED_MODELS.map(m => normalizeModel({ name: m.id, displayName: m.name, inputTokenLimit: m.context_length, outputTokenLimit: m.max_completion_tokens })).filter(Boolean);
       try {
         const models = new Map(), seenTokens = new Set();
         let pageToken = '';
@@ -705,11 +818,19 @@
             httpStatus: (e && e.status) || undefined, error: (e && e.message) || 'Google Code Assist could not be reached' };
         }
       }
+      if (isVertex) {
+        try {
+          await ensureVertexToken(o && o.signal);
+          return { ok: true, credentialVerified: true, status: 'verified', reachable: true, project: vertexProject, location: vertexLocation, models: await fetchList() };
+        } catch (e) {
+          return { ok: false, credentialVerified: false, status: 'unavailable', reachable: false, error: (e && e.message) || 'Vertex AI ADC verification failed' };
+        }
+      }
       return provider.verifyResponse(doFetch, baseUrl + '/models', { headers: headerBag(key, 'application/json'), signal: o && o.signal },
         j => (Array.isArray(j.models) ? j.models : (Array.isArray(j.data) ? j.data : [])).map(normalizeModel).filter(Boolean), !!key, classifyApiError);
     }
     return { stream, listModels, verifyCredential, warmCatalog, contextLimit, outputLimit, priceOf, supportsTools, reasoningEfforts, effortAsSent };
   }
 
-  return { makeGeminiProvider, _internals: { messagesToGemini, toGeminiTools, normalizeUsage, normalizeModel, modelPath, cleanBaseUrl, finishFor } };
+  return { makeGeminiProvider, inspectAdc, VERTEX_CURATED_MODELS, _internals: { messagesToGemini, toGeminiTools, normalizeUsage, normalizeModel, modelPath, cleanBaseUrl, finishFor } };
 });

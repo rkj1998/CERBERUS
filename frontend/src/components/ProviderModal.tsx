@@ -11,7 +11,7 @@ import { commandActions, useCommandStore } from '../store/commandStore';
 import type { ReasoningEffort } from '../types/cerberus';
 import { ModelCatalogPicker } from './ModelCatalogPicker';
 
-type ProviderTab = 'openrouter' | 'anthropic' | 'openai' | 'gemini' | 'ollama';
+type ProviderTab = 'openrouter' | 'anthropic' | 'openai' | 'gemini' | 'vertex' | 'ollama';
 
 const TABS: Array<{ id: ProviderTab; label: string; placeholder: string; hint: string; defaultModel: string }> = [
   {
@@ -41,6 +41,13 @@ const TABS: Array<{ id: ProviderTab; label: string; placeholder: string; hint: s
     placeholder: 'AIza...',
     hint: 'Direct Google AI Studio / Gemini API key or Google Workspace OAuth connector.',
     defaultModel: 'gemini-4-hydrogen',
+  },
+  {
+    id: 'vertex',
+    label: 'Vertex AI (ADC)',
+    placeholder: 'Application Default Credentials',
+    hint: 'Regional Vertex AI (us-central1) authenticated via local Application Default Credentials (no API key needed).',
+    defaultModel: 'gemini-4-helium',
   },
   {
     id: 'ollama',
@@ -312,6 +319,7 @@ export function ProviderModal() {
                     <option value="">None</option>
                     <option value="openrouter">OpenRouter</option>
                     <option value="gemini">Google (Gemini Direct)</option>
+                    <option value="vertex">Vertex AI (ADC)</option>
                     <option value="openai">OpenAI</option>
                     <option value="anthropic">Anthropic</option>
                   </select>
@@ -329,7 +337,25 @@ export function ProviderModal() {
               </div>
 
               {/* Key or Ollama Endpoint Bar */}
-              {tab === 'ollama' ? (
+              {tab === 'vertex' ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-950/25 px-3.5 py-2.5 font-mono text-[11px] text-emerald-100">
+                  <div>
+                    <div className="font-semibold">Application Default Credentials (ADC)</div>
+                    <div className="mt-0.5 text-[10px] text-emerald-200/80">
+                      Regional endpoint: <span className="text-emerald-100">us-central1</span> · Project: <span className="text-emerald-100">GOOGLE_CLOUD_PROJECT / quota_project_id</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSetAsProjectDefault()}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 font-mono text-[11px] font-medium text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-40"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Use Vertex Default
+                  </button>
+                </div>
+              ) : tab === 'ollama' ? (
                 <div className="flex gap-2">
                   <input
                     type="text"

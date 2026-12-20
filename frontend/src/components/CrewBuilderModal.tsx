@@ -28,6 +28,7 @@ const CAPABILITY_LOADOUTS = [
 const PROVIDER_OPTIONS = [
   { id: '', label: 'Use Project Default' },
   { id: 'gemini', label: 'Google (Gemini Direct)' },
+  { id: 'vertex', label: 'Vertex AI (ADC)' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'anthropic', label: 'Anthropic' },
   { id: 'openai', label: 'OpenAI' },
@@ -512,6 +513,7 @@ export function CrewBuilderModal() {
                       <option value="">None / Project Default</option>
                       <option value="openrouter">OpenRouter</option>
                       <option value="gemini">Google (Gemini Direct)</option>
+                      <option value="vertex">Vertex AI (ADC)</option>
                       <option value="openai">OpenAI</option>
                       <option value="anthropic">Anthropic</option>
                     </select>

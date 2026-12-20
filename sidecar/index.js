@@ -3735,6 +3735,9 @@ function providerHasCredential(provider, key, baseUrl, explicitPool) {
   if (registryProviderUsesCodex(id)) return (!!(codexTokens && codexTokens.access_token) && accountLive(id, '')) || anyExtraAccountLive(id);
   if (registryProviderUsesDeviceOAuth(id)) { const e = oauthProviders[id]; return (!!(e && e.tokens && e.tokens.access_token) && accountLive(id, '')) || anyExtraAccountLive(id); }
   if (id === 'claude-cli') return accountLive(id, '') || anyExtraAccountLive(id);
+  if (id === 'vertex') {
+    try { return !!require('./providers/gemini.js').inspectAdc().available; } catch (_) { return false; }
+  }
   if (providerRequiresBaseUrl(id) && !String(baseUrl || '').trim()) return false;
   if (providerRequiresKey(id) && !String(key || '').trim()) return false;
   return credStore.accepted(id, key, baseUrl, explicitPool);
@@ -19033,6 +19036,7 @@ function getProviderDefaultReasoningEffort(providerId) {
 }
 
 function curatedDefaultModelFor(providerId) {
+  if (providerId === 'vertex') return 'gemini-4-helium';
   if (providerId === 'gemini') return 'gemini-4-hydrogen';
   if (providerId === 'openrouter') return 'google/gemini-4-hydrogen';
   if (providerId === 'openai') return 'gpt-4.1';
@@ -19382,7 +19386,20 @@ async function handleProviderConnectTake(req, res) {
   return json(200, { provider: v.provider, key: v.key, baseUrl: v.baseUrl });
 }
 // what an unattended run of this provider would use RIGHT NOW — booleans and a source name, never a value
-function engineKeyPresence(id) { return credStore.presence(id); }
+function engineKeyPresence(id) {
+  if (normalizeProvider(id) === 'vertex') {
+    let adc = { available: false, projectId: '', location: 'us-central1' };
+    try { adc = require('./providers/gemini.js').inspectAdc(); } catch (_) {}
+    return {
+      configured: !!adc.available,
+      credentialSource: adc.available ? 'adc' : 'none',
+      credentialStatus: adc.available ? 'configured' : 'missing',
+      project: adc.projectId || '',
+      location: adc.location || 'us-central1',
+    };
+  }
+  return credStore.presence(id);
+}
 
 /* desktop channel-token push (T1.4): the parent shell stores a bot token in the OS keychain and pushes it here
    (token-gated, mirrors /api/key) so a token change never restarts the sidecar. Body: { channel, token }. An

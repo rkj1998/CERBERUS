@@ -288,6 +288,29 @@
       order: 36
     },
     {
+      id: 'vertex',
+      aliases: ['vertexai', 'vertex-ai', 'google-vertex'],
+      name: 'Google Vertex AI',
+      label: 'VERTEX AI',
+      endpoint: 'us-central1-aiplatform.googleapis.com',
+      blurb: 'Gemini via Vertex AI using Application Default Credentials (ADC)',
+      live: true,
+      adapter: 'gemini',
+      apiMode: 'gemini_generate_content',
+      vertexai: true,
+      authType: 'adc',
+      keyRequired: false,
+      modelsRequireAuth: false,
+      baseUrl: 'https://us-central1-aiplatform.googleapis.com/v1',
+      baseUrlEnv: ['VERTEX_BASE_URL'],
+      defaultReasoningEffort: 'medium',
+      unmetered: false,
+      credentialPool: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      order: 37
+    },
+    {
       // NOTE: 'grok' is intentionally NO LONGER an alias here — it is now the id of the OAuth (subscription)
       // Grok profile below. This api.x.ai/v1 profile is the API-KEY Grok ('XAI'), a separate id, exactly as
       // 'openai' (API key) and 'codex' (OAuth) coexist. Users choosing "GROK OAUTH" vs "XAI" pick their auth.

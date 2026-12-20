@@ -200,9 +200,11 @@ export function CrewRail() {
                               className={`shrink-0 rounded px-1 py-0.2 text-[8.5px] font-semibold lowercase ${
                                 dispProv === 'google'
                                   ? 'bg-sky-500/20 text-sky-200'
-                                  : dispProv === 'openrouter'
-                                    ? 'bg-violet-500/20 text-violet-200'
-                                    : 'bg-slate-800 text-slate-300'
+                                  : dispProv === 'vertex'
+                                    ? 'bg-emerald-500/20 text-emerald-200'
+                                    : dispProv === 'openrouter'
+                                      ? 'bg-violet-500/20 text-violet-200'
+                                      : 'bg-slate-800 text-slate-300'
                               }${isOverride ? '' : ' opacity-75'}`}
                             >
                               {dispProv}
