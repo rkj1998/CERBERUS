@@ -8,7 +8,6 @@
 const MODEL_PRICING = {
   // Google Gemini 4 family (direct AI Studio / Gemini API & OpenRouter aliases)
   'gemini-4-neon':     { in: 0.15, out: 0.60, cachedIn: 0.0375 },
-  'gemini-4-helium':   { in: 0.30, out: 1.20, cachedIn: 0.075 },
   'gemini-helium':     { in: 0.30, out: 1.20, cachedIn: 0.075 },
   'gemini-4-hydrogen': { in: 1.25, out: 5.00, cachedIn: 0.3125 },
   'gemini-4-carbon':   { in: 2.50, out: 10.00, cachedIn: 0.625 },
@@ -32,7 +31,6 @@ const MODEL_PRICING = {
 const PATTERN_FALLBACKS = [
   // Direct Gemini 4 patterns
   [/gemini-4-neon/i,     MODEL_PRICING['gemini-4-neon']],
-  [/gemini-4-helium/i,   MODEL_PRICING['gemini-4-helium']],
   [/gemini-helium/i,     MODEL_PRICING['gemini-helium']],
   [/gemini-4-hydrogen/i, MODEL_PRICING['gemini-4-hydrogen']],
   [/gemini-4-carbon/i,   MODEL_PRICING['gemini-4-carbon']],

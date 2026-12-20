@@ -107,30 +107,6 @@ const CURATED_FALLBACKS = Object.freeze({
       supportsReasoning: true,
       tags: ['flagship', 'tools', 'reasoning', 'vertex'],
     },
-    {
-      id: 'gemini-2.5-pro',
-      name: 'Gemini 2.5 Pro (Vertex AI)',
-      provider: 'vertex',
-      context_length: 1048576,
-      pricing: { promptPer1M: 1.25, completionPer1M: 10.00 },
-      free: false,
-      local: false,
-      supportsTools: true,
-      supportsReasoning: true,
-      tags: ['tools', 'reasoning', 'vertex'],
-    },
-    {
-      id: 'gemini-2.5-flash',
-      name: 'Gemini 2.5 Flash (Vertex AI)',
-      provider: 'vertex',
-      context_length: 1048576,
-      pricing: { promptPer1M: 0.30, completionPer1M: 2.50 },
-      free: false,
-      local: false,
-      supportsTools: true,
-      supportsReasoning: true,
-      tags: ['fast', 'tools', 'reasoning', 'vertex'],
-    },
   ],
   google: [
     {
@@ -146,8 +122,8 @@ const CURATED_FALLBACKS = Object.freeze({
       tags: ['flagship', 'tools', 'reasoning'],
     },
     {
-      id: 'gemini-4-helium',
-      name: 'Gemini 4 Helium',
+      id: 'gemini-helium',
+      name: 'Gemini Helium',
       provider: 'google',
       context_length: 1048576,
       pricing: { promptPer1M: null, completionPer1M: null },
@@ -653,12 +629,30 @@ function makeProviderCatalog(deps) {
         try {
           adc = require('./providers/gemini.js').inspectAdc();
         } catch (_) {}
+        const gKey = String((opts && opts.googleApiKey) || apiKey || '').trim();
+        let liveModels = [];
+        let live = false;
+        if (gKey) {
+          try {
+            const gBase = String((opts && opts.googleBaseUrl) || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
+            const resp = await fetchWithTimeout(fetchImpl, gBase + '/models?pageSize=200', {
+              headers: { Accept: 'application/json', 'x-goog-api-key': gKey },
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              liveModels = normalizeGoogle(data).map((m) => Object.assign({}, m, { provider: 'vertex' }));
+              live = liveModels.length > 0;
+            }
+          } catch (_) {
+            liveModels = [];
+          }
+        }
         result = {
           ok: true,
           provider: 'vertex',
-          models: CURATED_FALLBACKS.vertex.slice(),
-          live: false,
-          fallback: false,
+          models: live ? liveModels : CURATED_FALLBACKS.vertex.slice(),
+          live,
+          fallback: !live,
           cached: false,
           project: adc.projectId || '',
           location: adc.location || 'us-central1',

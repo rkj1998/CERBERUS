@@ -19148,10 +19148,13 @@ async function handleProviderCatalogModels(req, res, rawProvider) {
   const internalId = catalogProv === 'google' ? 'gemini' : catalogProv;
   const apiKey = providerRuntimeKey(internalId, '');
   const savedBaseUrl = providerRuntimeBaseUrl(internalId, '');
+  const googleApiKey = catalogProv === 'vertex' ? providerRuntimeKey('gemini', '') : '';
+  const googleBaseUrl = catalogProv === 'vertex' ? providerRuntimeBaseUrl('gemini', '') : '';
   const result = await providerCatalog.fetchLiveModels({
     provider: catalogProv,
     apiKey,
     baseUrl: queryBaseUrl || savedBaseUrl,
+    ...(googleApiKey ? { googleApiKey, googleBaseUrl } : {}),
     refresh,
   });
   return respondJson(res, 200, Object.assign({ ok: true, provider: catalogProv }, result));
