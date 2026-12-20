@@ -19,7 +19,6 @@
   const delay = provider.runtime.abortableDelay;
   const DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta';
   const DEFAULT_VERTEX_LOCATION = 'us-central1';
-  const DEFAULT_VERTEX_PROJECT = 'gen-lang-client-0199487199';
   const VERTEX_CURATED_MODELS = [
     { id: 'gemini-4-helium', name: 'Gemini 4 Helium (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
     { id: 'gemini-4-neon', name: 'Gemini 4 Neon (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
@@ -56,19 +55,19 @@
         ? String(process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION).trim()
         : DEFAULT_VERTEX_LOCATION;
       if (!p || !fsMod.existsSync(p)) {
-        return { available: false, path: p, projectId: envProject || DEFAULT_VERTEX_PROJECT, location: envLoc || DEFAULT_VERTEX_LOCATION };
+        return { available: false, path: p, projectId: envProject, location: envLoc || DEFAULT_VERTEX_LOCATION };
       }
       const raw = JSON.parse(fsMod.readFileSync(p, 'utf8'));
-      const projectId = envProject || String(raw.quota_project_id || raw.project_id || '').trim() || DEFAULT_VERTEX_PROJECT;
+      const projectId = envProject || String(raw.quota_project_id || raw.project_id || '').trim();
       return {
-        available: raw && (raw.type === 'authorized_user' && !!raw.refresh_token),
+        available: Boolean(raw && raw.type === 'authorized_user' && raw.refresh_token && projectId),
         type: raw && raw.type || '',
         path: p,
         projectId,
         location: envLoc || DEFAULT_VERTEX_LOCATION
       };
     } catch (_) {
-      return { available: false, path: '', projectId: DEFAULT_VERTEX_PROJECT, location: DEFAULT_VERTEX_LOCATION };
+      return { available: false, path: '', projectId: '', location: DEFAULT_VERTEX_LOCATION };
     }
   }
   async function mintAdcAccessToken(doFetch, signal) {
@@ -356,7 +355,7 @@
     const key = opts.key || '';
     const isVertex = opts.vertexai === true;
     const adcMeta = isVertex ? inspectAdc() : null;
-    const vertexProject = isVertex ? String(opts.project || (typeof process !== 'undefined' && process.env && process.env.GOOGLE_CLOUD_PROJECT) || (adcMeta && adcMeta.projectId) || DEFAULT_VERTEX_PROJECT).trim() : '';
+    const vertexProject = isVertex ? String(opts.project || (typeof process !== 'undefined' && process.env && process.env.GOOGLE_CLOUD_PROJECT) || (adcMeta && adcMeta.projectId) || '').trim() : '';
     const vertexLocation = isVertex ? String(opts.location || (typeof process !== 'undefined' && process.env && (process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION)) || (adcMeta && adcMeta.location) || DEFAULT_VERTEX_LOCATION).trim() : '';
     let vertexToken = '';
     async function ensureVertexToken(signal) {
