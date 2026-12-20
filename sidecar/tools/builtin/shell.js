@@ -2632,7 +2632,9 @@
      REDACTED command line to store (the plaintext may carry a secret). */
   function runCommand(opts) {
     const spawn = opts.spawn, cmd = opts.cmd, cwd = opts.cwd;
-    const timeoutMs = opts.timeoutMs, maxBytes = opts.maxBytes || 64000;
+    const idleTimeoutMs = Math.max(1, Number(opts.idleTimeoutMs || opts.timeoutMs || 180000));
+    const maxTimeoutMs = Math.max(idleTimeoutMs, Number(opts.maxTimeoutMs || Math.max(idleTimeoutMs * 4, 1800000)));
+    const maxBytes = opts.maxBytes || 64000;
     const now = (opts.clock && typeof opts.clock.now === 'function') ? opts.clock.now : () => 0;
     const isWin = (opts.isWin != null) ? opts.isWin : WIN;
     const sig = opts.signal;
@@ -2652,8 +2654,30 @@
       const receipt = trackChild(opts.ledger || null, child && child.pid, { cmd: opts.ledgerCmd != null ? opts.ledgerCmd : '', kind: 'shell.fg', pinAfterMs: opts.ledgerPinAfterMs, exitStampMs: opts.ledgerExitStampMs });
       if (typeof child.on === 'function') child.on('exit', function () { receipt.exited(); });
       const t0 = now();
-      let out = '', total = 0, truncated = false, settled = false, timedOut = false, aborted = false;
+      let out = '', total = 0, truncated = false, settled = false, timedOut = false, timeoutKind = null, aborted = false;
       const full = makeFullCapture(opts.fullOutMax);
+      let idleTimer = null;
+      const clearTimers = function () {
+        if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+        if (maxTimer) { clearTimeout(maxTimer); maxTimer = null; }
+      };
+      const resetIdleTimer = function () {
+        if (settled || timedOut || aborted) return;
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(function () {
+          if (settled || timedOut || aborted) return;
+          timedOut = true;
+          timeoutKind = 'idle_timeout';
+          killTree(spawn, child, isWin, group);
+        }, idleTimeoutMs);
+      };
+      let maxTimer = setTimeout(function () {
+        if (settled || timedOut || aborted) return;
+        timedOut = true;
+        timeoutKind = 'max_timeout';
+        killTree(spawn, child, isWin, group);
+      }, maxTimeoutMs);
+      resetIdleTimer();
       const append = function (text) {
         const complete = String(text);
         full.push(complete);
@@ -2667,24 +2691,26 @@
       const { StringDecoder } = require('node:string_decoder');
       const mkDecoded = function () {
         const dec = new StringDecoder('utf8');
-        return function (buf) { append(typeof buf === 'string' ? buf : dec.write(buf)); };
+        return function (buf) {
+          resetIdleTimer();
+          append(typeof buf === 'string' ? buf : dec.write(buf));
+        };
       };
       if (child.stdout) child.stdout.on('data', mkDecoded());
       if (child.stderr) child.stderr.on('data', mkDecoded());
-      const timer = setTimeout(function () { timedOut = true; killTree(spawn, child, isWin, group); }, timeoutMs);
-      const onAbort = function () { aborted = true; killTree(spawn, child, isWin, group); };
+      const onAbort = function () { aborted = true; clearTimers(); killTree(spawn, child, isWin, group); };
       if (sig) { if (sig.aborted) { onAbort(); } else { try { sig.addEventListener('abort', onAbort, { once: true }); } catch (_) {} } }
       function finish(code) {
         if (settled) return; settled = true;
-        clearTimeout(timer);
+        clearTimers();
         if (sig) { try { sig.removeEventListener('abort', onAbort); } catch (_) {} }
         receipt.done();
         // Stripped HERE, at the single exit of the shared primitive, so shell.exec and the background tail
         // (shellbg.js reads r.out) are both covered by one strip that cannot drift into two.
-        resolve({ exitCode: (typeof code === 'number') ? code : -1, out: stripAnsi(out), fullOut: full.value(stripAnsi), fullOutElided: full.elided(), ms: Math.max(0, now() - t0), truncated: truncated, timedOut: timedOut, aborted: aborted });
+        resolve({ exitCode: (typeof code === 'number') ? code : -1, out: stripAnsi(out), fullOut: full.value(stripAnsi), fullOutElided: full.elided(), ms: Math.max(0, now() - t0), truncated: truncated, timedOut: timedOut, timeoutKind: timeoutKind, idleTimeoutMs: idleTimeoutMs, maxTimeoutMs: maxTimeoutMs, aborted: aborted });
       }
       // a spawn failure (no PID) is the only 'error' that ends the command; it has no receipt to keep either way
-      child.on('error', function (e) { if (settled) return; settled = true; clearTimeout(timer); if (sig) { try { sig.removeEventListener('abort', onAbort); } catch (_) {} } receipt.done(); reject(new Error('shell error: ' + ((e && e.message) || e))); });
+      child.on('error', function (e) { if (settled) return; settled = true; clearTimers(); if (sig) { try { sig.removeEventListener('abort', onAbort); } catch (_) {} } receipt.done(); reject(new Error('shell error: ' + ((e && e.message) || e))); });
       child.on('close', function (code) { finish(timedOut || aborted ? null : code); });
     });
   }
@@ -2734,17 +2760,13 @@
     const breakaway = deps.breakaway || require('../../breakaway.js').makeBreakaway({ platform: isWin ? 'win32' : 'posix' });
     const L = deps.limits || {};
     const MAX_BYTES = L.maxBytes || 64000;
-    const DEFAULT_MS = L.defaultTimeoutMs || 30000;
-    /* MAX 120s -> 600s (2026-09-02, coding-tools lane). A test suite, a build, or an install routinely runs
-       longer than two minutes; at 120s the agent's only options were a KILLED result or background:true plus a
-       polling loop through shell.bg.read. Ten minutes matches environment.execute's own ceiling (600000) and
-       the reference harness. Still bounded by config (limits.maxTimeoutMs), still killed at the deadline, and
-       the registry backstop below stays ABOVE it so the child-kill always runs first. */
-    const MAX_MS = L.maxTimeoutMs || 600000;
+    const DEFAULT_IDLE_MS = L.defaultIdleTimeoutMs || 180000;
+    const HARD_MAX_MS = L.maxWallTimeoutMs || 3600000;
+    const MAX_MS = HARD_MAX_MS;
 
     const execTool = {
       name: 'shell.exec', capability: 'workbench', impact: 'workspace-process', scope: 'execute', requiresConsent: true,
-      timeoutMs: MAX_MS + 10000,   // registry backstop ABOVE our own kill logic, so withTimeout never preempts the child-kill
+      timeoutMs: HARD_MAX_MS + 10000,   // registry backstop ABOVE our own kill logic, so withTimeout never preempts the child-kill
       /* Trimmed 2026-07-26 (tool-schema cost pass). This text is re-sent on EVERY turn, so it may only
          carry what CHANGES A DECISION. The old version enumerated each refused command class; the guard
          already answers that at call time with the specific reason, and far more accurately than a
@@ -2763,10 +2785,10 @@
         + 'Your working directory PERSISTS across calls (a `cd` carries over); pass cwd to run from a specific existing folder. '
         + FLOOR_FORMS + ' paths in cmd, and commands that would change the user\'s machine or screen, are refused '
         + 'in restricted modes; Full Power may run any host command the current OS user can run. '
-        + 'timeoutMs: default 30s, max 10 min (timeout_ms works too). background:true returns a handle '
+        + 'idleTimeoutMs: default 180s (resets on stdout/stderr); maxTimeoutMs: hard wall-clock cap (default max(4x idle, 30m), ceiling 60m). timeoutMs/timeout_ms also accepted as idleTimeoutMs. background:true returns a handle '
         + 'at once for long-running processes (dev servers): check shell.bg.status, read its log with '
         + 'shell.bg.read, answer its prompts with shell.bg.write, stop it with shell.bg.kill.',
-      schema: { type: 'object', required: ['cmd'], properties: { cmd: { type: 'string' }, cwd: { type: 'string' }, timeoutMs: { type: 'number' }, timeout_ms: { type: 'number' }, background: { type: 'boolean' } } },
+      schema: { type: 'object', required: ['cmd'], properties: { cmd: { type: 'string' }, cwd: { type: 'string' }, timeoutMs: { type: 'number' }, timeout_ms: { type: 'number' }, idleTimeoutMs: { type: 'number' }, idle_timeout_ms: { type: 'number' }, maxTimeoutMs: { type: 'number' }, max_timeout_ms: { type: 'number' }, background: { type: 'boolean' } } },
       run: function (args, ctx) {
         ctx = ctx || {};
         // Host-minted at Telegram ingress: this is the paired Commander at the physical desktop, not a prompt
@@ -2860,14 +2882,18 @@
             : { content: content, summary: 'bg refused' };
           });
         });
+        const requestedIdleMs = args && (args.idleTimeoutMs != null ? args.idleTimeoutMs : (args.idle_timeout_ms != null ? args.idle_timeout_ms : null));
         const requestedMs = args && (args.timeoutMs || args.timeout_ms);
-        const timeoutMs = clamp(requestedMs || DEFAULT_MS, 1000, MAX_MS);
+        const requestedMaxMs = args && (args.maxTimeoutMs != null ? args.maxTimeoutMs : (args.max_timeout_ms != null ? args.max_timeout_ms : null));
+        const idleTimeoutMs = clamp(requestedIdleMs != null ? requestedIdleMs : (requestedMs || DEFAULT_IDLE_MS), 1000, HARD_MAX_MS);
+        const maxTimeoutMs = clamp(requestedMaxMs != null ? requestedMaxMs : Math.max(idleTimeoutMs * 4, 1800000), idleTimeoutMs, HARD_MAX_MS);
+        const timeoutMs = idleTimeoutMs;
         /* A CLAMP IS NEVER SILENT (h1 audit 2026-09-22): a model that asked for 30 min and silently got 10 reads the
            kill as its own mistake. The first line of the result names both numbers. It rides the TOP of the content
            so the `[exit N]` receipt stays the last line (the cron script gate parses it). */
-        const clampNote = (requestedMs != null && isFinite(Number(requestedMs)) && Number(requestedMs) !== timeoutMs)
-          ? '[timeout: requested ' + Number(requestedMs) + 'ms is ' + (Number(requestedMs) > timeoutMs ? 'above the ' + MAX_MS + 'ms ceiling' : 'below the 1000ms minimum')
-            + ' — this command ran with an effective timeout of ' + timeoutMs + 'ms]\n'
+        const clampNote = (requestedMs != null && requestedIdleMs == null && isFinite(Number(requestedMs)) && Number(requestedMs) !== idleTimeoutMs)
+          ? '[timeout: requested ' + Number(requestedMs) + 'ms is ' + (Number(requestedMs) > idleTimeoutMs ? 'above the ' + HARD_MAX_MS + 'ms ceiling' : 'below the 1000ms minimum')
+            + ' — this command ran with an effective idleTimeoutMs of ' + idleTimeoutMs + 'ms (maxTimeoutMs ' + maxTimeoutMs + 'ms)]\n'
           : '';
         const markerIsWin = environment && environmentBackendId !== 'local' ? false : isWin;
         /* WHERE IT RAN (loop truth W1.11): the host folder this command was spawned in (its cwd argument and this run's `cd`
@@ -2882,8 +2908,8 @@
         const nonce = markerNonce();   // S1: this call's marker token — printed content cannot forge the cwd or exit code (code the command runs could; it already has shell reach)
         const run = checkpoint.then(function () {
           return environment && typeof environment.execute === 'function'
-            ? environment.execute({ agentId: aid, cmd: buildMarkedCmd(runCmd, markerIsWin, nonce), cwd: cwd, timeoutMs: timeoutMs, maxBytes: MAX_BYTES, signal: ctx.signal, clock: { now: now }, surface: ctx.surface, ledgerCmd: redact(cmd), breakaway: forPerson })
-            : runCommand({ spawn: forPerson ? breakaway.spawnVia(spawn) : spawn, cmd: buildMarkedCmd(runCmd, isWin, nonce), cwd: cwd, timeoutMs: timeoutMs, maxBytes: MAX_BYTES, signal: ctx.signal, clock: { now: now }, isWin: isWin, ledger: ledger, ledgerCmd: ledger ? redact(cmd) : '', env: ownEnv || undefined });
+            ? environment.execute({ agentId: aid, cmd: buildMarkedCmd(runCmd, markerIsWin, nonce), cwd: cwd, timeoutMs: idleTimeoutMs, idleTimeoutMs: idleTimeoutMs, maxTimeoutMs: maxTimeoutMs, maxBytes: MAX_BYTES, signal: ctx.signal, clock: { now: now }, surface: ctx.surface, ledgerCmd: redact(cmd), breakaway: forPerson })
+            : runCommand({ spawn: forPerson ? breakaway.spawnVia(spawn) : spawn, cmd: buildMarkedCmd(runCmd, isWin, nonce), cwd: cwd, timeoutMs: idleTimeoutMs, idleTimeoutMs: idleTimeoutMs, maxTimeoutMs: maxTimeoutMs, maxBytes: MAX_BYTES, signal: ctx.signal, clock: { now: now }, isWin: isWin, ledger: ledger, ledgerCmd: ledger ? redact(cmd) : '', env: ownEnv || undefined });
         });
         return run.then(function (res) {
           // recover the final cwd + the REAL exit code from THIS call's marker; keep the cwd only inside the allowed envelope.
@@ -2902,9 +2928,15 @@
           else if (pm.cwd && (remoteOwner || withinJail(P, pm.cwd, jailRoot))) paths.setShellCwd(pm.cwd);
           const exitCode = (pm.ec != null && !res.timedOut && !res.aborted) ? pm.ec : res.exitCode;
           // over SSH nothing proves a kill: the receipt says what Cereberus actually did to its own connection
+          const kind = res.timeoutKind || 'idle_timeout';
+          const idleSec = Math.round((res.idleTimeoutMs || idleTimeoutMs) / 1000);
+          const maxSec = Math.round((res.maxTimeoutMs || maxTimeoutMs) / 1000);
+          const timeoutLabel = kind === 'max_timeout'
+            ? 'max_timeout: hit hard wall-clock ceiling of ' + maxSec + 's (' + (res.maxTimeoutMs || maxTimeoutMs) + 'ms)'
+            : 'idle_timeout: no output for ' + idleSec + 's (' + (res.idleTimeoutMs || idleTimeoutMs) + 'ms)';
           const note = res.remoteBoundary
-            ? (res.timedOut ? ' — SSH connection closed at the ' + timeoutMs + 'ms timeout' : res.aborted ? ' — SSH connection closed (stopped)' : ' — SSH connection lost')
-            : res.timedOut ? ' — KILLED (timed out after ' + timeoutMs + 'ms)' : res.aborted ? ' — KILLED (aborted)' : '';
+            ? (res.timedOut ? ' — SSH connection closed (' + timeoutLabel + ')' : res.aborted ? ' — SSH connection closed (stopped)' : ' — SSH connection lost')
+            : res.timedOut ? ' — KILLED (' + timeoutLabel + ')' : res.aborted ? ' — KILLED (aborted)' : '';
           /* HEAD AND TAIL (W1.7). A cut output kept only its first MAX_BYTES, and a build or test log ends where the error is.
              The same MAX_BYTES now holds the first 70% and the last 30% of the full capture, the gap marked in place (history-edit
              headTail). Cut AFTER redaction, so no key straddles the gap; a backend that hands back no full capture keeps the head. */
@@ -2942,13 +2974,15 @@
           }
           if (res.timedOut || res.aborted) {
             const head = (res.timedOut
-              ? 'TIMEOUT: the command did not finish within its ' + timeoutMs + 'ms timeout, so the host KILLED it (the whole process tree).'
+              ? 'TIMEOUT (' + kind + '): ' + (kind === 'max_timeout'
+                ? 'hit hard wall-clock ceiling of ' + maxSec + 's (' + (res.maxTimeoutMs || maxTimeoutMs) + 'ms)'
+                : 'no output received for ' + idleSec + 's (' + (res.idleTimeoutMs || idleTimeoutMs) + 'ms)') + ', so the host KILLED it (the whole process tree).'
               : 'CANCELLED: the command was stopped before it finished, so the host KILLED it (the whole process tree).')
               + ' It did not complete — anything it was doing may be only partly done.'
-              + (res.timedOut ? ' For a longer job raise timeoutMs (max ' + MAX_MS + 'ms) or start it with background:true.' : '')
+              + (res.timedOut ? ' For a longer job raise idleTimeoutMs / maxTimeoutMs (ceiling ' + HARD_MAX_MS + 'ms) or start it with background:true.' : '')
               + ' Output captured before the kill:\n';
             const killed = new Error(head + content);
-            killed.toolSummary = res.timedOut ? 'timeout' : 'cancelled';
+            killed.toolSummary = res.timedOut ? kind : 'cancelled';
             if (fullContent) killed.fullContent = head + fullContent;
             if (elided) killed.fullContentElided = elided;
             if (ranIn) killed.ranIn = ranIn;

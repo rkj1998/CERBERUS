@@ -187,7 +187,9 @@
 
   function runProcess(opts) {
     const spawn = opts.spawn, file = opts.file, args = opts.args;
-    const timeoutMs = clamp(opts.timeoutMs, 1000, opts.maxTimeoutMs || 600000);
+    const hardCapMs = opts.maxTimeoutMs || 3600000;
+    const idleTimeoutMs = clamp(opts.idleTimeoutMs != null ? opts.idleTimeoutMs : (opts.timeoutMs || 180000), 1000, hardCapMs);
+    const maxTimeoutMs = clamp(opts.maxTimeoutMs != null ? opts.maxTimeoutMs : Math.max(idleTimeoutMs * 4, 1800000), idleTimeoutMs, Math.max(hardCapMs, idleTimeoutMs));
     const maxBytes = opts.maxBytes || 64000;
     const now = (opts.clock && typeof opts.clock.now === 'function') ? opts.clock.now : function () { return 0; };
     const sig = opts.signal;
@@ -226,7 +228,30 @@
       }
 
       const t0 = now();
-      let out = '', total = 0, truncated = false, timedOut = false, aborted = false, settled = false;
+      let out = '', total = 0, truncated = false, timedOut = false, timeoutKind = null, aborted = false, settled = false;
+      let idleTimer = null;
+      let maxTimer = null;
+      const clearTimers = function () {
+        if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+        if (maxTimer) { clearTimeout(maxTimer); maxTimer = null; }
+      };
+      const resetIdleTimer = function () {
+        if (settled || timedOut || aborted) return;
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(function () {
+          if (settled || timedOut || aborted) return;
+          timedOut = true;
+          timeoutKind = 'idle_timeout';
+          killTree(spawn, child, isWin, group);
+        }, idleTimeoutMs);
+      };
+      maxTimer = setTimeout(function () {
+        if (settled || timedOut || aborted) return;
+        timedOut = true;
+        timeoutKind = 'max_timeout';
+        killTree(spawn, child, isWin, group);
+      }, maxTimeoutMs);
+      resetIdleTimer();
       // BOUNDED (output-capture.js): an unbounded `fullOut +=` crashed the station at V8's max string length.
       const full = opts.captureFullOut !== false ? makeFullCapture(opts.fullOutMax) : null;
       const append = function (text) {
@@ -244,13 +269,15 @@
       const { StringDecoder } = require('node:string_decoder');
       const mkDecoded = function () {
         const dec = new StringDecoder('utf8');
-        return function (buf) { append(typeof buf === 'string' ? buf : dec.write(buf)); };
+        return function (buf) {
+          resetIdleTimer();
+          append(typeof buf === 'string' ? buf : dec.write(buf));
+        };
       };
       if (child.stdout && child.stdout.on) child.stdout.on('data', mkDecoded());
       if (child.stderr && child.stderr.on) child.stderr.on('data', mkDecoded());
 
-      const timer = setTimeout(function () { timedOut = true; killTree(spawn, child, isWin, group); }, timeoutMs);
-      const onAbort = function () { aborted = true; killTree(spawn, child, isWin, group); };
+      const onAbort = function () { aborted = true; clearTimers(); killTree(spawn, child, isWin, group); };
       if (sig) {
         if (sig.aborted) onAbort();
         else { try { sig.addEventListener('abort', onAbort, { once: true }); } catch (_) {} }
@@ -258,7 +285,7 @@
       function finish(code) {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        clearTimers();
         if (sig) { try { sig.removeEventListener('abort', onAbort); } catch (_) {} }
         receipt.done();
         resolve({
@@ -269,6 +296,9 @@
           ms: Math.max(0, now() - t0),
           truncated: truncated,
           timedOut: timedOut,
+          timeoutKind: timeoutKind,
+          idleTimeoutMs: idleTimeoutMs,
+          maxTimeoutMs: maxTimeoutMs,
           aborted: aborted
         });
       }
@@ -276,7 +306,7 @@
         child.on('error', function (e) {
           if (settled) return;
           settled = true;
-          clearTimeout(timer);
+          clearTimers();
           if (sig) { try { sig.removeEventListener('abort', onAbort); } catch (_) {} }
           receipt.done();
           reject(new Error('environment process error: ' + ((e && e.message) || e)));
@@ -383,6 +413,7 @@
           args: null,
           spawnOptions: { cwd: opts.cwd || getCwd(aid), shell: true, windowsHide: true, env: spawnEnv(opts.surface) },
           timeoutMs: opts.timeoutMs,
+          idleTimeoutMs: opts.idleTimeoutMs,
           maxTimeoutMs: opts.maxTimeoutMs,
           maxBytes: opts.maxBytes,
           signal: opts.signal,
