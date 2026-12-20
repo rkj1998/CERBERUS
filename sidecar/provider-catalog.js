@@ -625,7 +625,7 @@ function makeProviderCatalog(deps) {
         const models = normalizeAnthropic(data);
         result = { ok: true, provider, models: models.length ? models : CURATED_FALLBACKS.anthropic.slice(), live: true, cached: false };
       } else if (provider === 'vertex') {
-        let adc = { available: false, projectId: '', location: 'us-central1' };
+        let adc = { available: false, projectId: '', location: 'global' };
         try {
           adc = require('./providers/gemini.js').inspectAdc();
         } catch (_) {}
@@ -655,7 +655,7 @@ function makeProviderCatalog(deps) {
           fallback: !live,
           cached: false,
           project: adc.projectId || '',
-          location: adc.location || 'us-central1',
+          location: adc.location || 'global',
           adcAvailable: Boolean(adc.available),
         };
       }

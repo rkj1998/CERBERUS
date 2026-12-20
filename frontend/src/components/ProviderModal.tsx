@@ -46,7 +46,7 @@ const TABS: Array<{ id: ProviderTab; label: string; placeholder: string; hint: s
     id: 'vertex',
     label: 'Vertex AI (ADC)',
     placeholder: 'Application Default Credentials',
-    hint: 'Regional Vertex AI (us-central1) authenticated via local Application Default Credentials (no API key needed).',
+    hint: 'Global Vertex AI (aiplatform.googleapis.com) authenticated via local Application Default Credentials (no API key needed).',
     defaultModel: 'gemini-helium',
   },
   {
@@ -342,7 +342,7 @@ export function ProviderModal() {
                   <div>
                     <div className="font-semibold">Application Default Credentials (ADC)</div>
                     <div className="mt-0.5 text-[10px] text-emerald-200/80">
-                      Regional endpoint: <span className="text-emerald-100">us-central1</span> · Project: <span className="text-emerald-100">GOOGLE_CLOUD_PROJECT / quota_project_id</span>
+                      Endpoint: <span className="text-emerald-100">global (aiplatform.googleapis.com)</span> · Project: <span className="text-emerald-100">GOOGLE_CLOUD_PROJECT / quota_project_id</span>
                     </div>
                   </div>
                   <button

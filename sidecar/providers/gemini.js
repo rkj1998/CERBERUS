@@ -18,7 +18,7 @@
   const isAbort = provider.runtime.isAbort;
   const delay = provider.runtime.abortableDelay;
   const DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-  const DEFAULT_VERTEX_LOCATION = 'us-central1';
+  const DEFAULT_VERTEX_LOCATION = 'global';
   const VERTEX_CURATED_MODELS = [
     { id: 'gemini-helium', name: 'Gemini Helium (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
     { id: 'gemini-4-neon', name: 'Gemini 4 Neon (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },

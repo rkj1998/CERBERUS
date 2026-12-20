@@ -19391,14 +19391,14 @@ async function handleProviderConnectTake(req, res) {
 // what an unattended run of this provider would use RIGHT NOW — booleans and a source name, never a value
 function engineKeyPresence(id) {
   if (normalizeProvider(id) === 'vertex') {
-    let adc = { available: false, projectId: '', location: 'us-central1' };
+    let adc = { available: false, projectId: '', location: 'global' };
     try { adc = require('./providers/gemini.js').inspectAdc(); } catch (_) {}
     return {
       configured: !!adc.available,
       credentialSource: adc.available ? 'adc' : 'none',
       credentialStatus: adc.available ? 'configured' : 'missing',
       project: adc.projectId || '',
-      location: adc.location || 'us-central1',
+      location: adc.location || 'global',
     };
   }
   return credStore.presence(id);
