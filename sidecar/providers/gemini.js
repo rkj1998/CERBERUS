@@ -632,7 +632,7 @@
               signal: guard.signal
             })
             : isVertex
-              ? await doFetch(baseUrl + '/models/' + stripModelPrefix(model) + ':streamGenerateContent?alt=sse', {
+              ? await doFetch(baseUrl + '/models/' + (stripModelPrefix(model).toLowerCase() === 'gemini-4-helium' ? 'gemini-helium' : stripModelPrefix(model)) + ':streamGenerateContent?alt=sse', {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',

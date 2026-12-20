@@ -629,30 +629,12 @@ function makeProviderCatalog(deps) {
         try {
           adc = require('./providers/gemini.js').inspectAdc();
         } catch (_) {}
-        const gKey = String((opts && opts.googleApiKey) || apiKey || '').trim();
-        let liveModels = [];
-        let live = false;
-        if (gKey) {
-          try {
-            const gBase = String((opts && opts.googleBaseUrl) || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
-            const resp = await fetchWithTimeout(fetchImpl, gBase + '/models?pageSize=200', {
-              headers: { Accept: 'application/json', 'x-goog-api-key': gKey },
-            });
-            if (resp.ok) {
-              const data = await resp.json();
-              liveModels = normalizeGoogle(data).map((m) => Object.assign({}, m, { provider: 'vertex' }));
-              live = liveModels.length > 0;
-            }
-          } catch (_) {
-            liveModels = [];
-          }
-        }
         result = {
           ok: true,
           provider: 'vertex',
-          models: live ? liveModels : CURATED_FALLBACKS.vertex.slice(),
-          live,
-          fallback: !live,
+          models: CURATED_FALLBACKS.vertex.slice(),
+          live: false,
+          fallback: false,
           cached: false,
           project: adc.projectId || '',
           location: adc.location || 'global',

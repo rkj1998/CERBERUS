@@ -2782,6 +2782,14 @@ function activeProjectPermissionMode() {
   }
 }
 
+function normalizeVertexModelSlug(providerId, model) {
+  const m = String(model || '').trim();
+  if (String(providerId || '').trim().toLowerCase() === 'vertex' && m.toLowerCase() === 'gemini-4-helium') {
+    return 'gemini-helium';
+  }
+  return m;
+}
+
 function replaceAgentRoster(list) {
   agentRoster.clear();
   agentRosterRaw.clear();
@@ -2799,7 +2807,7 @@ function replaceAgentRoster(list) {
       system: derivedSystem,
       persona,
       name: String((a && a.name) || id).slice(0, 40),
-      model: (a && a.model) ? String(a.model) : null,
+      model: (a && a.model) ? normalizeVertexModelSlug(normalizeProviderId((a && a.provider) || ''), String(a.model)) : null,
       provider: normalizeProviderId((a && a.provider) || ''),
       fallbackProvider: (a && a.fallbackProvider) ? normalizeProviderId(String(a.fallbackProvider).trim().toLowerCase() === 'google' ? 'gemini' : String(a.fallbackProvider)) : '',
       fallbackModel: (a && a.fallbackModel) ? String(a.fallbackModel).trim() : '',
@@ -19148,13 +19156,10 @@ async function handleProviderCatalogModels(req, res, rawProvider) {
   const internalId = catalogProv === 'google' ? 'gemini' : catalogProv;
   const apiKey = providerRuntimeKey(internalId, '');
   const savedBaseUrl = providerRuntimeBaseUrl(internalId, '');
-  const googleApiKey = catalogProv === 'vertex' ? providerRuntimeKey('gemini', '') : '';
-  const googleBaseUrl = catalogProv === 'vertex' ? providerRuntimeBaseUrl('gemini', '') : '';
   const result = await providerCatalog.fetchLiveModels({
     provider: catalogProv,
     apiKey,
     baseUrl: queryBaseUrl || savedBaseUrl,
-    ...(googleApiKey ? { googleApiKey, googleBaseUrl } : {}),
     refresh,
   });
   return respondJson(res, 200, Object.assign({ ok: true, provider: catalogProv }, result));
@@ -19176,7 +19181,7 @@ async function handleProviderSave(req, res) {
     if (!r.ok) return json(500, { ok: false, provider: id, persisted: false, error: 'could not persist provider credentials to disk' });
     providerCatalog.clearCache();
   }
-  const requestedModel = String(body.model || '').trim();
+  const requestedModel = normalizeVertexModelSlug(id, String(body.model || '').trim());
   const effectiveModel = requestedModel || getProviderDefaultModel(id) || curatedDefaultModelFor(id);
   const effortArg = body.reasoningEffort !== undefined ? body.reasoningEffort : undefined;
   const saved = setProviderDefaultModel(id, effectiveModel, effortArg);
@@ -19210,7 +19215,7 @@ async function handleProjectDefaultProvider(req, res) {
   const normalizedInput = String(body.provider || '').trim().toLowerCase() === 'google' ? 'gemini' : body.provider;
   const id = normalizeProviderIdFromRegistry(normalizedInput, '');
   if (!id || !getProviderProfile(id)) return json(400, { ok: false, error: 'unknown provider' });
-  const requestedModel = String(body.model || '').trim();
+  const requestedModel = normalizeVertexModelSlug(id, String(body.model || '').trim());
   const effectiveModel = requestedModel || getProviderDefaultModel(id) || curatedDefaultModelFor(id);
   const effortArg = body.reasoningEffort !== undefined ? body.reasoningEffort : undefined;
   const saved = setProviderDefaultModel(id, effectiveModel, effortArg);

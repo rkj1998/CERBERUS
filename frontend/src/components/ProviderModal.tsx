@@ -77,7 +77,14 @@ export function ProviderModal() {
   useEffect(() => {
     setApiKey('');
     setFeedback(null);
-    setSelectedModel(currentInfo?.model || activeTabMeta.defaultModel);
+    let nextModel = currentInfo?.model || activeTabMeta.defaultModel;
+    if (tab === 'vertex') {
+      const verifiedVertex = ['gemini-helium', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon'];
+      if (nextModel === 'gemini-4-helium' || !verifiedVertex.includes(nextModel)) {
+        nextModel = 'gemini-helium';
+      }
+    }
+    setSelectedModel(nextModel);
     setReasoningEffort(currentInfo?.reasoningEffort || 'medium');
   }, [tab, currentInfo?.model, currentInfo?.reasoningEffort, activeTabMeta.defaultModel]);
 

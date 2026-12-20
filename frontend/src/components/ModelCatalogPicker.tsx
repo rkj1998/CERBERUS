@@ -313,8 +313,12 @@ export function ModelCatalogPicker({
                         {formatPrice(m.pricing?.promptPer1M)} / {formatPrice(m.pricing?.completionPer1M)} / 1M
                       </span>
                     ) : (
-                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-semibold text-sky-200">
-                        Direct API
+                      <span className={`rounded px-1.5 py-0.5 font-semibold ${
+                        m.provider === 'vertex' || provider === 'vertex'
+                          ? 'bg-emerald-500/15 text-emerald-200'
+                          : 'bg-sky-500/15 text-sky-200'
+                      }`}>
+                        {m.provider === 'vertex' || provider === 'vertex' ? 'Vertex AI' : 'Direct API'}
                       </span>
                     )}
                     {m.parameterSize && (

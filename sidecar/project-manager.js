@@ -779,7 +779,10 @@ function makeProjectManager(opts) {
     const normProv = rawProv === 'google' ? 'gemini' : rawProv;
     if (normProv) target.defaultProvider = normProv;
     if (o.model !== undefined) {
-      const m = String(o.model || '').trim();
+      let m = String(o.model || '').trim();
+      if ((normProv || target.defaultProvider) === 'vertex' && m.toLowerCase() === 'gemini-4-helium') {
+        m = 'gemini-helium';
+      }
       target.defaultModel = m || target.defaultModel || '';
     }
     if (o.reasoningEffort !== undefined) {
