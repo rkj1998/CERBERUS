@@ -119,8 +119,18 @@
     // (docs.x.ai/developers/cost-tracking). Returns null when the provider reported nothing.
     function providerCostUsd(usage) {
       if (!usage) return null;
-      if (usage.cost != null && isFinite(Number(usage.cost))) return Number(usage.cost);
-      if (usage.cost_in_usd_ticks != null && isFinite(Number(usage.cost_in_usd_ticks))) return Number(usage.cost_in_usd_ticks) / 1e10;
+      const tokTotal = num(usage.prompt_tokens) + num(usage.completion_tokens);
+      if (usage.cost != null && isFinite(Number(usage.cost))) {
+        const c = Number(usage.cost);
+        // Treat explicit 0 with non-zero tokens as omitted so our pricing fallback computes an estimate
+        if (c === 0 && tokTotal > 0) return null;
+        return c;
+      }
+      if (usage.cost_in_usd_ticks != null && isFinite(Number(usage.cost_in_usd_ticks))) {
+        const c = Number(usage.cost_in_usd_ticks) / 1e10;
+        if (c === 0 && tokTotal > 0) return null;
+        return c;
+      }
       return null;
     }
     function hasProviderCost(usage) { return providerCostUsd(usage) != null; }
@@ -173,22 +183,61 @@
         const cached = counts ? counts.cacheRead : 0;
         const reasoning = counts ? counts.reasoning : 0;
         const reported = providerCostUsd(usage);
-        const providerCost = reported != null;
+        const providerCost = reported != null && reported > 0;
         const price = providerCost ? null : catalogPrice(model);
         const tokensIn = num(usage && usage.prompt_tokens);
         const tokensOut = num(usage && usage.completion_tokens);
-        const usd = providerCost ? reported : (price ? inputUsd(usage, price) + tokensOut * price.out / 1e6 : 0);
+        let fallbackPricing = null;
+        if (typeof require === 'function') {
+          try {
+            const mp = require('./model-pricing.js');
+            if (mp && typeof mp.calculateCostBreakdown === 'function') {
+              fallbackPricing = mp.calculateCostBreakdown(route, model, usage);
+            }
+          } catch (_) { fallbackPricing = null; }
+        }
+        let inUsd = 0;
+        let outUsd = 0;
+        let usd = 0;
+        let costSource = 'unpriced';
+        if (providerCost) {
+          usd = reported;
+          costSource = 'provider';
+          if (fallbackPricing && fallbackPricing.usd > 0) {
+            const ratio = fallbackPricing.inputUsd / fallbackPricing.usd;
+            inUsd = usd * ratio;
+            outUsd = usd - inUsd;
+          } else {
+            const tot = tokensIn + tokensOut;
+            inUsd = tot > 0 ? usd * (tokensIn / tot) : 0;
+            outUsd = usd - inUsd;
+          }
+        } else if (price) {
+          inUsd = inputUsd(usage, price);
+          outUsd = tokensOut * price.out / 1e6;
+          usd = inUsd + outUsd;
+          costSource = 'estimated';
+        } else if (fallbackPricing && (tokensIn + tokensOut > 0)) {
+          inUsd = fallbackPricing.inputUsd;
+          outUsd = fallbackPricing.outputUsd;
+          usd = fallbackPricing.usd;
+          costSource = 'estimated';
+        } else if (reported === 0 && (tokensIn + tokensOut === 0)) {
+          costSource = 'provider';
+        }
         return {
           usd: usd,
+          inputUsd: inUsd,
+          outputUsd: outUsd,
           tokensIn: tokensIn,
           tokensOut: tokensOut,
           reasoningTokens: reasoning,
           cachedTokens: cached,
           cacheWriteTokens: counts ? counts.cacheWrite : 0,   // the input written to the prompt cache (part of tokensIn)
-          costSource: providerCost ? 'provider' : (price ? 'catalog' : 'unpriced'),
+          costSource: costSource,
           providerCost: providerCost,
-          catalogPriced: !!price,
-          unpriced: !providerCost && !price && (tokensIn + tokensOut > 0)
+          catalogPriced: !!price || !!fallbackPricing,
+          unpriced: costSource === 'unpriced' && (tokensIn + tokensOut > 0)
         };
       },
       /* THE ROUTE'S CACHE PRICES (W2.1 batched ageing weighs a batch with them): what reading and writing one cached

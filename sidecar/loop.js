@@ -3459,7 +3459,10 @@
       if (signinPool && typeof signinPool.booked === 'function') { try { signinPool.booked(subscriptionTokens); } catch (e) { failNote('loop.signinPool.booked', e); } }
       noteReading(usage);   // the usage anchor for the next fold decision (real count + the ruler on this same request)
       const costPayload = {
-        agentId, runId, usd: final.usd || 0, tokensIn: final.tokensIn || 0, tokensOut: final.tokensOut || 0,
+        agentId, runId, usd: final.usd || 0,
+        inputUsd: final.inputUsd || 0, outputUsd: final.outputUsd || 0,
+        costSource: final.costSource || (final.unpriced ? 'unpriced' : 'estimated'),
+        tokensIn: final.tokensIn || 0, tokensOut: final.tokensOut || 0,
         reasoningTokens: final.reasoningTokens || 0, cachedTokens: final.cachedTokens || 0, model, reconciled: true
       };
       // once per run: the first $0-because-unpriced turn says so on the wire (shared/schema.js obj() declares no

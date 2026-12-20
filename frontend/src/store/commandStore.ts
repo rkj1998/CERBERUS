@@ -45,6 +45,7 @@ import {
   saveAutonomyPosture,
   saveErpPolicies,
   saveProjectDefaultProvider,
+  saveProjectPermissionMode,
   saveWorkspaceLayout,
   setBrowserLiveCapture,
   speakStationText,
@@ -82,6 +83,7 @@ import type {
   ChannelStatusRecord,
   ConduitPulse,
   ConnectorRecord,
+  CostSource,
   CronJobRecord,
   ElicitationForm,
   EnvironmentThemeId,
@@ -93,6 +95,7 @@ import type {
   FurnitureKind,
   ModelInfo,
   NightShiftStatus,
+  PermissionMode,
   OutboxItem,
   ProjectFileRecord,
   PendingApproval,
@@ -219,6 +222,7 @@ export interface CommandState {
   defaultProvider: string;
   defaultModel: string;
   defaultReasoningEffort: AgentNode['reasoningEffort'];
+  permissionMode: PermissionMode;
   providers: ProviderInfo[];
   ollamaModels: ModelInfo[];
   runs: RunRecord[];
@@ -357,6 +361,7 @@ let state: CommandState = {
   defaultProvider: '',
   defaultModel: '',
   defaultReasoningEffort: '',
+  permissionMode: 'ask',
   providers: [],
   ollamaModels: [],
   runs: [],
@@ -748,26 +753,44 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       break;
     }
     case 'agent.cost': {
+      const prev = state.agents[agentId];
+      const turnUsd = Number(p.usd || 0);
+      const turnIn = Number(p.tokensIn || 0);
+      const turnOut = Number(p.tokensOut || 0);
+      const turnCached = Number(p.cachedTokens || 0);
+      const turnInUsd = Number(p.inputUsd ?? 0);
+      const turnOutUsd = Number(p.outputUsd ?? 0);
+      const nextSource = (p.costSource === 'provider' || p.costSource === 'estimated' || p.costSource === 'unpriced')
+        ? (p.costSource as CostSource)
+        : (p.unpriced ? 'unpriced' : (turnUsd > 0 ? 'estimated' : prev?.costSource));
+      const sameRun = Boolean(prev?.runId && prev.runId === runId);
       upsertAgent(agentId, {
         runId,
-        usd: Number(p.usd || 0),
-        tokensIn: Number(p.tokensIn || 0),
-        tokensOut: Number(p.tokensOut || 0),
-        model: String(p.model || state.agents[agentId]?.model || ''),
+        usd: turnUsd > 0 ? turnUsd : (prev?.usd || 0),
+        inputUsd: p.inputUsd !== undefined ? (sameRun ? (prev?.inputUsd || 0) + turnInUsd : turnInUsd) : prev?.inputUsd,
+        outputUsd: p.outputUsd !== undefined ? (sameRun ? (prev?.outputUsd || 0) + turnOutUsd : turnOutUsd) : prev?.outputUsd,
+        cachedTokens: p.cachedTokens !== undefined ? (sameRun ? (prev?.cachedTokens || 0) + turnCached : turnCached) : prev?.cachedTokens,
+        costSource: nextSource,
+        tokensIn: turnIn || prev?.tokensIn || 0,
+        tokensOut: turnOut || prev?.tokensOut || 0,
+        model: String(p.model || prev?.model || ''),
       });
       break;
     }
     case 'agent.run.end': {
       const reason = String(p.outcome || p.reason || 'done');
       const isErr = reason === 'failed' || reason === 'error' || reason === 'refused';
+      const endErr = String(p.error || p.message || p.failureMessage || '').trim();
+      const prevAgent = state.agents[agentId];
       upsertAgent(agentId, {
         runId,
         status: reason,
         visualState: isErr ? 'error' : 'idle',
-        turns: Number(p.turns ?? state.agents[agentId]?.turns ?? 0),
-        usd: Number(p.usd ?? state.agents[agentId]?.usd ?? 0),
+        turns: Number(p.turns ?? prevAgent?.turns ?? 0),
+        usd: Number(p.usd ?? prevAgent?.usd ?? 0),
         reasoning: false,
         waiting: '',
+        ...(isErr && (endErr || !prevAgent?.lastError) ? { lastError: endErr || String(p.failureCode || reason) } : {}),
         ...(isErr ? {} : { lastCompletedAt: performance.now() }),
       });
       if (state.transcript.some((tr) => tr.runId === runId && (tr.thinkingStreaming || tr.handoff?.thinkingStreaming))) {
@@ -1685,6 +1708,9 @@ async function pollProjects(): Promise<void> {
       if (activeMeta?.defaultReasoningEffort !== undefined) {
         patch.defaultReasoningEffort = activeMeta.defaultReasoningEffort || '';
       }
+      if (activeMeta?.permissionMode) {
+        patch.permissionMode = activeMeta.permissionMode;
+      }
     }
     if (Array.isArray(res.blueprints)) patch.blueprints = res.blueprints as ProjectBlueprint[];
     if (Array.isArray(res.sessions)) patch.sessions = res.sessions as SessionSummary[];
@@ -2392,6 +2418,21 @@ export const commandActions = {
         defaultReasoningEffort: (res.defaultReasoningEffort || reasoningEffort || '') as AgentNode['reasoningEffort'],
       });
       await Promise.all([pollProviders(false), pollProjects(), pollRoster()]);
+    }
+    return res;
+  },
+  async setProjectPermissionMode(mode: PermissionMode) {
+    const nextAgents: Record<string, AgentNode> = {};
+    for (const [id, agent] of Object.entries(state.agents)) {
+      nextAgents[id] = { ...agent, approvalMode: mode };
+    }
+    setState({ permissionMode: mode, agents: nextAgents });
+    const res = await saveProjectPermissionMode({
+      permissionMode: mode,
+      projectId: state.activeProjectId || undefined,
+    });
+    if (res.ok) {
+      await pollProjects();
     }
     return res;
   },

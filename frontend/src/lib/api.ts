@@ -242,6 +242,33 @@ export async function saveProjectDefaultProvider(payload: {
   };
 }
 
+export async function saveProjectPermissionMode(payload: {
+  permissionMode: 'ask' | 'auto_edit' | 'full';
+  projectId?: string;
+}): Promise<{
+  ok: boolean;
+  permissionMode?: 'ask' | 'auto_edit' | 'full';
+  updatedAgentIds?: string[];
+  error?: string;
+}> {
+  const res = await apiFetch('/api/projects/permission-mode', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    permissionMode?: 'ask' | 'auto_edit' | 'full';
+    updatedAgentIds?: string[];
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    permissionMode: data.permissionMode,
+    updatedAgentIds: data.updatedAgentIds,
+    error: data.error,
+  };
+}
+
 export async function fetchProviderCatalogModels(
   provider: string,
   opts?: { refresh?: boolean; baseUrl?: string }

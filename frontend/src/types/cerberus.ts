@@ -1,5 +1,9 @@
 export type AgentVisualState = 'idle' | 'streaming' | 'approval' | 'error';
 
+export type PermissionMode = 'ask' | 'auto_edit' | 'full';
+
+export type CostSource = 'provider' | 'estimated' | 'unpriced';
+
 export type CameraPreset = 'overview' | 'focus' | 'topdown';
 
 export type ViewMode = '3d' | 'graph';
@@ -238,6 +242,7 @@ export interface ProjectSummary {
   defaultProvider?: string;
   defaultModel?: string;
   defaultReasoningEffort?: ReasoningEffort;
+  permissionMode?: PermissionMode;
   activeSessionId: string;
   createdAt: number;
   updatedAt: number;
@@ -262,7 +267,7 @@ export interface AgentNode {
   role?: string;
   provider?: string;
   reasoningEffort?: ReasoningEffort;
-  approvalMode?: 'ask' | 'auto' | 'full';
+  approvalMode?: 'ask' | 'auto' | 'auto_edit' | 'full';
   executionProfile?: 'standard' | 'safe-cell' | 'full-access' | 'trusted-project' | 'this-computer' | 'station-gear';
   capabilities?: string[];
   avatarId?: string;
@@ -285,6 +290,10 @@ export interface AgentNode {
   trigger: string;
   turns: number;
   usd: number;
+  inputUsd?: number;
+  outputUsd?: number;
+  cachedTokens?: number;
+  costSource?: CostSource;
   tokensIn: number;
   tokensOut: number;
   reasoning: boolean;

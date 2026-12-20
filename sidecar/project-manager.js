@@ -314,6 +314,13 @@ function buildCubicleItemsForCrew(crewList) {
   return items;
 }
 
+function normalizePermissionMode(mode) {
+  const raw = String(mode || '').trim().toLowerCase();
+  if (raw === 'full' || raw === 'full_access' || raw === 'full-access') return 'full';
+  if (raw === 'auto_edit' || raw === 'auto-edit' || raw === 'auto') return 'auto_edit';
+  return 'ask';
+}
+
 function makeProjectManager(opts) {
   const workspacesRoot = String((opts && opts.workspaces) || process.cwd());
   const useCustomRoot = Boolean(process.env.CERBERUS_WORKSPACES || process.env.STARNET_WORKSPACES);
@@ -653,7 +660,7 @@ function makeProjectManager(opts) {
     };
   }
 
-  function createProject({ name, goal, blueprintId, provider, model, defaultProvider, defaultModel }) {
+  function createProject({ name, goal, blueprintId, provider, model, defaultProvider, defaultModel, permissionMode }) {
     const cleanName = String(name || '').trim().slice(0, 64);
     if (!cleanName) return { ok: false, error: 'Project name is required' };
     const bp = PROJECT_BLUEPRINTS.find((b) => b.id === blueprintId) || PROJECT_BLUEPRINTS[0];
@@ -666,6 +673,7 @@ function makeProjectManager(opts) {
     const now = Date.now();
     const resolvedProvider = String(provider || defaultProvider || 'openrouter').trim();
     const resolvedModel = String(model || defaultModel || 'google/gemini-4-hydrogen').trim();
+    const resolvedPermissionMode = normalizePermissionMode(permissionMode);
 
     // Seed starter workspace files
     for (const sf of bp.starterFiles || []) {
@@ -686,7 +694,7 @@ function makeProjectManager(opts) {
       system: `Role: Primary Orchestrator\nProject: ${cleanName}${goal ? `\nGoal: ${String(goal).trim()}` : ''}`,
       provider: resolvedProvider,
       model: resolvedModel,
-      approvalMode: 'ask',
+      approvalMode: resolvedPermissionMode,
       executionProfile: 'trusted-project',
       capabilities: ['cabinet', 'mcp', 'outbox', 'delegation', 'dish', 'workbench'],
       avatarId: 'commander',
@@ -704,7 +712,7 @@ function makeProjectManager(opts) {
       system: `Role: ${c.role}\nProject: ${cleanName}\n${c.persona}`,
       provider: resolvedProvider,
       model: resolvedModel,
-      approvalMode: 'ask',
+      approvalMode: resolvedPermissionMode,
       executionProfile: 'trusted-project',
       capabilities: c.capabilities.slice(),
       avatarId: c.avatarId,
@@ -742,6 +750,7 @@ function makeProjectManager(opts) {
       preset: bp.preset,
       defaultProvider: resolvedProvider,
       defaultModel: resolvedModel,
+      permissionMode: resolvedPermissionMode,
       activeSessionId: sess.meta.id,
       createdAt: now,
       updatedAt: now,
@@ -779,6 +788,17 @@ function makeProjectManager(opts) {
     target.updatedAt = Date.now();
     saveIndex();
     return { ok: true, project: Object.assign({}, target) };
+  }
+
+  function setProjectPermissionMode(projectId, mode) {
+    const pid = projectId || index.activeProjectId;
+    const target = index.projects.find((p) => p.id === pid) || getActiveProject();
+    if (!target) return { ok: false, error: 'Unknown project: ' + pid };
+    const norm = normalizePermissionMode(mode);
+    target.permissionMode = norm;
+    target.updatedAt = Date.now();
+    saveIndex();
+    return { ok: true, permissionMode: norm, project: Object.assign({}, target) };
   }
 
   function setActiveProject(projectId) {
@@ -1068,6 +1088,7 @@ function makeProjectManager(opts) {
     listProjects,
     createProject,
     setProjectDefaultProvider,
+    setProjectPermissionMode,
     setActiveProject,
     deleteProject,
     saveProjectRosterSnapshot,
@@ -1090,4 +1111,5 @@ module.exports = {
   makeProjectManager,
   PROJECT_BLUEPRINTS,
   resolveModelMaxContext,
+  normalizePermissionMode,
 };

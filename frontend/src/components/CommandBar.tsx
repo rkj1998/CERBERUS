@@ -1,21 +1,66 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Send, Square, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronDown, Mic, MicOff, Send, Shield, ShieldAlert, ShieldCheck, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { transcribeAudioBlob } from '../lib/api';
 import { commandActions, useCommandStore } from '../store/commandStore';
+import type { PermissionMode } from '../types/cerberus';
 
 const MIN_COMPOSER_HEIGHT = 44;
 const MAX_COMPOSER_HEIGHT = 220;
+
+const PERMISSION_OPTIONS: Array<{
+  mode: PermissionMode;
+  label: string;
+  shortLabel: string;
+  desc: string;
+  badgeClass: string;
+}> = [
+  {
+    mode: 'ask',
+    label: 'Ask',
+    shortLabel: 'Ask',
+    desc: 'Prompts before writes, shell commands, and dispatches.',
+    badgeClass: 'border-slate-700/70 bg-slate-900/80 text-slate-300 hover:border-slate-500',
+  },
+  {
+    mode: 'auto_edit',
+    label: 'Auto-Edit',
+    shortLabel: 'Auto-Edit',
+    desc: 'Auto-approves workspace file reads/writes; asks before shell.',
+    badgeClass: 'border-amber-500/45 bg-amber-950/35 text-amber-200 hover:border-amber-400/70',
+  },
+  {
+    mode: 'full',
+    label: 'Full Access',
+    shortLabel: 'Full Access',
+    desc: 'Executes all workspace tools, shell & worker dispatches with zero prompts.',
+    badgeClass: 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200 hover:border-emerald-400/80',
+  },
+];
 
 export function CommandBar() {
   const store = useCommandStore();
   const [prompt, setPrompt] = useState('');
   const [recording, setRecording] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState('');
+  const [permMenuOpen, setPermMenuOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const permMenuRef = useRef<HTMLDivElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
 
   const targetAgent = store.agents[store.selectedAgentId] || Object.values(store.agents)[0];
+  const activePerm = PERMISSION_OPTIONS.find((o) => o.mode === store.permissionMode) || PERMISSION_OPTIONS[0];
+
+  useEffect(() => {
+    if (!permMenuOpen) return;
+    const onOutside = (ev: MouseEvent) => {
+      if (permMenuRef.current && !permMenuRef.current.contains(ev.target as Node)) {
+        setPermMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [permMenuOpen]);
 
   // Smoothly auto-expand upward from 1 line (44px) up to ~8 lines (220px)
   useEffect(() => {
@@ -123,6 +168,72 @@ export function CommandBar() {
         </div>
 
         <div className="mb-0.5 flex shrink-0 items-center gap-1.5">
+          <div ref={permMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setPermMenuOpen((o) => !o)}
+              title={`Permission mode: ${activePerm.label} — ${activePerm.desc}`}
+              className={`flex items-center gap-1 rounded-xl border px-2 py-2 font-mono text-[10.5px] font-medium transition ${activePerm.badgeClass}`}
+            >
+              {activePerm.mode === 'full' ? (
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              ) : activePerm.mode === 'auto_edit' ? (
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <Shield className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="hidden sm:inline">{activePerm.shortLabel}</span>
+              <ChevronDown className="h-3 w-3 opacity-70" />
+            </button>
+
+            {permMenuOpen && (
+              <div className="absolute right-0 bottom-11 z-40 w-64 rounded-xl border border-slate-700/80 bg-[#0b0f17]/96 p-1.5 shadow-2xl backdrop-blur-xl">
+                <div className="px-2 py-1 font-mono text-[9.5px] font-semibold tracking-wider text-slate-400">
+                  EXECUTION PERMISSIONS
+                </div>
+                {PERMISSION_OPTIONS.map((opt) => {
+                  const active = opt.mode === store.permissionMode;
+                  return (
+                    <button
+                      key={opt.mode}
+                      type="button"
+                      onClick={() => {
+                        setPermMenuOpen(false);
+                        void commandActions.setProjectPermissionMode(opt.mode);
+                      }}
+                      className={`mt-0.5 flex w-full flex-col rounded-lg border px-2.5 py-2 text-left transition ${
+                        active
+                          ? 'border-cyan-500/45 bg-cyan-950/35 text-slate-100'
+                          : 'border-transparent text-slate-300 hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[11px] font-semibold">
+                        <span className="inline-flex items-center gap-1.5">
+                          {opt.mode === 'full' ? (
+                            <ShieldAlert className="h-3.5 w-3.5 text-emerald-400" />
+                          ) : opt.mode === 'auto_edit' ? (
+                            <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+                          ) : (
+                            <Shield className="h-3.5 w-3.5 text-slate-400" />
+                          )}
+                          {opt.label}
+                        </span>
+                        {active && (
+                          <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[8.5px] text-cyan-200">
+                            ACTIVE
+                          </span>
+                        )}
+                      </div>
+                      <span className="mt-0.5 text-[10.5px] leading-snug text-slate-400">
+                        {opt.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => commandActions.toggleTts()}

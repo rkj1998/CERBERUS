@@ -104,6 +104,9 @@
     const unrestrictedFn = typeof opts.unrestrictedHost === 'function' ? opts.unrestrictedHost : null;
     const unrestricted = unrestrictedFn ? false : opts.unrestrictedHost === true;
     const unrestrictedNow = () => { if (unrestrictedFn) { try { return unrestrictedFn() === true; } catch (_) { return false; } } return unrestricted; };
+    const autoEditFn = typeof opts.autoEdit === 'function' ? opts.autoEdit : null;
+    const autoEdit = autoEditFn ? false : opts.autoEdit === true;
+    const autoEditNow = () => { if (autoEditFn) { try { return autoEditFn() === true; } catch (_) { return false; } } return autoEdit; };
     const hardline = typeof opts.hardline === 'function' ? opts.hardline : null;
     const sessionKey = opts.sessionKey || 'default';
     const grantsSession = opts.grantsSession instanceof Map ? opts.grantsSession : new Map();
@@ -291,6 +294,13 @@
       if (!(tool && tool.freshConsent === true)) {
         if (exactCommand(tool)) { if (grantedExact(call, tool)) return { allow: true, scope: scope, reason: 'previously granted for this exact command' }; }
         else if (granted(dangerKey(tool))) return { allow: true, scope: scope, reason: 'previously granted' };
+      }
+      // 3.5 AUTO-EDIT — allow workspace file/memory reads & writes without prompting; still ask/lock execute & network.
+      if (autoEditNow() && !networkOf(call, tool) && (scope === 'read' || scope === 'write')) {
+        const cap = tool && tool.capability;
+        if (cap === 'cabinet' || cap === 'memory') {
+          return { allow: true, reason: 'auto-edit', scope: 'auto_edit' };
+        }
       }
       // 4. RESOLVE.
       if (scope === 'read' && !networkOf(call, tool)) return { allow: true, scope: scope, reason: 'read-only, non-network' };

@@ -19,6 +19,7 @@
   const delay = provider.runtime.abortableDelay;
   const DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta';
   const RETRY_DELAYS = [400, 1200];
+  const CONNECT_TIMEOUT_DELAYS = [2000, 5000];
   const REWARM_MIN_MS = 5 * 60 * 1000;
 
   function cleanBaseUrl(value) {
@@ -518,6 +519,7 @@
       // `waited` is the backoff actually spent; the exhaustion marker reports it so the loop counts it, not repeats it.
       const retries = (maxRetries == null) ? RETRY_DELAYS.length : maxRetries;
       let waited = 0;
+      let connectTimeoutRetries = 0;
       for (let attempt = 0; ; attempt++) {
         if (signal && signal.aborted) throw abortError();
         let res;
@@ -541,6 +543,17 @@
         } catch (e) {
           if (isAbort(e, signal)) throw e;
           provider.runtime.stampRequestHost(e, baseUrl);   // a TLS/socket cause names no host: say which one we dialled
+          const isConnectTimeout = (e && e.code === 'PROVIDER_STREAM_TIMEOUT' && e.phase === 'connect')
+            || /provider stream connect timed out/i.test(String((e && e.message) || ''));
+          if (isConnectTimeout) {
+            if (connectTimeoutRetries < CONNECT_TIMEOUT_DELAYS.length) {
+              const wait = CONNECT_TIMEOUT_DELAYS[connectTimeoutRetries++];
+              waited += wait;
+              await delay(wait, signal);
+              continue;
+            }
+            throw provider.runtime.markPreStreamRetriesExhausted(e, { attempts: attempt + 1, waitedMs: waited });
+          }
           // a TLS rejection or a crash in our own request code cannot heal by re-sending: fail fast, unmarked
           const failure = classifyApiError(e, { model });   // unreachable: one retry (its retryBudget), then name the host
           if (!failure.retryable) throw e;

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, Cpu, Gauge, Users, Zap } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
@@ -24,12 +25,20 @@ const LED_CLASS: Record<AgentVisualState, string> = {
 
 export function CrewRail() {
   const store = useCommandStore();
+  const [burnOpen, setBurnOpen] = useState(false);
+  const [costAgentId, setCostAgentId] = useState<string | null>(null);
   const agents = Object.values(store.agents).sort((a, b) =>
     a.agentId === 'agent' ? -1 : b.agentId === 'agent' ? 1 : a.agentId.localeCompare(b.agentId)
   );
 
   const totalUsd = agents.reduce((acc, a) => acc + (a.usd || 0), 0);
-  const totalTokens = agents.reduce((acc, a) => acc + (a.tokensIn || 0) + (a.tokensOut || 0), 0);
+  const totalInUsd = agents.reduce((acc, a) => acc + (a.inputUsd || 0), 0);
+  const totalOutUsd = agents.reduce((acc, a) => acc + (a.outputUsd || 0), 0);
+  const totalInTok = agents.reduce((acc, a) => acc + (a.tokensIn || 0), 0);
+  const totalOutTok = agents.reduce((acc, a) => acc + (a.tokensOut || 0), 0);
+  const totalCachedTok = agents.reduce((acc, a) => acc + (a.cachedTokens || 0), 0);
+  const totalTokens = totalInTok + totalOutTok;
+  const hasEstimated = agents.some((a) => a.costSource === 'estimated');
   const globalSavedUsd = store.cacheStats.global.totalUsdSaved || 0;
   const globalSavedTok = store.cacheStats.global.totalTokensSaved || 0;
   const globalHits = store.cacheStats.global.totalHits || 0;
@@ -67,10 +76,31 @@ export function CrewRail() {
             </div>
 
             {/* Live burn rate & smart cache savings strip */}
-            <div className="border-b border-slate-800/70 bg-slate-950/40 px-3.5 py-2 font-mono text-[10px]">
-              <div className="grid grid-cols-2 gap-2">
+            <div className="relative border-b border-slate-800/70 bg-slate-950/40 px-3.5 py-2 font-mono text-[10px]">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setBurnOpen((v) => !v)}
+                onMouseEnter={() => setBurnOpen(true)}
+                onMouseLeave={() => setBurnOpen(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setBurnOpen((v) => !v);
+                  }
+                }}
+                title="Hover or click for session cost breakdown (input/output tokens & USD)"
+                className="grid cursor-pointer grid-cols-2 gap-2 rounded-lg p-1 -m-1 transition hover:bg-slate-900/60"
+              >
                 <div>
-                  <div className="text-slate-500">BURN RATE</div>
+                  <div className="flex items-center gap-1 text-slate-500">
+                    BURN RATE
+                    {hasEstimated && (
+                      <span className="rounded bg-amber-500/20 px-1 text-[7.5px] font-semibold text-amber-200">
+                        est.
+                      </span>
+                    )}
+                  </div>
                   <div className="text-slate-200">${totalUsd.toFixed(4)}</div>
                 </div>
                 <div>
@@ -78,6 +108,41 @@ export function CrewRail() {
                   <div className="text-slate-200">{totalTokens.toLocaleString()}</div>
                 </div>
               </div>
+
+              {burnOpen && (
+                <div
+                  onMouseEnter={() => setBurnOpen(true)}
+                  onMouseLeave={() => setBurnOpen(false)}
+                  className="mt-2 rounded-lg border border-slate-700/80 bg-[#0b0f17]/96 p-2.5 text-[9.5px] shadow-xl"
+                >
+                  <div className="mb-1.5 flex items-center justify-between font-semibold text-slate-200">
+                    <span>SESSION COST BREAKDOWN</span>
+                    <span className={hasEstimated ? 'text-amber-300' : 'text-emerald-300'}>
+                      {hasEstimated ? 'includes est.' : 'provider'}
+                    </span>
+                  </div>
+                  <div className="space-y-1 text-slate-300">
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Input ({totalInTok.toLocaleString()} tok)</span>
+                      <span>${totalInUsd.toFixed(4)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Output ({totalOutTok.toLocaleString()} tok)</span>
+                      <span>${totalOutUsd.toFixed(4)}</span>
+                    </div>
+                    {totalCachedTok > 0 && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Cached Input</span>
+                        <span>{totalCachedTok.toLocaleString()} tok</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between border-t border-slate-800 pt-1 font-semibold text-cyan-200">
+                      <span>Total Session</span>
+                      <span>${totalUsd.toFixed(4)}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
               <div className="mt-2 flex items-center justify-between gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-950/25 px-2 py-1 text-[9.5px] text-emerald-200">
                 <span className="inline-flex items-center gap-1 font-semibold">
                   <Zap className="h-3 w-3 text-emerald-400" />
@@ -138,10 +203,65 @@ export function CrewRail() {
                             </span>
                             <span className="truncate">{dispModel}</span>
                           </span>
-                          <span className="shrink-0 text-slate-300">${a.usd.toFixed(4)}</span>
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCostAgentId((cur) => (cur === a.agentId ? null : a.agentId));
+                            }}
+                            onMouseEnter={() => setCostAgentId(a.agentId)}
+                            onMouseLeave={() => setCostAgentId((cur) => (cur === a.agentId ? null : cur))}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setCostAgentId((cur) => (cur === a.agentId ? null : a.agentId));
+                              }
+                            }}
+                            title={`Input: ${(a.tokensIn || 0).toLocaleString()} tok ($${(a.inputUsd || 0).toFixed(4)}) · Output: ${(a.tokensOut || 0).toLocaleString()} tok ($${(a.outputUsd || 0).toFixed(4)}) · Source: ${a.costSource || 'estimated'}`}
+                            className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-slate-300 transition hover:bg-slate-800/80"
+                          >
+                            ${a.usd.toFixed(4)}
+                            {a.costSource === 'estimated' && a.usd > 0 && (
+                              <span className="text-[7.5px] text-amber-300">est</span>
+                            )}
+                          </span>
                         </div>
                       );
                     })()}
+
+                    {costAgentId === a.agentId && (a.tokensIn > 0 || a.tokensOut > 0 || a.usd > 0) && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-1.5 rounded-lg border border-slate-700/80 bg-[#0b0f17]/96 p-2 font-mono text-[9px] text-slate-300 shadow-lg"
+                      >
+                        <div className="mb-1 flex items-center justify-between text-[8.5px] text-slate-400">
+                          <span>COST BREAKDOWN</span>
+                          <span className={a.costSource === 'provider' ? 'text-emerald-300' : 'text-amber-300'}>
+                            {a.costSource === 'provider' ? 'provider' : a.costSource === 'unpriced' ? 'unpriced' : 'estimated'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">In ({(a.tokensIn || 0).toLocaleString()})</span>
+                          <span>${(a.inputUsd || 0).toFixed(4)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Out ({(a.tokensOut || 0).toLocaleString()})</span>
+                          <span>${(a.outputUsd || 0).toFixed(4)}</span>
+                        </div>
+                        {(a.cachedTokens || 0) > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Cached</span>
+                            <span>{(a.cachedTokens || 0).toLocaleString()} tok</span>
+                          </div>
+                        )}
+                        <div className="mt-0.5 flex justify-between border-t border-slate-800 pt-0.5 font-semibold text-cyan-200">
+                          <span>Total</span>
+                          <span>${a.usd.toFixed(4)}</span>
+                        </div>
+                      </div>
+                    )}
 
                     {(() => {
                       const cs = store.cacheStats.agents[a.agentId];

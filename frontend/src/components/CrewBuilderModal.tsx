@@ -150,7 +150,7 @@ export function CrewBuilderModal() {
     setReasoningEffort(agent.reasoningEffort || '');
     setAvatarId(agent.avatarId || arch.id);
     setAvatarColor(agent.avatarColor || arch.defaultAccent);
-    setApprovalMode(agent.approvalMode || 'ask');
+    setApprovalMode(agent.approvalMode === 'auto_edit' ? 'auto' : (agent.approvalMode || 'ask'));
     setExecutionProfile(normalizeUiProfile(agent.executionProfile));
     setCapabilities(defaultCapsForAgent(agent));
     setCacheEnabled(Boolean(agent.cacheEnabled));

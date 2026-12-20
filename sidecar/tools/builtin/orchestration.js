@@ -1366,6 +1366,7 @@
               signal: ac ? ac.signal : parentSignal,   // own controller when this worker has a wall clock (see above)
               runId: workerRunId, trigger: 'directive', surface: 'autonomous',
               parentRunId: ctx && ctx.runId, delegatedBy: (ctx && ctx.agentId) || '',
+              delegatedApprovalMode: (ctx && ctx.approvalMode) || (o2 && o2.approvalMode) || undefined,
               // SESSION TARGETING: the run host files a run under its streamId (runStore.record + the durable
               // transcript) and scopes its working memory to that stream. Absent -> undefined, byte-identical to
               // the pre-2026-07-30 call. This is the DURABLE half; deliverToSession is the visible one.

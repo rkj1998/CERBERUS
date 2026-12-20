@@ -2766,6 +2766,22 @@ function objectsForAgentCapabilities(agentId, explicitObjects) {
   return [...byKey.values()];
 }
 
+function normalizeApprovalMode(v) {
+  const raw = String(v || '').trim().toLowerCase();
+  if (raw === 'full' || raw === 'full_access' || raw === 'full-access') return 'full';
+  if (raw === 'auto_edit' || raw === 'auto-edit' || raw === 'auto') return 'auto_edit';
+  return 'ask';
+}
+
+function activeProjectPermissionMode() {
+  try {
+    const proj = getProjectManager().getActiveProject();
+    return proj && proj.permissionMode ? normalizeApprovalMode(proj.permissionMode) : 'ask';
+  } catch (_) {
+    return 'ask';
+  }
+}
+
 function replaceAgentRoster(list) {
   agentRoster.clear();
   agentRosterRaw.clear();
@@ -2773,7 +2789,7 @@ function replaceAgentRoster(list) {
     const id = a && String(a.agentId || '');
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) continue;
     if (a && typeof a === 'object') agentRosterRaw.set(id, a);   // stash the raw record so unknown fields survive re-save
-    const approvalMode = ((a && a.approvalMode) === 'full') ? 'full' : 'ask';
+    const approvalMode = normalizeApprovalMode(a && a.approvalMode);
     const role = String((a && a.role) || '').slice(0, 120);
     const persona = String((a && a.persona) || '').slice(0, 4000);
     const explicitSystem = String((a && a.system) || '');
@@ -2861,7 +2877,7 @@ function saveAgentRoster(updatedAt) {
         model: a.model || null,
         provider: a.provider || null,
         role: a.role || '',
-        approvalMode: (a.approvalMode === 'full') ? 'full' : 'ask',
+        approvalMode: normalizeApprovalMode(a.approvalMode),
         executionProfile: normalizeCerberusProfile(a.executionProfile, { approvalMode: a.approvalMode, backendId: executionEnvironment && executionEnvironment.backendId }),
         capabilities: normalizeCapabilitiesList(a.capabilities, isPrimaryLeadAgent(agentId, a)),
         avatarId: a.avatarId || '',
@@ -15261,6 +15277,7 @@ const ROUTES = [
   { m: 'GET', exact: '/api/projects', h: handleProjectsList },
   { m: 'POST', exact: '/api/projects', h: handleProjectCreate },
   { m: 'POST', exact: '/api/projects/default-provider', h: handleProjectDefaultProvider },
+  { m: 'POST', exact: '/api/projects/permission-mode', h: handleProjectPermissionMode },
   { m: 'DELETE', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})(?:\?.*)?$/, h: (req, res, m) => handleProjectDelete(req, res, m[1]) },
   { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/activate(?:\?.*)?$/, h: (req, res, m) => handleProjectActivate(req, res, m[1]) },
   { m: 'GET', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionsList(req, res, m[1]) },
@@ -19203,6 +19220,43 @@ async function handleProjectDefaultProvider(req, res) {
     defaultProvider: id,
     defaultModel: saved.model || effectiveModel || '',
     defaultReasoningEffort: saved.reasoningEffort || '',
+    project: projResult && projResult.project ? projResult.project : null,
+  });
+}
+
+async function handleProjectPermissionMode(req, res) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body; try { body = JSON.parse(await readBody(req, 1 << 14)) || {}; } catch (_) { return json(400, { ok: false, error: 'bad json' }); }
+  const mode = normalizeApprovalMode(body.permissionMode || body.approvalMode || 'ask');
+  const uiTrusted = !CLIENT_TOKEN || apiauth.apiTokenOk(req, API_TOKEN);
+  if (mode === 'full' && !uiTrusted) {
+    return json(403, { ok: false, error: 'Full Access requires a trusted desktop/client token' });
+  }
+  let projResult = null;
+  try {
+    projResult = getProjectManager().setProjectPermissionMode(body.projectId, mode);
+  } catch (e) {
+    return json(500, { ok: false, error: String((e && e.message) || e) });
+  }
+  const updatedAgentIds = [];
+  for (const [aid, rec] of agentRoster.entries()) {
+    const nextRec = Object.assign({}, rec, { approvalMode: mode });
+    agentRoster.set(aid, nextRec);
+    const raw = agentRosterRaw.get(aid);
+    if (raw && typeof raw === 'object') {
+      agentRosterRaw.set(aid, Object.assign({}, raw, { approvalMode: mode }));
+    }
+    updatedAgentIds.push(aid);
+  }
+  try { saveAgentRoster(); } catch (_) {}
+  try {
+    const liveRosterList = [...agentRoster].map(([aid, rec]) => formatRosterAgentPublic(aid, rec));
+    getProjectManager().saveProjectRosterSnapshot(projResult && projResult.project && projResult.project.id, liveRosterList);
+  } catch (_) {}
+  return json(200, {
+    ok: true,
+    permissionMode: mode,
+    updatedAgentIds,
     project: projResult && projResult.project ? projResult.project : null,
   });
 }
@@ -23454,7 +23508,7 @@ function executeProvisionCrewAndRooms(spec, opts) {
     agentRoster.set('agent', hero);
     agentRosterRaw.set('agent', formatRosterAgentPublic('agent', hero));
   }
-  const defaultApproval = s.approvalMode === 'full' ? 'full' : 'ask';
+  const defaultApproval = s.approvalMode ? normalizeApprovalMode(s.approvalMode) : activeProjectPermissionMode();
   const usedSlots = new Set();
   const usedAvatars = new Set();
   for (const [, existing] of agentRoster.entries()) {
@@ -23481,7 +23535,7 @@ function executeProvisionCrewAndRooms(spec, opts) {
     const explicitModel = String(a.model || '').trim();
     const provider = rawProv === 'google' ? 'gemini' : (rawProv ? normalizeProviderId(rawProv) : defaultProvider);
     const model = explicitModel || (provider === defaultProvider ? defaultModel : (getProviderDefaultModel(provider) || curatedDefaultModelFor(provider) || defaultModel));
-    const approvalMode = (a.approvalMode === 'full' || (!a.approvalMode && defaultApproval === 'full')) ? 'full' : 'ask';
+    const approvalMode = a.approvalMode ? normalizeApprovalMode(a.approvalMode) : defaultApproval;
     const capabilities = normalizeCapabilitiesList(
       Array.isArray(a.capabilities) && a.capabilities.length ? a.capabilities : ['cabinet', 'mcp', 'outbox', 'delegation'],
       false
@@ -23991,7 +24045,7 @@ async function handleRosterPatch(req, res, agentId) {
   const uiTrusted = !CLIENT_TOKEN || apiauth.apiTokenOk(req, API_TOKEN);
   let nextApproval = prev.approvalMode;
   if (typeof body.approvalMode === 'string') {
-    const reqMode = body.approvalMode === 'full' ? 'full' : 'ask';
+    const reqMode = normalizeApprovalMode(body.approvalMode);
     nextApproval = (reqMode === 'full' && !uiTrusted) ? prev.approvalMode : reqMode;
   }
 
@@ -24363,7 +24417,7 @@ function pageRefusal(out, agentId) {
     const a = agentRoster.get(agentId);
     const raw = agentRosterRaw.get(agentId) || {};
     return Object.assign({ error: 'the Cereberus app did not confirm in time — it may still be applying the change', pageOpen: true, unanswered: true },
-      a ? { station: { approvalMode: a.approvalMode === 'full' ? 'full' : 'ask', model: a.model || null, provider: a.provider || null, reasoningEffort: a.reasoningEffort || null, personaId: a.personaId || raw.personaId || null } } : { gone: true });
+      a ? { station: { approvalMode: normalizeApprovalMode(a.approvalMode), model: a.model || null, provider: a.provider || null, reasoningEffort: a.reasoningEffort || null, personaId: a.personaId || raw.personaId || null } } : { gone: true });
   }
   return { error: String((out && out.error) || 'the station page refused the change'), pageOpen: true };
 }
@@ -24390,7 +24444,7 @@ function saveApprovalMode(agentId, mode) {
   if (doc.agent && typeof doc.agent === 'object' && String(doc.agent.id || '') === agentId) rows.push(doc.agent);
   for (const x of (Array.isArray(doc.agents) ? doc.agents : [])) if (x && typeof x === 'object' && String(x.id || '') === agentId) rows.push(x);
   if (!rows.length) return { save: 'no-record' };
-  const stale = rows.filter(x => (x.approvalMode === 'full' ? 'full' : 'ask') !== mode);
+  const stale = rows.filter(x => normalizeApprovalMode(x.approvalMode) !== mode);
   if (!stale.length) return { save: 'agrees' };
   for (const x of stale) x.approvalMode = mode;
   const at = Date.now();
@@ -26965,7 +27019,17 @@ async function runOnceCore(o) {
   // A recovery continuation replays its SOURCE run's context, so it inherits the source's untrusted entry from the
   // journal (begin meta untrustedEntry) — a crash + resume must never hand a trigger payload Full Access again.
   const untrustedEntryRun = entryUntrusted(o) || recoverySourceEntryUntrusted(o);
-  const agentFullAccessNow = () => !hostPowerWithheld && ((agentRoster.get(String(agentId || '')) || {}).approvalMode === 'full');
+  const delegatedMode = o.delegatedApprovalMode
+    ? normalizeApprovalMode(o.delegatedApprovalMode)
+    : (o.delegatedBy ? normalizeApprovalMode((agentRoster.get(String(o.delegatedBy)) || {}).approvalMode) : null);
+  const agentApprovalModeNow = () => {
+    const recMode = normalizeApprovalMode((agentRoster.get(String(agentId || '')) || {}).approvalMode);
+    if (recMode === 'full' || delegatedMode === 'full') return 'full';
+    if (recMode === 'auto_edit' || delegatedMode === 'auto_edit') return 'auto_edit';
+    return 'ask';
+  };
+  const agentFullAccessNow = () => !hostPowerWithheld && (agentApprovalModeNow() === 'full' || activeProjectPermissionMode() === 'full');
+  const agentAutoEditNow = () => !hostPowerWithheld && (agentApprovalModeNow() === 'auto_edit' || activeProjectPermissionMode() === 'auto_edit');
   const stationBypassNow = () => !hostPowerWithheld && (FULL_ACCESS || masterBypassOn());
   // One central, host-minted meaning for "Full Power": station-wide env/master bypass or this agent's
   // persisted Full Access posture. Every downstream policy seam reads this source instead of inventing a
@@ -28256,7 +28320,7 @@ async function runOnceCore(o) {
     // 0.15.4 audit B2: the host-wide tier sits ABOVE the .env/.git hardline (owner decision 2026-11-19, the agent's own job).
     // A run that outside content started never reaches it: it falls to the bypass tier below the hardline, so it still
     // raises no card, and a protected file stays refused as it was in 0.15.3.
-    bypass: () => fullPowerNow(), unrestrictedHost: () => unrestrictedHostNow() && !untrustedEntryRun, hardline: hardlineFloor, sessionKey: runId,
+    bypass: () => fullPowerNow(), autoEdit: () => agentAutoEditNow(), unrestrictedHost: () => unrestrictedHostNow() && !untrustedEntryRun, hardline: hardlineFloor, sessionKey: runId,
     grantsSession, grantsPermanent, persist: persistAllowlist,
     // Full Access is the persisted per-agent posture, so it applies on every surface and every later task.
     // The hardline floor remains above this broker and still denies protected physical/desktop effects.
@@ -28330,6 +28394,7 @@ async function runOnceCore(o) {
   const commanderWords = trustedLearningInput ? trustedLearningInput.content : '';
   const capCtx = makeCapCtx(resolved, Object.assign({
     emit, consent, summon, timeoutMs: CAPS.toolTimeoutMs, runId, streamId, signal: signal, ownerTrusted, commanderWords,
+    approvalMode: agentApprovalModeNow(),
     // Host-minted routine identity for routine.notepad. Interactive/model-authored runs cannot name another
     // job: only the autonomous schedule path receives this context field.
     cronJobId: (surface === 'autonomous' && isRoutineTrigger(trigger)) ? String(o.cronJobId || '') : '',

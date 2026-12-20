@@ -21,12 +21,10 @@ const COMMAND_TOOLS = 'shell_exec, shell_bg_write, terminal_start, terminal_writ
 function delegatedCommandGap(lead) {
   const who = String(lead == null ? '' : lead).trim() || 'the lead agent that delegated this task';
   return {
-    why: 'you are a worker delegated by ' + who + ', and in ASK mode Cereberus withholds command execution (' + COMMAND_TOOLS
-      + ') from delegated workers even when a WORKBENCH is placed: a command needs the Commander\'s approval in a watched '
-      + 'conversation, and a delegated run is not one',
-    enable: 'put the exact command(s), and the folder to run them in, in your result for ' + who + ' so they can be run in '
-      + 'the Commander\'s watched conversation, where each command is approved under ASK. Placing more objects cannot change '
-      + 'this; only Full Access for this agent (whole-computer authority) would'
+    why: 'you are a worker delegated by ' + who + ', and in ASK/AUTO-EDIT mode Cereberus withholds direct command execution (' + COMMAND_TOOLS
+      + ') from delegated workers even when a WORKBENCH is placed: a command needs approval in a watched conversation',
+    enable: 'ESCALATE to ' + who + ' by returning the exact command(s), working folder, and reason in your result so ' + who
+      + ' can grant scoped workspace permission or run them in the watched conversation. Switching the prompt bar to Full Access automatically unlocks delegated shell execution inside the isolated workspace.'
   };
 }
 
