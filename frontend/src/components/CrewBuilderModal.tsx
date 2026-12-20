@@ -74,6 +74,7 @@ export function CrewBuilderModal() {
   const [avatarId, setAvatarId] = useState('commander');
   const [avatarColor, setAvatarColor] = useState('#38bdf8');
   const [approvalMode, setApprovalMode] = useState<'ask' | 'auto' | 'full'>('ask');
+  const [dispatchTimeoutSec, setDispatchTimeoutSec] = useState<number>(480);
   const [executionProfile, setExecutionProfile] = useState<ProfileValue>('trusted-project');
   const [capabilities, setCapabilities] = useState<string[]>(['cabinet', 'mcp', 'outbox', 'delegation']);
   const [cacheEnabled, setCacheEnabled] = useState(false);
@@ -135,6 +136,7 @@ export function CrewBuilderModal() {
     setAvatarId('commander');
     setAvatarColor('#38bdf8');
     setApprovalMode('ask');
+    setDispatchTimeoutSec(480);
     setExecutionProfile('trusted-project');
     setCapabilities(['cabinet', 'mcp', 'outbox', 'delegation']);
     setCacheEnabled(false);
@@ -158,6 +160,7 @@ export function CrewBuilderModal() {
     setAvatarId(agent.avatarId || arch.id);
     setAvatarColor(agent.avatarColor || arch.defaultAccent);
     setApprovalMode(agent.approvalMode === 'auto_edit' ? 'auto' : (agent.approvalMode || 'ask'));
+    setDispatchTimeoutSec(typeof agent.dispatchTimeoutSec === 'number' ? agent.dispatchTimeoutSec : 480);
     setExecutionProfile(normalizeUiProfile(agent.executionProfile));
     setCapabilities(defaultCapsForAgent(agent));
     setCacheEnabled(Boolean(agent.cacheEnabled));
@@ -186,6 +189,7 @@ export function CrewBuilderModal() {
           avatarColor,
           baySlot: store.pendingBaySlot ?? undefined,
           approvalMode,
+          dispatchTimeoutSec: Math.max(60, Math.min(1800, Math.round(dispatchTimeoutSec || 480))),
           executionProfile,
           capabilities,
           cacheEnabled,
@@ -216,6 +220,7 @@ export function CrewBuilderModal() {
           avatarColor,
           baySlot: store.pendingBaySlot ?? undefined,
           approvalMode,
+          dispatchTimeoutSec: Math.max(60, Math.min(1800, Math.round(dispatchTimeoutSec || 480))),
           executionProfile,
           capabilities,
           cacheEnabled,
@@ -556,6 +561,51 @@ export function CrewBuilderModal() {
                       <option value="station-gear">Capability Loadout Only</option>
                     </select>
                   </label>
+                </div>
+
+                <div className="space-y-1.5 rounded-xl border border-slate-800/80 bg-slate-950/50 p-2.5 font-mono text-[10px] text-slate-300">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Dispatch Timeout (Hard Ceiling)</span>
+                    <span className="text-[9.5px] text-cyan-300">
+                      {dispatchTimeoutSec >= 60 ? `${Math.round(dispatchTimeoutSec / 60)}m (${dispatchTimeoutSec}s)` : `${dispatchTimeoutSec}s`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { label: '2m', sec: 120 },
+                      { label: '5m', sec: 300 },
+                      { label: '8m', sec: 480 },
+                      { label: '15m', sec: 900 },
+                      { label: '25m', sec: 1500 },
+                    ].map((preset) => {
+                      const active = dispatchTimeoutSec === preset.sec;
+                      return (
+                        <button
+                          key={preset.sec}
+                          type="button"
+                          onClick={() => setDispatchTimeoutSec(preset.sec)}
+                          className={`rounded-lg border px-2 py-1 text-[9.5px] font-semibold transition ${
+                            active
+                              ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-100'
+                              : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                    <input
+                      type="number"
+                      min={60}
+                      max={1800}
+                      step={30}
+                      value={dispatchTimeoutSec}
+                      onChange={(e) => setDispatchTimeoutSec(Math.max(60, Math.min(1800, Number(e.target.value) || 480)))}
+                      aria-label="Custom dispatch timeout in seconds"
+                      className="ml-auto w-20 rounded-lg border border-slate-700/80 bg-slate-950 px-2 py-1 text-right text-[10px] text-slate-100 outline-none focus:border-cyan-400/70"
+                    />
+                    <span className="text-[9px] text-slate-500">sec</span>
+                  </div>
                 </div>
 
                 <div className="space-y-1 font-mono text-[10px] text-slate-300">

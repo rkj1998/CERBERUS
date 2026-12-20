@@ -532,6 +532,11 @@ export function AgentHandoffCard({
               {dur}
             </span>
           )}
+          {typeof handoff.timeoutSec === 'number' && handoff.timeoutSec > 0 && (
+            <span className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-amber-200/90" title={`Dispatch timeout budget: ${handoff.timeoutSec}s`}>
+              budget {handoff.timeoutSec >= 60 ? `${Math.round(handoff.timeoutSec / 60)}m` : `${handoff.timeoutSec}s`}
+            </span>
+          )}
           {typeof handoff.tokens === 'number' && handoff.tokens > 0 && (
             <span className="rounded bg-slate-950/70 px-1.5 py-0.5 text-[9px] text-cyan-300">
               {handoff.tokens.toLocaleString()} tok

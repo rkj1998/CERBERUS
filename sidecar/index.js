@@ -2782,6 +2782,13 @@ function activeProjectPermissionMode() {
   }
 }
 
+function normalizeDispatchTimeoutSec(v) {
+  if (v == null || v === '') return 480;
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n <= 0) return 480;
+  return Math.max(60, Math.min(1800, n));
+}
+
 function normalizeVertexModelSlug(providerId, model) {
   const m = String(model || '').trim();
   if (String(providerId || '').trim().toLowerCase() === 'vertex' && m.toLowerCase() === 'gemini-4-helium') {
@@ -2813,6 +2820,7 @@ function replaceAgentRoster(list) {
       fallbackModel: (a && a.fallbackModel) ? String(a.fallbackModel).trim() : '',
       role,
       approvalMode: approvalMode,   // per-agent consent posture: 'full' bypasses the gate (see runOnce)
+      dispatchTimeoutSec: normalizeDispatchTimeoutSec(a && a.dispatchTimeoutSec),
       executionProfile: normalizeCerberusProfile(a && a.executionProfile, {
         approvalMode,
         backendId: process.env.STARNET_EXEC_BACKEND || process.env.SKYNET_EXEC_BACKEND || 'local'
@@ -2869,7 +2877,7 @@ function loadAgentRoster() {
 // P1.1: the fields saveAgentRoster() rebuilds from the live Map — the KNOWN shape. Preserved unknown fields (any
 // key a newer frontend added that this sidecar doesn't model) are spread UNDER these on save, so they survive a
 // re-save by older code rather than being dropped. agentId is always rebuilt (identity), never preserved raw.
-const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'fallbackProvider', 'fallbackModel', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'avatarId', 'avatarColor', 'baySlot', 'cacheEnabled', 'cacheTtlMs', 'cacheMode', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
+const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'fallbackProvider', 'fallbackModel', 'dispatchTimeoutSec', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'avatarId', 'avatarColor', 'baySlot', 'cacheEnabled', 'cacheTtlMs', 'cacheMode', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
 // saveAgentRoster(updatedAt?) — persist the live roster. The optional updatedAt is the CLIENT's freshness stamp
 // (from POST /api/roster body.updatedAt); handleRoster passes it after its anti-clobber gate accepts a push, so the
 // stored envelope records the exact stamp we accepted (a later push older than it is refused). Server-internal
@@ -2890,6 +2898,7 @@ function saveAgentRoster(updatedAt) {
         fallbackModel: a.fallbackModel || '',
         role: a.role || '',
         approvalMode: normalizeApprovalMode(a.approvalMode),
+        dispatchTimeoutSec: normalizeDispatchTimeoutSec(a.dispatchTimeoutSec),
         executionProfile: normalizeCerberusProfile(a.executionProfile, { approvalMode: a.approvalMode, backendId: executionEnvironment && executionEnvironment.backendId }),
         capabilities: normalizeCapabilitiesList(a.capabilities, isPrimaryLeadAgent(agentId, a)),
         avatarId: a.avatarId || '',
@@ -24148,6 +24157,9 @@ async function handleRosterPatch(req, res, agentId) {
   const nextFallbackModel = body.fallbackModel !== undefined
     ? String(body.fallbackModel || '').trim()
     : (prev.fallbackModel || '');
+  const nextDispatchTimeoutSec = body.dispatchTimeoutSec !== undefined
+    ? normalizeDispatchTimeoutSec(body.dispatchTimeoutSec)
+    : normalizeDispatchTimeoutSec(prev.dispatchTimeoutSec);
   const nextReasoningEffort = body.reasoningEffort !== undefined ? (normalizeReasoningEffort(body.reasoningEffort) || null) : prev.reasoningEffort;
   const nextCaps = Array.isArray(body.capabilities)
     ? normalizeCapabilitiesList(body.capabilities, primary)
@@ -24177,6 +24189,7 @@ async function handleRosterPatch(req, res, agentId) {
     provider: nextProvider,
     fallbackProvider: nextFallbackProvider,
     fallbackModel: nextFallbackModel,
+    dispatchTimeoutSec: nextDispatchTimeoutSec,
     reasoningEffort: nextReasoningEffort,
     approvalMode: nextApproval,
     executionProfile: nextProfile,

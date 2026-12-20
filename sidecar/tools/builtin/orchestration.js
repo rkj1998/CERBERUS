@@ -875,6 +875,26 @@
     // dispatch tool carries its OWN generous wall-clock backstop. Real runaway is already bounded per-worker by
     // the cost cap (perWorker) + the worker's own maxIters/per-tool timeouts; this is just the outer ceiling.
     const dispatchBudgetMs = (typeof deps.dispatchTimeoutMs === 'number' && deps.dispatchTimeoutMs > 0) ? deps.dispatchTimeoutMs : 600000;
+    const MIN_DISPATCH_TIMEOUT_SEC = 60;
+    const DEFAULT_DISPATCH_TIMEOUT_SEC = 480;
+    const MAX_DISPATCH_TIMEOUT_SEC = 1800;
+    const DEFAULT_WORKER_IDLE_MS = 240000;
+    const EPHEMERAL_THINKING_TAIL_CHARS = 5000;
+    const clampDispatchMs = (ms) => Math.max(MIN_DISPATCH_TIMEOUT_SEC * 1000, Math.min(MAX_DISPATCH_TIMEOUT_SEC * 1000, Math.round(ms)));
+    const resolveWorkerTimeoutMs = (job, topArgs, fallbackMs) => {
+      const explicitJobMs = job && job.timeoutMs != null ? Number(job.timeoutMs) : NaN;
+      if (isFinite(explicitJobMs) && explicitJobMs > 0) return clampDispatchMs(explicitJobMs);
+      const explicitJobSec = job && job.timeoutSec != null ? Number(job.timeoutSec) : NaN;
+      if (isFinite(explicitJobSec) && explicitJobSec > 0) return clampDispatchMs(explicitJobSec * 1000);
+      const topMs = topArgs && topArgs.timeoutMs != null ? Number(topArgs.timeoutMs) : NaN;
+      if (isFinite(topMs) && topMs > 0) return clampDispatchMs(topMs);
+      const topSec = topArgs && topArgs.timeoutSec != null ? Number(topArgs.timeoutSec) : NaN;
+      if (isFinite(topSec) && topSec > 0) return clampDispatchMs(topSec * 1000);
+      const agentSec = job && job.ident && job.ident.dispatchTimeoutSec != null ? Number(job.ident.dispatchTimeoutSec) : NaN;
+      if (isFinite(agentSec) && agentSec > 0) return clampDispatchMs(agentSec * 1000);
+      if (isFinite(fallbackMs) && fallbackMs > 0) return clampDispatchMs(fallbackMs);
+      return DEFAULT_DISPATCH_TIMEOUT_SEC * 1000;
+    };
     // injected clock (lint-determinism: no ambient Date.now in backend logic) — only used to divide the wall clock.
     // Without one (bare unit callers) elapsed time is UNKNOWABLE, so the sequential path falls back to fixed even
     // shares; that keeps the shares summing to the budget instead of each worker seeing a full, never-shrinking one.
@@ -1094,7 +1114,7 @@
       // in-tool wall clock (which returns partial rows) always fires first. Letting the registry's timeout be the
       // primary mechanism is what threw away every completed worker's result (2026-07-26 audit finding A).
       // + the bounded time workers may spend paused on the Commander's approval (pausableSlice credits it back)
-      timeoutMs: dispatchBudgetMs + (hasClock ? APPROVAL_HOLD_MAX_MS : 0) + 60000,
+      timeoutMs: Math.max(dispatchBudgetMs, MAX_DISPATCH_TIMEOUT_SEC * 1000) + (hasClock ? APPROVAL_HOLD_MAX_MS : 0) + 60000,
       // CONSENT-GATED (2026-07-14, closes the parked P1): delegation fans out REAL autonomous agent loops that
       // spend budget — if untrusted content in the lead's context (a fetched page, a channel message) injects
       // "dispatch a worker to do X", the human must get a say first. Same semantics as team.summon: the APPROVAL
@@ -1123,12 +1143,16 @@
                 // THE LENT BUILDER: this worker gets station.map / plan / build for this job (BUILDER_KIT above)
                 builder: { type: 'boolean' },
                 bounded: boundedParam(true),   // the one way to bound a worker (boundOf above)
-                onlyHost: onlyHostParam()      // the one way to scope a worker to a host (hostScopeOf above)
+                onlyHost: onlyHostParam(),     // the one way to scope a worker to a host (hostScopeOf above)
+                timeoutSec: { type: 'number', description: 'Optional per-worker hard timeout in seconds (clamped 60-1800; overrides agent dispatchTimeoutSec default).' },
+                timeoutMs: { type: 'number', description: 'Optional per-worker hard timeout in ms (clamped 60000-1800000).' }
               }
             }
           },
           parallel: { type: 'boolean' },
-          background: { type: 'boolean' }
+          background: { type: 'boolean' },
+          timeoutSec: { type: 'number', description: 'Optional dispatch-wide timeout override in seconds (clamped 60-1800).' },
+          timeoutMs: { type: 'number', description: 'Optional dispatch-wide timeout override in ms (clamped 60000-1800000).' }
         }
       },
       run: async (args, ctx) => {
@@ -1174,7 +1198,19 @@
           if (builder && !canLendBuilder(ctx)) return { agentId: aid, error: 'builder:true needs the station builder in YOUR run, and it is not granted here: dispatch this worker without builder, or do the floor change yourself' };
           const scope = hostScopeOf(w);
           if (scope.error) return { agentId: aid, error: scope.error };
-          return { agentId: aid, prompt: String((w && w.prompt) || ''), context: handoffContext(w && w.context), ident: crew.get(aid), session: session, resultSchema: contract.schema, builder, bounded: !!(w && w.bounded === true), onlyHost: scope.host };
+          return {
+            agentId: aid,
+            prompt: String((w && w.prompt) || ''),
+            context: handoffContext(w && w.context),
+            ident: crew.get(aid),
+            session: session,
+            resultSchema: contract.schema,
+            builder,
+            bounded: !!(w && w.bounded === true),
+            onlyHost: scope.host,
+            timeoutSec: w && w.timeoutSec != null ? Number(w.timeoutSec) : null,
+            timeoutMs: w && w.timeoutMs != null ? Number(w.timeoutMs) : null,
+          };
         });
         markBatchQuality(jobs);
         // WHERE before WHO does the work: an unresolvable session marks its job failed here, so that worker is
@@ -1210,14 +1246,53 @@
           const workerThinkingChunks = [];
           const workerTools = [];
           let workerTokens = 0;
+          // Rolling ephemeral checkpoint kept in memory for failure/timeout handoff to OVERSEER; cleared on success.
+          let ephemeralCheckpoint = {
+            thinkingTail: '',
+            toolCalls: [],
+            toolCallMap: new Map(),
+            filesTouched: new Set(),
+            stopReason: '',
+          };
+          let resetIdleTimer = () => {};
           let result;
           const baseChildSink = o2.emit || childEmit;
           const trackedSink = (name, payload) => {
             if (payload && typeof payload === 'object') {
               if (name === 'agent.thinking' && typeof payload.delta === 'string' && payload.delta) {
                 workerThinkingChunks.push(payload.delta);
+                if (ephemeralCheckpoint) {
+                  const nextTail = ephemeralCheckpoint.thinkingTail + payload.delta;
+                  ephemeralCheckpoint.thinkingTail = nextTail.length > EPHEMERAL_THINKING_TAIL_CHARS
+                    ? nextTail.slice(-EPHEMERAL_THINKING_TAIL_CHARS)
+                    : nextTail;
+                }
+                resetIdleTimer();
+              } else if (name === 'agent.token') {
+                resetIdleTimer();
               } else if (name === 'agent.tool_call' && payload.name) {
-                workerTools.push(String(payload.name) + (payload.argsSummary ? ': ' + String(payload.argsSummary).slice(0, 80) : ''));
+                const tName = String(payload.name);
+                const tTarget = payload.argsSummary ? String(payload.argsSummary).slice(0, 120) : '';
+                workerTools.push(tName + (tTarget ? ': ' + tTarget.slice(0, 80) : ''));
+                if (ephemeralCheckpoint) {
+                  const entry = { callId: String(payload.callId || ''), name: tName, target: tTarget, status: 'running' };
+                  if (ephemeralCheckpoint.toolCalls.length < 40) ephemeralCheckpoint.toolCalls.push(entry);
+                  if (entry.callId) ephemeralCheckpoint.toolCallMap.set(entry.callId, entry);
+                  if (/^(?:fs[._](?:write|edit|patch|append)|file[._]write)$/i.test(tName) && tTarget) {
+                    ephemeralCheckpoint.filesTouched.add(tTarget.slice(0, 120));
+                  }
+                }
+                resetIdleTimer();
+              } else if (name === 'agent.tool_result') {
+                if (ephemeralCheckpoint && payload.callId) {
+                  const existing = ephemeralCheckpoint.toolCallMap.get(String(payload.callId));
+                  if (existing) existing.status = payload.isError ? 'error' : (payload.ok === false ? 'failed' : 'ok');
+                }
+                resetIdleTimer();
+              } else if (name === 'deliverable' && (payload.path || payload.name)) {
+                if (ephemeralCheckpoint) ephemeralCheckpoint.filesTouched.add(String(payload.path || payload.name).slice(0, 120));
+              } else if (name === 'agent.run.error') {
+                if (ephemeralCheckpoint) ephemeralCheckpoint.stopReason = String(payload.message || payload.failureCode || 'error').slice(0, 300);
               } else if (name === 'agent.cost' || name === 'agent.run.end') {
                 const tin = Number(payload.tokensIn || 0);
                 const tout = Number(payload.tokensOut || 0);
@@ -1225,6 +1300,36 @@
               }
             }
             return typeof baseChildSink === 'function' ? baseChildSink(name, payload) : undefined;
+          };
+          const formatFailureHandoffBlock = (stopReason, res) => {
+            if (!ephemeralCheckpoint) return '';
+            const files = new Set(ephemeralCheckpoint.filesTouched);
+            if (res && Array.isArray(res.artifacts)) {
+              for (const a of res.artifacts) {
+                if (a && (a.path || a.abs)) files.add(String(a.path || a.abs));
+              }
+            }
+            const lines = [
+              '---',
+              '[PARTIAL PROGRESS / LAST THOUGHTS]',
+              'Stop reason: ' + String(stopReason || ephemeralCheckpoint.stopReason || 'stopped'),
+              'Files touched: ' + (files.size ? Array.from(files).slice(-20).join(', ') : 'none'),
+            ];
+            if (ephemeralCheckpoint.toolCalls.length) {
+              lines.push('Tool calls completed (' + ephemeralCheckpoint.toolCalls.length + '):');
+              for (const tc of ephemeralCheckpoint.toolCalls.slice(-15)) {
+                lines.push('- ' + tc.name + (tc.target ? ' (' + tc.target + ')' : '') + ' [' + tc.status + ']');
+              }
+            } else {
+              lines.push('Tool calls completed (0): none');
+            }
+            const tail = (ephemeralCheckpoint.thinkingTail || workerThinkingChunks.join('').slice(-EPHEMERAL_THINKING_TAIL_CHARS)).trim();
+            if (tail) {
+              lines.push('Last thinking trace (tail):');
+              lines.push(tail);
+            }
+            lines.push('---');
+            return lines.join('\n');
           };
           const receipt = watchRefusal(trackedSink, workerRunId);   // #177: the host's own reason if it refuses this run
           const emitDispatchCard = (phase, extra) => {
@@ -1285,6 +1390,18 @@
             if (clippedThinking && row && typeof row === 'object') {
               row.thinkingTrace = clippedThinking;
             }
+            const isSucceeded = !!(row && (row.reason === 'done' || row.reason === 'stop'));
+            if (isSucceeded) {
+              // On success: clear ephemeral checkpoint immediately so it doesn't bloat memory or transcript context.
+              ephemeralCheckpoint = null;
+            } else if (row && typeof row === 'object' && ephemeralCheckpoint && !String(row.result || '').includes('[PARTIAL PROGRESS / LAST THOUGHTS]')) {
+              const block = formatFailureHandoffBlock(row.reason || 'error', result);
+              if (block) {
+                if (!shownText.has(row)) shownText.set(row, String(row.result || ''));
+                row.result = (row.result ? String(row.result) + '\n\n' : '') + block;
+              }
+              ephemeralCheckpoint = null;
+            }
             emitDispatchCard('end', {
               thinkingTrace: clippedThinking,
               toolCallsSummary: workerTools.slice(0, 30),
@@ -1292,7 +1409,8 @@
               tokens: workerTokens,
               costUsd: Number((row && row.usd) || 0),
               durationMs: durMs,
-              status: (row && (row.reason === 'done' || row.reason === 'stop')) ? 'done' : String((row && row.reason) || 'done'),
+              timeoutSec: wallMs ? Math.round(wallMs / 1000) : undefined,
+              status: isSucceeded ? 'done' : String((row && row.reason) || 'done'),
             });
             if (deliver) {
               if (job.parentStreamId) {
@@ -1307,28 +1425,42 @@
             return row;
           };
           const allottedWallMs = (typeof o2.wallMs === 'number' && isFinite(o2.wallMs) && o2.wallMs > 0) ? o2.wallMs : 0;
+          const resolvedWorkerMs = resolveWorkerTimeoutMs(job, args, allottedWallMs);
           // A one-page read its lead bounded is never a ten-minute autonomous research job: bind all three dimensions,
           // turns, tools and wall clock. The worker still gets a final synthesis turn after its direct fetch.
           const wallMs = bound
-            ? Math.min(allottedWallMs || bound.maxMs, bound.maxMs)
-            : allottedWallMs;
+            ? Math.min(resolvedWorkerMs || bound.maxMs, bound.maxMs)
+            : (o2.background === true ? 0 : resolvedWorkerMs);
+          const workerIdleMs = wallMs ? Math.min(wallMs, DEFAULT_WORKER_IDLE_MS) : 0;
           const child = wallMs ? childAbort(parentSignal) : null;
           const ac = child && child.ac;
-          let timedOut = false, timer = null, slice = null;
+          let timedOut = false, timeoutReason = 'wall_timeout', timer = null, idleTimer = null, slice = null;
           if (ac) {
-            const expire = () => { timedOut = true; abort(ac); };
+            const expireWall = () => { if (timedOut) return; timedOut = true; timeoutReason = 'wall_timeout'; if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; } abort(ac); };
+            const expireIdle = () => { if (timedOut) return; timedOut = true; timeoutReason = 'idle_timeout'; abort(ac); };
+            resetIdleTimer = () => {
+              if (!workerIdleMs || timedOut || ac.signal.aborted) return;
+              if (idleTimer) clearTimeout(idleTimer);
+              idleTimer = setTimeout(expireIdle, workerIdleMs);
+            };
             // the slice pauses while this worker waits on the Commander (see pausableSlice) — host clock required
-            if (hasClock) slice = pausableSlice(wallMs, expire, now, creditHeld);
-            else timer = setTimeout(expire, wallMs);
+            if (hasClock) slice = pausableSlice(wallMs, expireWall, now, creditHeld);
+            else timer = setTimeout(expireWall, wallMs);
+            resetIdleTimer();
           }
           const timeoutRow = (res) => {
             const partial = res ? (lastAssistant(res.messages) || '') : '';
+            const causeLabel = timeoutReason === 'idle_timeout'
+              ? 'idle_timeout: no thinking/token/tool output for ' + Math.round(workerIdleMs / 1000) + 's'
+              : 'wall_timeout: hit ' + Math.round(wallMs / 1000) + 's dispatch budget';
+            const handoffBlock = formatFailureHandoffBlock(causeLabel, res);
             const row = {
               agentId: job.agentId, reason: 'timeout',
               result: (partial ? partial + '\n\n' : '')
-                + '[STOPPED — ' + (bound ? BOUNDED_LABEL + ': ' : '') + 'this worker used up its ' + Math.round(wallMs / 1000) + 's slice of the dispatch wall clock'
+                + '[STOPPED — ' + (bound ? BOUNDED_LABEL + ': ' : '') + 'this worker stopped due to ' + causeLabel
                 + (partial ? '; the text above is its PARTIAL work' : ' before returning any text')
-                + '. Do not present it as complete: either re-dispatch this subtask ' + (bound ? 'without bounded' : 'alone') + ', or tell the Commander this part is unfinished.]',
+                + '. Do not present it as complete: either re-dispatch this subtask ' + (bound ? 'without bounded' : 'with higher timeoutSec') + ', or tell the Commander this part is unfinished.]'
+                + (handoffBlock ? '\n\n' + handoffBlock : ''),
               usd: (res && res.usd) || 0,
               taintedBy: taintOfRun(res) || undefined
             };
@@ -1342,7 +1474,7 @@
           const contractedPrompt = openingMessage(job.prompt, job.context, job.resultSchema, handoff && handoff.text);
           const previousMessages = job.sessionContext && job.sessionContext.messages || [];
           noteSessionActivity('station.dispatch_start', job, workerRunId);
-          emitDispatchCard('start', { status: 'running' });
+          emitDispatchCard('start', { status: 'running', timeoutSec: wallMs ? Math.round(wallMs / 1000) : undefined });
           // its slice and the dispatch's clocks pause while the run's spend pool holds its call (poolHoldClock); a background
           // worker's stall clock does too (o2.stall: its subagent handle), while the call's own clocks never watch it
           const watched = watchedPool(ctx, o2.background === true ? null : family, slice, o2.stall);
@@ -1400,6 +1532,7 @@
           } finally {
             watched.end();
             if (timer) clearTimeout(timer);
+            if (idleTimer) clearTimeout(idleTimer);
             if (slice) slice.clear();
             if (child) child.detach();
           }

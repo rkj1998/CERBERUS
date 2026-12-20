@@ -272,6 +272,7 @@ export interface AgentNode {
   fallbackModel?: string;
   reasoningEffort?: ReasoningEffort;
   approvalMode?: 'ask' | 'auto' | 'auto_edit' | 'full';
+  dispatchTimeoutSec?: number;
   executionProfile?: 'standard' | 'safe-cell' | 'full-access' | 'trusted-project' | 'this-computer' | 'station-gear';
   capabilities?: string[];
   avatarId?: string;
@@ -545,6 +546,7 @@ export interface HandoffMeta {
   tokens?: number;
   costUsd?: number;
   durationMs?: number;
+  timeoutSec?: number;
 }
 
 export interface WorkspaceStatus {

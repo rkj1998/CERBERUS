@@ -649,6 +649,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       const tokens = typeof p.tokens === 'number' ? p.tokens : undefined;
       const costUsd = typeof p.costUsd === 'number' ? p.costUsd : undefined;
       const durationMs = typeof p.durationMs === 'number' ? p.durationMs : undefined;
+      const timeoutSec = typeof p.timeoutSec === 'number' ? p.timeoutSec : undefined;
       const rawStatus = String(p.status || (phase === 'start' ? 'running' : 'done'));
       const cardStatus: 'running' | 'done' | 'error' =
         phase === 'start'
@@ -715,6 +716,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
             tokens: tokens ?? prevHandoff.tokens,
             costUsd: costUsd ?? prevHandoff.costUsd,
             durationMs: durationMs ?? prevHandoff.durationMs,
+            timeoutSec: timeoutSec ?? prevHandoff.timeoutSec,
           },
         };
         setState({ transcript: next });
@@ -743,6 +745,7 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
             thinkingStreaming: phase === 'start',
             toolCallsSummary,
             findings: findings || undefined,
+            timeoutSec,
             output: findings || undefined,
             tokens,
             costUsd,
@@ -1655,6 +1658,7 @@ function mapRawRosterAgents(raw: Array<Record<string, unknown>>, replaceAll: boo
       fallbackModel: r.fallbackModel !== undefined ? String(r.fallbackModel) : prev.fallbackModel,
       reasoningEffort: (r.reasoningEffort ? String(r.reasoningEffort) : prev.reasoningEffort || '') as AgentNode['reasoningEffort'],
       approvalMode: (r.approvalMode as AgentNode['approvalMode']) || prev.approvalMode,
+      dispatchTimeoutSec: typeof r.dispatchTimeoutSec === 'number' ? r.dispatchTimeoutSec : (prev.dispatchTimeoutSec ?? 480),
       executionProfile: (r.executionProfile as AgentNode['executionProfile']) || prev.executionProfile,
       capabilities: Array.isArray(r.capabilities) ? r.capabilities.map(String) : prev.capabilities,
       avatarId: r.avatarId ? String(r.avatarId) : prev.avatarId,
@@ -2186,6 +2190,7 @@ export const commandActions = {
     avatarId?: string;
     avatarColor?: string;
     approvalMode?: 'ask' | 'auto' | 'full';
+    dispatchTimeoutSec?: number;
     executionProfile?: AgentNode['executionProfile'];
     capabilities: string[];
     baySlot?: number;
@@ -2207,6 +2212,7 @@ export const commandActions = {
       avatarId: spec.avatarId || '',
       avatarColor: spec.avatarColor || '',
       approvalMode: spec.approvalMode || 'ask',
+      ...(typeof spec.dispatchTimeoutSec === 'number' ? { dispatchTimeoutSec: spec.dispatchTimeoutSec } : {}),
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
       baySlot: spec.baySlot,
@@ -2254,6 +2260,7 @@ export const commandActions = {
       avatarColor?: string;
       baySlot?: number;
       approvalMode?: 'ask' | 'auto' | 'full';
+      dispatchTimeoutSec?: number;
       executionProfile?: AgentNode['executionProfile'];
       capabilities: string[];
       cacheEnabled?: boolean;
@@ -2277,6 +2284,7 @@ export const commandActions = {
       ...(typeof spec.cacheTtlMs === 'number' ? { cacheTtlMs: spec.cacheTtlMs } : {}),
       ...(spec.cacheMode ? { cacheMode: spec.cacheMode } : {}),
       approvalMode: spec.approvalMode || 'ask',
+      ...(typeof spec.dispatchTimeoutSec === 'number' ? { dispatchTimeoutSec: spec.dispatchTimeoutSec } : {}),
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
     });
@@ -2301,6 +2309,7 @@ export const commandActions = {
         cacheTtlMs: typeof srv.cacheTtlMs === 'number' ? srv.cacheTtlMs : (typeof spec.cacheTtlMs === 'number' ? spec.cacheTtlMs : (prev.cacheTtlMs ?? 86400000)),
         cacheMode: (srv.cacheMode === 'strict' ? 'strict' : (spec.cacheMode || prev.cacheMode || 'exact_and_normalized')) as AgentCacheMode,
         approvalMode: (srv.approvalMode as AgentNode['approvalMode']) || spec.approvalMode || 'ask',
+        dispatchTimeoutSec: typeof srv.dispatchTimeoutSec === 'number' ? srv.dispatchTimeoutSec : (typeof spec.dispatchTimeoutSec === 'number' ? spec.dispatchTimeoutSec : (prev.dispatchTimeoutSec ?? 480)),
         executionProfile: (srv.executionProfile as AgentNode['executionProfile']) || spec.executionProfile || 'trusted-project',
         capabilities: Array.isArray(srv.capabilities) ? srv.capabilities.map(String) : spec.capabilities,
         updatedAt: Date.now(),
