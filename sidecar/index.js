@@ -2801,6 +2801,8 @@ function replaceAgentRoster(list) {
       name: String((a && a.name) || id).slice(0, 40),
       model: (a && a.model) ? String(a.model) : null,
       provider: normalizeProviderId((a && a.provider) || ''),
+      fallbackProvider: (a && a.fallbackProvider) ? normalizeProviderId(String(a.fallbackProvider).trim().toLowerCase() === 'google' ? 'gemini' : String(a.fallbackProvider)) : '',
+      fallbackModel: (a && a.fallbackModel) ? String(a.fallbackModel).trim() : '',
       role,
       approvalMode: approvalMode,   // per-agent consent posture: 'full' bypasses the gate (see runOnce)
       executionProfile: normalizeCerberusProfile(a && a.executionProfile, {
@@ -2859,7 +2861,7 @@ function loadAgentRoster() {
 // P1.1: the fields saveAgentRoster() rebuilds from the live Map — the KNOWN shape. Preserved unknown fields (any
 // key a newer frontend added that this sidecar doesn't model) are spread UNDER these on save, so they survive a
 // re-save by older code rather than being dropped. agentId is always rebuilt (identity), never preserved raw.
-const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'avatarId', 'avatarColor', 'baySlot', 'cacheEnabled', 'cacheTtlMs', 'cacheMode', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
+const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'fallbackProvider', 'fallbackModel', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'avatarId', 'avatarColor', 'baySlot', 'cacheEnabled', 'cacheTtlMs', 'cacheMode', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
 // saveAgentRoster(updatedAt?) — persist the live roster. The optional updatedAt is the CLIENT's freshness stamp
 // (from POST /api/roster body.updatedAt); handleRoster passes it after its anti-clobber gate accepts a push, so the
 // stored envelope records the exact stamp we accepted (a later push older than it is refused). Server-internal
@@ -2876,6 +2878,8 @@ function saveAgentRoster(updatedAt) {
         name: a.name || agentId,
         model: a.model || null,
         provider: a.provider || null,
+        fallbackProvider: a.fallbackProvider || '',
+        fallbackModel: a.fallbackModel || '',
         role: a.role || '',
         approvalMode: normalizeApprovalMode(a.approvalMode),
         executionProfile: normalizeCerberusProfile(a.executionProfile, { approvalMode: a.approvalMode, backendId: executionEnvironment && executionEnvironment.backendId }),
@@ -15289,6 +15293,7 @@ const ROUTES = [
   { m: 'POST', exact: '/api/projects', h: handleProjectCreate },
   { m: 'POST', exact: '/api/projects/default-provider', h: handleProjectDefaultProvider },
   { m: 'POST', exact: '/api/projects/permission-mode', h: handleProjectPermissionMode },
+  { m: 'POST', exact: '/api/projects/open-folder', h: handleProjectOpenFolder },
   { m: 'DELETE', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})(?:\?.*)?$/, h: (req, res, m) => handleProjectDelete(req, res, m[1]) },
   { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/activate(?:\?.*)?$/, h: (req, res, m) => handleProjectActivate(req, res, m[1]) },
   { m: 'GET', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/sessions(?:\?.*)?$/, h: (req, res, m) => handleProjectSessionsList(req, res, m[1]) },
@@ -19209,6 +19214,8 @@ async function handleProjectDefaultProvider(req, res) {
       provider: id,
       model: saved.model || effectiveModel || '',
       reasoningEffort: saved.reasoningEffort || '',
+      ...(body.fallbackProvider !== undefined ? { fallbackProvider: body.fallbackProvider } : {}),
+      ...(body.fallbackModel !== undefined ? { fallbackModel: body.fallbackModel } : {}),
     });
   } catch (e) {
     return json(500, { ok: false, error: String((e && e.message) || e) });
@@ -19231,8 +19238,34 @@ async function handleProjectDefaultProvider(req, res) {
     defaultProvider: id,
     defaultModel: saved.model || effectiveModel || '',
     defaultReasoningEffort: saved.reasoningEffort || '',
+    defaultFallbackProvider: (projResult && projResult.project && projResult.project.defaultFallbackProvider) || '',
+    defaultFallbackModel: (projResult && projResult.project && projResult.project.defaultFallbackModel) || '',
     project: projResult && projResult.project ? projResult.project : null,
   });
+}
+
+async function handleProjectOpenFolder(req, res) {
+  let body = {};
+  try { body = JSON.parse(await readBody(req, 1 << 14)) || {}; } catch (_) {}
+  const scope = String(body.scope || 'project').trim().toLowerCase();
+  try {
+    const pm = getProjectManager();
+    const active = pm.getActiveProject();
+    const projectId = String(body.projectId || (active && active.id) || '').trim();
+    const paths = pm.getProjectPaths(projectId || undefined);
+    const dir = scope === 'outbox' ? paths.outboxDir : (scope === 'workspace' ? paths.workspaceDir : paths.root);
+    fs.mkdirSync(dir, { recursive: true });
+    if (process.platform === 'win32') {
+      stationChildProcess.spawn('explorer', [dir], { detached: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'darwin') {
+      stationChildProcess.spawn('open', [dir], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      stationChildProcess.spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
+    }
+    return respondJson(res, 200, { ok: true, projectId, scope, folderPath: dir });
+  } catch (e) {
+    return respondJson(res, 500, { ok: false, error: String((e && e.message) || e) });
+  }
 }
 
 async function handleProjectPermissionMode(req, res) {
@@ -24081,6 +24114,15 @@ async function handleRosterPatch(req, res, agentId) {
   const nextProvider = rawProvider !== undefined
     ? (rawProvider === '' ? '' : normalizeProviderId(rawProvider === 'google' ? 'gemini' : rawProvider))
     : prev.provider;
+  const rawFbProvider = body.fallbackProvider !== undefined
+    ? String(body.fallbackProvider || '').trim().toLowerCase()
+    : undefined;
+  const nextFallbackProvider = rawFbProvider !== undefined
+    ? (rawFbProvider === '' ? '' : normalizeProviderId(rawFbProvider === 'google' ? 'gemini' : rawFbProvider))
+    : (prev.fallbackProvider || '');
+  const nextFallbackModel = body.fallbackModel !== undefined
+    ? String(body.fallbackModel || '').trim()
+    : (prev.fallbackModel || '');
   const nextReasoningEffort = body.reasoningEffort !== undefined ? (normalizeReasoningEffort(body.reasoningEffort) || null) : prev.reasoningEffort;
   const nextCaps = Array.isArray(body.capabilities)
     ? normalizeCapabilitiesList(body.capabilities, primary)
@@ -24108,6 +24150,8 @@ async function handleRosterPatch(req, res, agentId) {
     system: nextSystem,
     model: nextModel,
     provider: nextProvider,
+    fallbackProvider: nextFallbackProvider,
+    fallbackModel: nextFallbackModel,
     reasoningEffort: nextReasoningEffort,
     approvalMode: nextApproval,
     executionProfile: nextProfile,
@@ -28676,7 +28720,18 @@ async function runOnceCore(o) {
     rotationFallbacks = oauthAccounts.slice(1).map(a => ({ provider: oauthAccountProvider(providerId, a, baseUrl, reasoningEffort), providerId, model, credKey: a.credKey, account: a.label }));
   } else if (oauthAccounts) activePrimaryKey = oauthAccounts[0].credKey;
   const providerFallbacks = [];
-  const rawProviderFallbacks = savedProviderFallbacks.concat(Array.isArray(o.fallbackProviders) ? o.fallbackProviders : []);
+  const configuredAgentFb = (() => {
+    try {
+      const r = agentRoster.get(String(agentId || '')) || {};
+      const activeProj = getProjectManager().getActiveProject() || {};
+      const fbP = String(r.fallbackProvider || activeProj.defaultFallbackProvider || '').trim().toLowerCase();
+      const fbM = String(r.fallbackModel || activeProj.defaultFallbackModel || '').trim();
+      if (!fbP) return [];
+      const normFbP = fbP === 'google' ? 'gemini' : fbP;
+      return [{ provider: normFbP, model: fbM || getProviderDefaultModel(normFbP) || curatedDefaultModelFor(normFbP) || '' }];
+    } catch (_) { return []; }
+  })();
+  const rawProviderFallbacks = configuredAgentFb.concat(savedProviderFallbacks, Array.isArray(o.fallbackProviders) ? o.fallbackProviders : []);
   let fbUnsaid = 0;   // skipped past the four-notice cap: counted on one line, never echoed one by one
   for (const fb of rawProviderFallbacks) {
     if (!fb || typeof fb !== 'object') continue;
@@ -32346,10 +32401,29 @@ async function handleSubagentsClear(req, res) {
     try { const p = getProjectManager().getActiveProject(); projectId = p && p.id ? String(p.id) : ''; } catch (_) {}
   }
   const cleared = subagents.clearFinished(projectId ? { projectId } : {});
+  // Also purge any settled sub-* records that may have lingered in agentRoster & project roster JSON
+  let rosterPurged = 0;
+  for (const [aid] of [...agentRoster.entries()]) {
+    if (String(aid).startsWith('sub-')) {
+      const stillRunning = subagents.list({ agentId: aid, status: 'running' }).length > 0;
+      if (!stillRunning) {
+        agentRoster.delete(aid);
+        agentRosterRaw.delete(aid);
+        rosterPurged++;
+      }
+    }
+  }
+  if (rosterPurged > 0) {
+    try { saveAgentRoster(); } catch (_) {}
+    try {
+      const liveRosterList = [...agentRoster].map(([aid, rec]) => formatRosterAgentPublic(aid, rec));
+      if (projectId) getProjectManager().saveProjectRosterSnapshot(projectId, liveRosterList);
+    } catch (_) {}
+  }
   try {
     overseer.collect(subagents.list(projectId ? { projectId } : undefined));
   } catch (_) {}
-  return json(200, { ok: true, cleared, projectId });
+  return json(200, { ok: true, cleared: cleared + rosterPurged, projectId });
 }
 
 async function handleProjectSteer(req, res, projectId) {
@@ -36672,6 +36746,7 @@ function handleProjectFilesList(_req, res) {
     return respondJson(res, 200, {
       ok: true,
       projectId,
+      projectRoot: paths.root,
       workspaceDir: paths.workspaceDir,
       outboxDir: paths.outboxDir,
       files,

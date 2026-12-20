@@ -36,6 +36,7 @@ import {
   fetchWorkspaceLayout,
   fetchWorkspaceStatus,
   importStarNetWorkspace,
+  openProjectFolder as openProjectFolderApi,
   patchRosterAgent,
   postConsent,
   pushRoster,
@@ -224,7 +225,12 @@ export interface CommandState {
   defaultProvider: string;
   defaultModel: string;
   defaultReasoningEffort: AgentNode['reasoningEffort'];
+  defaultFallbackProvider: string;
+  defaultFallbackModel: string;
   permissionMode: PermissionMode;
+  projectRootPath: string;
+  projectWorkspacePath: string;
+  projectOutboxPath: string;
   providers: ProviderInfo[];
   ollamaModels: ModelInfo[];
   runs: RunRecord[];
@@ -363,7 +369,12 @@ let state: CommandState = {
   defaultProvider: '',
   defaultModel: '',
   defaultReasoningEffort: '',
+  defaultFallbackProvider: '',
+  defaultFallbackModel: '',
   permissionMode: 'ask',
+  projectRootPath: '',
+  projectWorkspacePath: '',
+  projectOutboxPath: '',
   providers: [],
   ollamaModels: [],
   runs: [],
@@ -1063,6 +1074,20 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       }
       break;
     }
+    case 'provider.fallback': {
+      const toProv = String(p.toProvider || '').trim();
+      const toModel = String(p.toModel || '').trim();
+      const reason = String(p.reason || 'failover').trim();
+      const badge = toProv ? `${toProv}/${toModel}` : toModel;
+      appendTranscript({
+        agentId,
+        runId,
+        role: 'system',
+        text: `Switched to fallback (${reason}): ${badge}`,
+        fallbackBadge: badge,
+      });
+      break;
+    }
     case 'agent.steer.applied': {
       const noteId = String(p.noteId || '').trim();
       const noteText = String(p.text || '').trim();
@@ -1626,6 +1651,8 @@ function mapRawRosterAgents(raw: Array<Record<string, unknown>>, replaceAll: boo
       role: r.role !== undefined ? String(r.role) : prev.role,
       model: r.model !== undefined ? String(r.model) : prev.model,
       provider: r.provider !== undefined ? String(r.provider) : prev.provider,
+      fallbackProvider: r.fallbackProvider !== undefined ? String(r.fallbackProvider) : prev.fallbackProvider,
+      fallbackModel: r.fallbackModel !== undefined ? String(r.fallbackModel) : prev.fallbackModel,
       reasoningEffort: (r.reasoningEffort ? String(r.reasoningEffort) : prev.reasoningEffort || '') as AgentNode['reasoningEffort'],
       approvalMode: (r.approvalMode as AgentNode['approvalMode']) || prev.approvalMode,
       executionProfile: (r.executionProfile as AgentNode['executionProfile']) || prev.executionProfile,
@@ -1736,6 +1763,12 @@ async function pollProjects(): Promise<void> {
       if (activeMeta?.defaultReasoningEffort !== undefined) {
         patch.defaultReasoningEffort = activeMeta.defaultReasoningEffort || '';
       }
+      if (activeMeta?.defaultFallbackProvider !== undefined) {
+        patch.defaultFallbackProvider = activeMeta.defaultFallbackProvider || '';
+      }
+      if (activeMeta?.defaultFallbackModel !== undefined) {
+        patch.defaultFallbackModel = activeMeta.defaultFallbackModel || '';
+      }
       if (activeMeta?.permissionMode) {
         patch.permissionMode = activeMeta.permissionMode;
       }
@@ -1842,6 +1875,9 @@ async function pollOutbox(): Promise<void> {
     setState({
       outboxItems,
       projectFiles: projFilesRes.ok ? projFilesRes.files : state.projectFiles,
+      ...(projFilesRes.ok && projFilesRes.projectRoot ? { projectRootPath: projFilesRes.projectRoot } : {}),
+      ...(projFilesRes.ok && projFilesRes.workspaceDir ? { projectWorkspacePath: projFilesRes.workspaceDir } : {}),
+      ...(projFilesRes.ok && projFilesRes.outboxDir ? { projectOutboxPath: projFilesRes.outboxDir } : {}),
     });
   } catch {
     // non-fatal
@@ -2211,6 +2247,8 @@ export const commandActions = {
       persona: string;
       model?: string;
       provider?: string;
+      fallbackProvider?: string;
+      fallbackModel?: string;
       reasoningEffort?: AgentNode['reasoningEffort'];
       avatarId?: string;
       avatarColor?: string;
@@ -2229,6 +2267,8 @@ export const commandActions = {
       persona: spec.persona,
       model: spec.model || '',
       ...(spec.provider !== undefined ? { provider: spec.provider } : {}),
+      ...(spec.fallbackProvider !== undefined ? { fallbackProvider: spec.fallbackProvider } : {}),
+      ...(spec.fallbackModel !== undefined ? { fallbackModel: spec.fallbackModel } : {}),
       ...(spec.reasoningEffort !== undefined ? { reasoningEffort: spec.reasoningEffort } : {}),
       ...(spec.avatarId !== undefined ? { avatarId: spec.avatarId } : {}),
       ...(spec.avatarColor !== undefined ? { avatarColor: spec.avatarColor } : {}),
@@ -2251,6 +2291,8 @@ export const commandActions = {
         persona: String(srv.persona ?? spec.persona ?? prev.persona ?? ''),
         model: String(srv.model ?? spec.model ?? ''),
         provider: String(srv.provider !== undefined ? srv.provider : (spec.provider ?? prev.provider ?? '')),
+        fallbackProvider: String(srv.fallbackProvider !== undefined ? srv.fallbackProvider : (spec.fallbackProvider ?? prev.fallbackProvider ?? '')),
+        fallbackModel: String(srv.fallbackModel !== undefined ? srv.fallbackModel : (spec.fallbackModel ?? prev.fallbackModel ?? '')),
         reasoningEffort: String(srv.reasoningEffort ?? spec.reasoningEffort ?? prev.reasoningEffort ?? '') as AgentNode['reasoningEffort'],
         avatarId: String(srv.avatarId ?? spec.avatarId ?? prev.avatarId ?? ''),
         avatarColor: String(srv.avatarColor ?? spec.avatarColor ?? prev.avatarColor ?? ''),
@@ -2448,13 +2490,17 @@ export const commandActions = {
   async setProjectDefaultProvider(
     provider: string,
     model: string,
-    reasoningEffort?: AgentNode['reasoningEffort']
+    reasoningEffort?: AgentNode['reasoningEffort'],
+    fallbackProvider?: string,
+    fallbackModel?: string
   ) {
     const normProv = provider.trim().toLowerCase() === 'google' ? 'gemini' : provider.trim().toLowerCase();
     const res = await saveProjectDefaultProvider({
       provider: normProv,
       model: model.trim(),
       reasoningEffort: reasoningEffort ?? '',
+      ...(fallbackProvider !== undefined ? { fallbackProvider: fallbackProvider.trim() } : {}),
+      ...(fallbackModel !== undefined ? { fallbackModel: fallbackModel.trim() } : {}),
       projectId: state.activeProjectId,
       syncOverseer: true,
     });
@@ -2463,10 +2509,15 @@ export const commandActions = {
         defaultProvider: res.defaultProvider || normProv,
         defaultModel: res.defaultModel || model.trim(),
         defaultReasoningEffort: (res.defaultReasoningEffort || reasoningEffort || '') as AgentNode['reasoningEffort'],
+        ...(res.defaultFallbackProvider !== undefined ? { defaultFallbackProvider: res.defaultFallbackProvider } : {}),
+        ...(res.defaultFallbackModel !== undefined ? { defaultFallbackModel: res.defaultFallbackModel } : {}),
       });
       await Promise.all([pollProviders(false), pollProjects(), pollRoster()]);
     }
     return res;
+  },
+  async openProjectFolder(scope: 'project' | 'workspace' | 'outbox' = 'project') {
+    return openProjectFolderApi(scope, state.activeProjectId || undefined);
   },
   async setProjectPermissionMode(mode: PermissionMode) {
     const nextAgents: Record<string, AgentNode> = {};

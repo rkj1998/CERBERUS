@@ -67,6 +67,8 @@ export function CrewBuilderModal() {
   const [persona, setPersona] = useState(ROLE_PRESETS[0].persona);
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
+  const [fallbackProvider, setFallbackProvider] = useState('');
+  const [fallbackModel, setFallbackModel] = useState('');
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('');
   const [avatarId, setAvatarId] = useState('commander');
   const [avatarColor, setAvatarColor] = useState('#38bdf8');
@@ -126,6 +128,8 @@ export function CrewBuilderModal() {
     setPersona(ROLE_PRESETS[0].persona);
     setProvider('');
     setModel('');
+    setFallbackProvider('');
+    setFallbackModel('');
     setReasoningEffort('');
     setAvatarId('commander');
     setAvatarColor('#38bdf8');
@@ -147,6 +151,8 @@ export function CrewBuilderModal() {
     const normProv = agent.provider === 'google' ? 'gemini' : (agent.provider || '');
     setProvider(normProv);
     setModel(agent.model || '');
+    setFallbackProvider(agent.fallbackProvider === 'google' ? 'gemini' : (agent.fallbackProvider || ''));
+    setFallbackModel(agent.fallbackModel || '');
     setReasoningEffort(agent.reasoningEffort || '');
     setAvatarId(agent.avatarId || arch.id);
     setAvatarColor(agent.avatarColor || arch.defaultAccent);
@@ -172,6 +178,8 @@ export function CrewBuilderModal() {
           persona: persona.trim(),
           provider,
           model: model.trim(),
+          fallbackProvider,
+          fallbackModel: fallbackModel.trim(),
           reasoningEffort,
           avatarId,
           avatarColor,
@@ -492,6 +500,33 @@ export function CrewBuilderModal() {
                     className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400/70"
                   />
                 </label>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="space-y-1 font-mono text-[10px] text-slate-300">
+                    <span>Fallback Provider (Optional)</span>
+                    <select
+                      value={fallbackProvider}
+                      onChange={(e) => setFallbackProvider(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
+                    >
+                      <option value="">None / Project Default</option>
+                      <option value="openrouter">OpenRouter</option>
+                      <option value="gemini">Google (Gemini Direct)</option>
+                      <option value="openai">OpenAI</option>
+                      <option value="anthropic">Anthropic</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1 font-mono text-[10px] text-slate-300">
+                    <span>Fallback Model (Optional)</span>
+                    <input
+                      type="text"
+                      value={fallbackModel}
+                      onChange={(e) => setFallbackModel(e.target.value)}
+                      placeholder="e.g. google/gemini-4-neon"
+                      className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 outline-none focus:border-cyan-400/70"
+                    />
+                  </label>
+                </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <label className="space-y-1 font-mono text-[10px] text-slate-300">

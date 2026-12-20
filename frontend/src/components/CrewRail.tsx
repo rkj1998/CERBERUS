@@ -27,17 +27,15 @@ export function CrewRail() {
   const store = useCommandStore();
   const [burnOpen, setBurnOpen] = useState(false);
   const [costAgentId, setCostAgentId] = useState<string | null>(null);
-  const [finishedSubsOpen, setFinishedSubsOpen] = useState(false);
+  const [subagentsOpen, setSubagentsOpen] = useState(false);
   const allAgents = Object.values(store.agents).sort((a, b) =>
     a.agentId === 'agent' ? -1 : b.agentId === 'agent' ? 1 : a.agentId.localeCompare(b.agentId)
   );
-  const isFinishedSub = (a: (typeof allAgents)[number]) =>
-    a.agentId.startsWith('sub-') &&
-    a.status !== 'running' &&
-    a.status !== 'streaming' &&
-    a.visualState !== 'streaming';
-  const agents = allAgents.filter((a) => !isFinishedSub(a));
-  const finishedSubs = allAgents.filter(isFinishedSub);
+  const agents = allAgents.filter((a) => !a.agentId.startsWith('sub-'));
+  const subagents = allAgents.filter((a) => a.agentId.startsWith('sub-'));
+  const hasRunningSub = subagents.some(
+    (s) => s.status === 'running' || s.status === 'streaming' || s.visualState === 'streaming'
+  );
 
   const totalUsd = allAgents.reduce((acc, a) => acc + (a.usd || 0), 0);
   const totalInUsd = allAgents.reduce((acc, a) => acc + (a.inputUsd || 0), 0);
@@ -353,37 +351,37 @@ export function CrewRail() {
                 );
               })}
 
-              {finishedSubs.length > 0 && (
+              {subagents.length > 0 && (
                 <div className="mt-2 rounded-xl border border-slate-800/80 bg-slate-950/35">
                   <div className="flex items-center justify-between px-2.5 py-1.5 font-mono text-[9.5px] text-slate-400">
                     <button
                       type="button"
-                      onClick={() => setFinishedSubsOpen((v) => !v)}
+                      onClick={() => setSubagentsOpen((v) => !v)}
                       className="flex items-center gap-1 hover:text-slate-200"
                     >
-                      {finishedSubsOpen ? (
+                      {subagentsOpen ? (
                         <ChevronDown className="h-3 w-3" />
                       ) : (
                         <ChevronRight className="h-3 w-3" />
                       )}
-                      <span>Completed/Failed Subagents</span>
-                      <span className="rounded-full bg-slate-800 px-1.5 text-[9px] text-slate-300">
-                        {finishedSubs.length}
-                      </span>
+                      {hasRunningSub && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#22d3ee]" />
+                      )}
+                      <span>Subagents ({subagents.length})</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => void commandActions.clearFinishedSubagents()}
-                      title="Permanently clear all finished subagents"
+                      title="Permanently delete finished/errored subagents"
                       className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[8.5px] font-semibold text-rose-300 transition hover:bg-rose-950/50 hover:text-rose-200"
                     >
                       <Trash2 className="h-2.5 w-2.5" />
-                      Clear All
+                      Clear Finished
                     </button>
                   </div>
-                  {finishedSubsOpen && (
+                  {subagentsOpen && (
                     <div className="space-y-1 border-t border-slate-800/70 p-2">
-                      {finishedSubs.map((sub) => (
+                      {subagents.map((sub) => (
                         <div
                           key={sub.agentId}
                           className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/70 bg-slate-950/60 px-2 py-1.5 font-mono text-[9.5px]"

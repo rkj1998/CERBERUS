@@ -59,7 +59,8 @@ function runTeeView(name, payload) {
   // metadata-only lifecycle events: no args/result payloads in their frozen schemas -> teed whole so an
   // autonomous run is as observable as a browser one (crates, memory pulses, error strobes, cap denials).
   if (name === 'deliverable' || name === 'agent.run.error' || name === 'memory.write'
-      || name === 'memory.recall' || name === 'capdenied' || name === 'agent.steer.applied') return p;
+      || name === 'memory.recall' || name === 'capdenied' || name === 'agent.steer.applied'
+      || name === 'provider.fallback') return p;
   return null;
 }
 

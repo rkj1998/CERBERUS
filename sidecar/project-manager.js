@@ -785,6 +785,13 @@ function makeProjectManager(opts) {
     if (o.reasoningEffort !== undefined) {
       target.defaultReasoningEffort = String(o.reasoningEffort || '').trim();
     }
+    if (o.fallbackProvider !== undefined) {
+      const rawFb = String(o.fallbackProvider || '').trim().toLowerCase();
+      target.defaultFallbackProvider = rawFb === 'google' ? 'gemini' : rawFb;
+    }
+    if (o.fallbackModel !== undefined) {
+      target.defaultFallbackModel = String(o.fallbackModel || '').trim();
+    }
     target.updatedAt = Date.now();
     saveIndex();
     return { ok: true, project: Object.assign({}, target) };

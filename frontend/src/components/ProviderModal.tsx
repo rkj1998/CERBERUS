@@ -56,6 +56,8 @@ export function ProviderModal() {
   const [tab, setTab] = useState<ProviderTab>('openrouter');
   const [apiKey, setApiKey] = useState('');
   const [selectedModel, setSelectedModel] = useState('google/gemini-4-hydrogen');
+  const [fallbackProvider, setFallbackProvider] = useState('');
+  const [fallbackModel, setFallbackModel] = useState('');
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [catalogRefresh, setCatalogRefresh] = useState(0);
@@ -162,7 +164,13 @@ export function ProviderModal() {
     setBusy(true);
     setFeedback(null);
     try {
-      const r = await commandActions.setProjectDefaultProvider(tab, chosenModel, reasoningEffort);
+      const r = await commandActions.setProjectDefaultProvider(
+      tab,
+      chosenModel,
+      reasoningEffort,
+      fallbackProvider,
+      fallbackModel
+    );
       if (r.ok) {
         setFeedback({
           ok: true,
@@ -291,6 +299,34 @@ export function ProviderModal() {
               </div>
 
               <p className="text-xs text-slate-400">{activeTabMeta.hint}</p>
+
+              {/* Optional Project Fallback Provider/Model */}
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-800/90 bg-slate-950/50 p-2.5 font-mono text-[10px]">
+                <label className="space-y-1 text-slate-300">
+                  <span>Fallback Provider (Optional)</span>
+                  <select
+                    value={fallbackProvider || store.defaultFallbackProvider || ''}
+                    onChange={(e) => setFallbackProvider(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
+                  >
+                    <option value="">None</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="gemini">Google (Gemini Direct)</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="anthropic">Anthropic</option>
+                  </select>
+                </label>
+                <label className="space-y-1 text-slate-300">
+                  <span>Fallback Model (Optional)</span>
+                  <input
+                    type="text"
+                    value={fallbackModel || store.defaultFallbackModel || ''}
+                    onChange={(e) => setFallbackModel(e.target.value)}
+                    placeholder="e.g. google/gemini-4-neon"
+                    className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-2 py-1 font-mono text-[11px] text-slate-100 outline-none focus:border-cyan-400/70"
+                  />
+                </label>
+              </div>
 
               {/* Key or Ollama Endpoint Bar */}
               {tab === 'ollama' ? (

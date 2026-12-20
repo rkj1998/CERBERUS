@@ -213,6 +213,8 @@ export async function saveProjectDefaultProvider(payload: {
   provider: string;
   model: string;
   reasoningEffort?: string;
+  fallbackProvider?: string;
+  fallbackModel?: string;
   projectId?: string;
   syncOverseer?: boolean;
 }): Promise<{
@@ -220,6 +222,8 @@ export async function saveProjectDefaultProvider(payload: {
   defaultProvider?: string;
   defaultModel?: string;
   defaultReasoningEffort?: string;
+  defaultFallbackProvider?: string;
+  defaultFallbackModel?: string;
   error?: string;
 }> {
   const res = await apiFetch('/api/projects/default-provider', {
@@ -231,6 +235,8 @@ export async function saveProjectDefaultProvider(payload: {
     defaultProvider?: string;
     defaultModel?: string;
     defaultReasoningEffort?: string;
+    defaultFallbackProvider?: string;
+    defaultFallbackModel?: string;
     error?: string;
   };
   return {
@@ -238,6 +244,8 @@ export async function saveProjectDefaultProvider(payload: {
     defaultProvider: data.defaultProvider,
     defaultModel: data.defaultModel,
     defaultReasoningEffort: data.defaultReasoningEffort,
+    defaultFallbackProvider: data.defaultFallbackProvider,
+    defaultFallbackModel: data.defaultFallbackModel,
     error: data.error,
   };
 }
@@ -1236,9 +1244,30 @@ export async function downloadOutboxFile(name: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
+export async function openProjectFolder(
+  scope: 'project' | 'workspace' | 'outbox' = 'project',
+  projectId?: string
+): Promise<{ ok: boolean; folderPath?: string; error?: string }> {
+  const res = await apiFetch('/api/projects/open-folder', {
+    method: 'POST',
+    body: JSON.stringify({ scope, ...(projectId ? { projectId } : {}) }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    folderPath?: string;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    folderPath: data.folderPath,
+    error: data.error,
+  };
+}
+
 export async function fetchProjectFiles(): Promise<{
   ok: boolean;
   projectId: string;
+  projectRoot: string;
   workspaceDir: string;
   outboxDir: string;
   files: Array<{
@@ -1252,11 +1281,12 @@ export async function fetchProjectFiles(): Promise<{
 }> {
   const res = await apiFetch('/api/files');
   if (!res.ok) {
-    return { ok: false, projectId: '', workspaceDir: '', outboxDir: '', files: [] };
+    return { ok: false, projectId: '', projectRoot: '', workspaceDir: '', outboxDir: '', files: [] };
   }
   const data = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
     projectId?: string;
+    projectRoot?: string;
     workspaceDir?: string;
     outboxDir?: string;
     files?: Array<{
@@ -1271,6 +1301,7 @@ export async function fetchProjectFiles(): Promise<{
   return {
     ok: Boolean(data.ok),
     projectId: String(data.projectId || ''),
+    projectRoot: String(data.projectRoot || ''),
     workspaceDir: String(data.workspaceDir || ''),
     outboxDir: String(data.outboxDir || ''),
     files: Array.isArray(data.files) ? data.files : [],

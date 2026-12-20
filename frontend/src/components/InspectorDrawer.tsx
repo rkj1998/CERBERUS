@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Code2,
+  Copy,
   Download,
   ExternalLink,
   FileCode2,
   FileJson,
   FileText,
+  FolderOpen,
   Inbox,
   Maximize2,
   Minimize2,
@@ -69,6 +72,7 @@ export function InspectorDrawer() {
   const [resizing, setResizing] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [copiedPath, setCopiedPath] = useState(false);
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
   const selectedAgent = store.agents[store.selectedAgentId] || Object.values(store.agents)[0];
@@ -571,6 +575,11 @@ export function InspectorDrawer() {
                                 {item.steerStatus}
                               </span>
                             )}
+                            {item.fallbackBadge && (
+                              <span className="shrink-0 rounded-full border border-amber-500/45 bg-amber-950/45 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-amber-200">
+                                fallback: {item.fallbackBadge}
+                              </span>
+                            )}
                           </div>
                           {store.devLogsEnabled && item.meta && (
                             <div className="mt-1 truncate font-mono text-[10px] text-slate-500">
@@ -600,15 +609,45 @@ export function InspectorDrawer() {
                     </span>
                   </button>
 
-                  {store.workspaceStatus?.workspace && (
+                  {(store.projectRootPath || store.projectWorkspacePath || store.workspaceStatus?.workspace) && (() => {
+                    const resolvedPath =
+                      store.projectRootPath ||
+                      store.projectWorkspacePath ||
+                      store.workspaceStatus?.workspace ||
+                      '';
+                    return (
                     <div className="rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5 font-mono text-[10px]">
-                      <div className="text-[9px] uppercase tracking-wider text-slate-500">
-                        Isolated Cerberus Workspace
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[9px] uppercase tracking-wider text-slate-500">
+                          Project Workspace Path
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(resolvedPath);
+                              setCopiedPath(true);
+                              window.setTimeout(() => setCopiedPath(false), 1800);
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0.5 text-[8.5px] text-slate-300 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                          >
+                            {copiedPath ? <Check className="h-2.5 w-2.5 text-emerald-400" /> : <Copy className="h-2.5 w-2.5" />}
+                            {copiedPath ? 'Copied' : 'Copy Path'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void commandActions.openProjectFolder('workspace')}
+                            className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-950/35 px-1.5 py-0.5 text-[8.5px] text-cyan-200 transition hover:bg-cyan-900/45"
+                          >
+                            <FolderOpen className="h-2.5 w-2.5" />
+                            Open in Explorer
+                          </button>
+                        </div>
                       </div>
-                      <div className="mt-0.5 truncate text-slate-300" title={store.workspaceStatus.workspace}>
-                        {store.workspaceStatus.workspace}
+                      <div className="mt-1 truncate text-slate-300" title={resolvedPath}>
+                        {resolvedPath}
                       </div>
-                      {store.workspaceStatus.legacyStarNetFound && (
+                      {store.workspaceStatus?.legacyStarNetFound && (
                         <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2">
                           <span className="text-[9px] text-amber-300/90">Legacy workspace detected</span>
                           <button
@@ -626,7 +665,8 @@ export function InspectorDrawer() {
                         <div className="mt-1.5 text-[10px] text-emerald-300">{importMsg}</div>
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Active Project Files (OUTBOX/ + workspace/) */}
                   <div className="space-y-1.5">

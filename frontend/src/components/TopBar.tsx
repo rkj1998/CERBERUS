@@ -9,6 +9,7 @@ import {
   Check,
   ChevronDown,
   FolderKanban,
+  FolderOpen,
   FolderPlus,
   GitBranch,
   Globe,
@@ -535,6 +536,16 @@ export function TopBar() {
               {store.outboxItems.length}
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void commandActions.openProjectFolder('project')}
+          title="Open active project folder in Explorer"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
+        >
+          <FolderOpen className="h-3 w-3 text-cyan-400" />
+          <span className="hidden 2xl:inline">Open Folder</span>
         </button>
 
         {store.viewMode === '3d' && (

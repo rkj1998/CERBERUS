@@ -3311,7 +3311,7 @@
                 if (m && m.role === 'assistant' && m.reasoning != null) { delete m.reasoning; reasoningDropped++; }
               }
             }
-            const fbPayload = { agentId, runId, fromModel: model, toModel: (fb.model || model), reason: decision.reason === 'provider_stalled' ? 'provider_stalled' : cls.reason, rotate: !!cls.shouldRotateCredential };
+            const fbPayload = { agentId, runId, fromModel: model, toModel: (fb.model || model), toProvider: fb.providerId || (fb.provider && (fb.provider.id || fb.provider.name)) || '', reason: decision.reason === 'provider_stalled' ? 'provider_stalled' : cls.reason, rotate: !!cls.shouldRotateCredential };
             if (reasoningDropped) fbPayload.reasoningDropped = reasoningDropped;   // additive; schema declares no additionalProperties
             if (fb.account) fbPayload.toAccount = String(fb.account);   // subscription stacking: which connected sign-in took over ("account 2")
             emit('provider.fallback', fbPayload);

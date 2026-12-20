@@ -242,6 +242,8 @@ export interface ProjectSummary {
   defaultProvider?: string;
   defaultModel?: string;
   defaultReasoningEffort?: ReasoningEffort;
+  defaultFallbackProvider?: string;
+  defaultFallbackModel?: string;
   permissionMode?: PermissionMode;
   activeSessionId: string;
   createdAt: number;
@@ -266,6 +268,8 @@ export interface AgentNode {
   persona?: string;
   role?: string;
   provider?: string;
+  fallbackProvider?: string;
+  fallbackModel?: string;
   reasoningEffort?: ReasoningEffort;
   approvalMode?: 'ask' | 'auto' | 'auto_edit' | 'full';
   executionProfile?: 'standard' | 'safe-cell' | 'full-access' | 'trusted-project' | 'this-computer' | 'station-gear';
@@ -572,6 +576,7 @@ export interface TranscriptEntry {
   text: string;
   steerNoteId?: string;
   steerStatus?: 'queued' | 'applied';
+  fallbackBadge?: string;
   meta?: string;
   callId?: string;
   toolName?: string;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Download, FileCode2, Inbox, RefreshCw, X } from 'lucide-react';
+import { Check, Copy, Download, FileCode2, FolderOpen, Inbox, RefreshCw, X } from 'lucide-react';
 import { downloadOutboxFile, fetchOutboxPreview } from '../lib/api';
 import { commandActions, useCommandStore } from '../store/commandStore';
 
@@ -9,6 +9,15 @@ export function OutboxModal() {
   const [selectedName, setSelectedName] = useState('');
   const [preview, setPreview] = useState('');
   const [loading, setLoading] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
+  const outboxPath = store.projectOutboxPath || '';
+
+  const copyOutboxPath = () => {
+    if (!outboxPath) return;
+    void navigator.clipboard?.writeText(outboxPath);
+    setCopiedPath(true);
+    window.setTimeout(() => setCopiedPath(false), 1800);
+  };
 
   useEffect(() => {
     if (!store.outboxModalOpen) return;
@@ -62,6 +71,15 @@ export function OutboxModal() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  onClick={() => void commandActions.openProjectFolder('outbox')}
+                  title="Open OUTBOX folder in Explorer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-950/35 px-2.5 py-1.5 font-mono text-[10px] text-emerald-200 transition hover:bg-emerald-900/45"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  Open OUTBOX
+                </button>
+                <button
+                  type="button"
                   onClick={() => commandActions.refreshOutbox()}
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-cyan-200"
                 >
@@ -76,6 +94,32 @@ export function OutboxModal() {
                 </button>
               </div>
             </div>
+
+            {outboxPath && (
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/65 px-5 py-1.5 font-mono text-[10px]">
+                <span className="truncate text-slate-400" title={outboxPath}>
+                  {outboxPath}
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={copyOutboxPath}
+                    className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 text-[9.5px] text-slate-300 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                  >
+                    {copiedPath ? <Check className="h-2.5 w-2.5 text-emerald-400" /> : <Copy className="h-2.5 w-2.5" />}
+                    {copiedPath ? 'Copied' : 'Copy Path'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void commandActions.openProjectFolder('outbox')}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-950/35 px-2 py-0.5 text-[9.5px] text-emerald-200 transition hover:bg-emerald-900/45"
+                  >
+                    <FolderOpen className="h-2.5 w-2.5" />
+                    Open in Explorer
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-3">
               {/* File List */}
