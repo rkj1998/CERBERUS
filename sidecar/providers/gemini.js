@@ -20,7 +20,7 @@
   const DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta';
   const DEFAULT_VERTEX_LOCATION = 'us-central1';
   const VERTEX_CURATED_MODELS = [
-    { id: 'gemini-4-helium', name: 'Gemini 4 Helium (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
+    { id: 'gemini-helium', name: 'Gemini Helium (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
     { id: 'gemini-4-neon', name: 'Gemini 4 Neon (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
     { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },
     { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon (Vertex AI)', context_length: 1048576, max_completion_tokens: 65536 },

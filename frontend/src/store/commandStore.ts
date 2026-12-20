@@ -2911,7 +2911,7 @@ export const commandActions = {
         window.__CERBERUS_DEV__?.model ||
         activeProvInfo?.model ||
         (resolvedProvider === 'vertex'
-          ? 'gemini-4-helium'
+          ? 'gemini-helium'
           : resolvedProvider === 'gemini'
             ? 'gemini-4-hydrogen'
             : resolvedProvider === 'openrouter'

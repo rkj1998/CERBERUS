@@ -47,7 +47,7 @@ const TABS: Array<{ id: ProviderTab; label: string; placeholder: string; hint: s
     label: 'Vertex AI (ADC)',
     placeholder: 'Application Default Credentials',
     hint: 'Regional Vertex AI (us-central1) authenticated via local Application Default Credentials (no API key needed).',
-    defaultModel: 'gemini-4-helium',
+    defaultModel: 'gemini-helium',
   },
   {
     id: 'ollama',

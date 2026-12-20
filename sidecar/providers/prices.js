@@ -97,6 +97,7 @@
     // 4.x (Cerberus direct Gemini 4 family — synced with sidecar/model-pricing.js)
     [/^gemini-4-neon/i,              { in: 0.15, out: 0.60 }],
     [/^gemini-4-helium/i,            { in: 0.30, out: 1.20 }],
+    [/^gemini-helium/i,              { in: 0.30, out: 1.20 }],
     [/^gemini-4-hydrogen/i,          { in: 1.25, out: 5.00 }],
     [/^gemini-4-carbon/i,            { in: 2.50, out: 10.00 }],
     // 3.x (ai.google.dev/gemini-api/docs/pricing, 2026-08-21; 3.6/3.7 flash rates double 2027-01-01)

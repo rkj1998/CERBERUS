@@ -19036,7 +19036,7 @@ function getProviderDefaultReasoningEffort(providerId) {
 }
 
 function curatedDefaultModelFor(providerId) {
-  if (providerId === 'vertex') return 'gemini-4-helium';
+  if (providerId === 'vertex') return 'gemini-helium';
   if (providerId === 'gemini') return 'gemini-4-hydrogen';
   if (providerId === 'openrouter') return 'google/gemini-4-hydrogen';
   if (providerId === 'openai') return 'gpt-4.1';

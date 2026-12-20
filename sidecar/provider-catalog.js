@@ -60,8 +60,8 @@ const CURATED_FALLBACKS = Object.freeze({
   ],
   vertex: [
     {
-      id: 'gemini-4-helium',
-      name: 'Gemini 4 Helium (Vertex AI)',
+      id: 'gemini-helium',
+      name: 'Gemini Helium (Vertex AI)',
       provider: 'vertex',
       context_length: 1048576,
       pricing: { promptPer1M: 0.30, completionPer1M: 1.20 },
