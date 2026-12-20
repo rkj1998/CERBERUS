@@ -250,6 +250,25 @@
       }
       appendContent(contents, 'user', userContentToParts(msg.content));
     }
+    // Vertex AI requires text/inline parts to precede functionResponse parts within any merged user turn.
+    for (const turn of contents) {
+      if (turn && turn.role === 'user' && Array.isArray(turn.parts) && turn.parts.length > 1) {
+        const hasFn = turn.parts.some(p => p && p.functionResponse);
+        const hasOther = turn.parts.some(p => p && !p.functionResponse);
+        if (hasFn && hasOther) {
+          const nonFn = turn.parts.filter(p => p && !p.functionResponse);
+          const fn = turn.parts.filter(p => p && p.functionResponse);
+          turn.parts = nonFn.concat(fn);
+        }
+      }
+    }
+    // Vertex AI rejects requests ending with a model turn (400 INVALID_ARGUMENT).
+    while (contents.length > 0 && contents[contents.length - 1].role === 'model') {
+      contents.pop();
+    }
+    if (!contents.length) {
+      contents.push({ role: 'user', parts: [{ text: 'Continue.' }] });
+    }
     return { systemInstruction: picked.systemInstruction, contents };
   }
   function toGeminiTools(tools) {
