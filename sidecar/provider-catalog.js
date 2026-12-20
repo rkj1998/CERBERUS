@@ -58,6 +58,80 @@ const CURATED_FALLBACKS = Object.freeze({
       tags: ['reasoning', 'tools'],
     },
   ],
+  vertex: [
+    {
+      id: 'gemini-4-helium',
+      name: 'Gemini 4 Helium (Vertex AI)',
+      provider: 'vertex',
+      context_length: 1048576,
+      pricing: { promptPer1M: 0.30, completionPer1M: 1.20 },
+      free: false,
+      local: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      tags: ['flagship', 'tools', 'reasoning', 'vertex'],
+    },
+    {
+      id: 'gemini-4-neon',
+      name: 'Gemini 4 Neon (Vertex AI)',
+      provider: 'vertex',
+      context_length: 1048576,
+      pricing: { promptPer1M: 0.15, completionPer1M: 0.60 },
+      free: false,
+      local: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      tags: ['flagship', 'tools', 'reasoning', 'vertex'],
+    },
+    {
+      id: 'gemini-4-hydrogen',
+      name: 'Gemini 4 Hydrogen (Vertex AI)',
+      provider: 'vertex',
+      context_length: 1048576,
+      pricing: { promptPer1M: 1.25, completionPer1M: 5.00 },
+      free: false,
+      local: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      tags: ['flagship', 'tools', 'reasoning', 'vertex'],
+    },
+    {
+      id: 'gemini-4-carbon',
+      name: 'Gemini 4 Carbon (Vertex AI)',
+      provider: 'vertex',
+      context_length: 1048576,
+      pricing: { promptPer1M: 2.50, completionPer1M: 10.00 },
+      free: false,
+      local: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      tags: ['flagship', 'tools', 'reasoning', 'vertex'],
+    },
+    {
+      id: 'gemini-2.5-pro',
+      name: 'Gemini 2.5 Pro (Vertex AI)',
+      provider: 'vertex',
+      context_length: 1048576,
+      pricing: { promptPer1M: 1.25, completionPer1M: 10.00 },
+      free: false,
+      local: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      tags: ['tools', 'reasoning', 'vertex'],
+    },
+    {
+      id: 'gemini-2.5-flash',
+      name: 'Gemini 2.5 Flash (Vertex AI)',
+      provider: 'vertex',
+      context_length: 1048576,
+      pricing: { promptPer1M: 0.30, completionPer1M: 2.50 },
+      free: false,
+      local: false,
+      supportsTools: true,
+      supportsReasoning: true,
+      tags: ['fast', 'tools', 'reasoning', 'vertex'],
+    },
+  ],
   google: [
     {
       id: 'gemini-4-neon',
@@ -238,6 +312,7 @@ const CURATED_FALLBACKS = Object.freeze({
 function canonicalCatalogProvider(raw) {
   const s = String(raw || '').trim().toLowerCase();
   if (s === 'gemini' || s === 'google') return 'google';
+  if (s === 'vertex' || s === 'vertexai' || s === 'vertex-ai' || s === 'google-vertex') return 'vertex';
   if (s === 'openrouter' || s === 'ollama' || s === 'openai' || s === 'anthropic') return s;
   return '';
 }
@@ -573,6 +648,22 @@ function makeProviderCatalog(deps) {
         const data = await resp.json();
         const models = normalizeAnthropic(data);
         result = { ok: true, provider, models: models.length ? models : CURATED_FALLBACKS.anthropic.slice(), live: true, cached: false };
+      } else if (provider === 'vertex') {
+        let adc = { available: false, projectId: 'gen-lang-client-0199487199', location: 'us-central1' };
+        try {
+          adc = require('./providers/gemini.js').inspectAdc();
+        } catch (_) {}
+        result = {
+          ok: true,
+          provider: 'vertex',
+          models: CURATED_FALLBACKS.vertex.slice(),
+          live: false,
+          fallback: false,
+          cached: false,
+          project: adc.projectId || 'gen-lang-client-0199487199',
+          location: adc.location || 'us-central1',
+          adcAvailable: Boolean(adc.available),
+        };
       }
 
       cache.set(cacheKey, { ts: nowFn(), value: result });
