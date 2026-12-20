@@ -141,10 +141,19 @@
       const i = findIndex(String(id || ''));
       return i >= 0 ? clone(records[i]) : null;
     }
+    function inferProjectId(projectRoot, explicitProjectId) {
+      const explicit = String(explicitProjectId || '').trim();
+      if (explicit) return explicit;
+      const root = String(projectRoot || '');
+      const m = root.match(/projects[\\/]([^\\/]+)(?:[\\/]workspace)?/i);
+      return m ? m[1] : '';
+    }
     function view(r) {
       if (!r) return null;
+      const projectId = inferProjectId(r.projectRoot, r.projectId);
       return {
         id: r.id, leadId: r.leadId, agentId: r.agentId, runId: r.runId, status: r.status, destination: r.destination || '',
+        projectId: projectId, sessionId: r.sessionId || r.parentStreamId || r.streamId || '',
         prompt: r.prompt, context: r.context || '', result: r.result || '', reason: r.reason || '', usd: r.usd || 0,
         parentRunId: r.parentRunId || '', cancelledBy: r.cancelledBy || '', noReportRun: r.noReportRun || '', stalledAfterMs: r.stalledAfterMs || 0,
         projectRoot: r.projectRoot || '', workdir: r.workdir || '',
@@ -170,12 +179,66 @@
     }
     function list(filter) {
       filter = filter || {};
+      const wantProject = filter.projectId ? String(filter.projectId).trim() : '';
+      const wantSession = filter.sessionId ? String(filter.sessionId).trim() : '';
       return records.filter(r => {
+        if (!r) return false;
         if (filter.leadId && r.leadId !== filter.leadId) return false;
         if (filter.agentId && r.agentId !== filter.agentId) return false;
         if (filter.status && r.status !== filter.status) return false;
+        if (wantProject) {
+          const recProj = inferProjectId(r.projectRoot, r.projectId);
+          if (recProj !== wantProject) return false;
+        }
+        if (wantSession) {
+          const recSess = String(r.sessionId || r.parentStreamId || r.streamId || '');
+          if (recSess && recSess !== wantSession) return false;
+        }
         return true;
       }).map(view);
+    }
+    function removeByAgentId(agentId) {
+      const target = String(agentId || '').trim();
+      if (!target) return 0;
+      const keep = [];
+      let removed = 0;
+      for (const r of records) {
+        if (r && (r.agentId === target || r.id === target)) {
+          const ctrl = controllers.get(r.id);
+          if (ctrl && ctrl.ac) { try { ctrl.ac.abort(); } catch (_) {} }
+          controllers.delete(r.id);
+          removed++;
+          continue;
+        }
+        keep.push(r);
+      }
+      if (removed > 0) {
+        records = keep;
+        save(true);
+      }
+      return removed;
+    }
+    function clearFinished(filter) {
+      filter = filter || {};
+      const wantProject = filter.projectId ? String(filter.projectId).trim() : '';
+      const keep = [];
+      let cleared = 0;
+      for (const r of records) {
+        if (!r) continue;
+        const recProj = inferProjectId(r.projectRoot, r.projectId);
+        const matchesProject = !wantProject || recProj === wantProject;
+        const isSettled = TERMINAL.has(r.status) || r.status === 'stale';
+        if (matchesProject && isSettled && !controllers.get(r.id)) {
+          cleared++;
+          continue;
+        }
+        keep.push(r);
+      }
+      if (cleared > 0) {
+        records = keep;
+        save(true);
+      }
+      return cleared;
     }
     function patch(id, fields, strict) {
       const i = findIndex(id);
@@ -282,6 +345,8 @@
         // message a fresh dispatch composed — absent on pre-context records, which read back as ''.
         context: String(meta.context != null ? meta.context : ((old && old.context) || '')).slice(0, 8000),
         projectRoot: String(meta.projectRoot != null ? meta.projectRoot : ((old && old.projectRoot) || '')).slice(0, 4096),
+        projectId: inferProjectId(meta.projectRoot != null ? meta.projectRoot : (old && old.projectRoot), meta.projectId != null ? meta.projectId : (old && old.projectId)),
+        sessionId: String(meta.sessionId != null ? meta.sessionId : ((old && old.sessionId) || meta.parentStreamId || meta.streamId || '')).slice(0, 120),
         workdir: String(meta.workdir != null ? meta.workdir : ((old && old.workdir) || '')).slice(0, 4096),
         parentStreamId: String(meta.parentStreamId != null ? meta.parentStreamId : ((old && old.parentStreamId) || '')),
         streamId: String(meta.streamId != null ? meta.streamId : ((old && old.streamId) || '')),
@@ -593,7 +658,7 @@
 
     load();
     reconcileFinalizations();
-    return { list: list, get: get, forget: forget, activeRuns: activeRuns, start: start, steer: steer, interrupt: interrupt, interruptAll: interruptAll, resume: resume,
+    return { list: list, get: get, forget: forget, removeByAgentId: removeByAgentId, clearFinished: clearFinished, activeRuns: activeRuns, start: start, steer: steer, interrupt: interrupt, interruptAll: interruptAll, resume: resume,
       reconcileFinalizations: reconcileFinalizations, cancelChildren: cancelChildren, checkStalls: checkStalls,
       stallPolicy: function () { return { stallMs: stallMs, inToolStallMs: inToolStallMs }; },
       _internals: { records: function () { return records; }, controllers: controllers, load: load, save: save, appendEvent: appendEvent, publishFinalization: publishFinalization, drainSteer: drainSteer } };

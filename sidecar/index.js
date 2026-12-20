@@ -15202,9 +15202,18 @@ const ROUTES = [
   { m: 'GET', exact: '/api/projects', h: handleProjectsList },   // NS-5: the known blessed-project roots (autonomy surface)
   { m: 'GET', qsplit: '/api/projects/workspace', h: handleProjectWorkspace },
   { m: 'POST', exact: '/api/projects/workspace', h: handleProjectWorkspace },
-  { m: 'GET', exact: '/api/overseer', h: (_req, res) => {
-    try { respondJson(res, 200, { ...overseer.snapshot(), workers: subagents.list().map(w => ({
+  { m: 'GET', exact: '/api/overseer', h: (req, res) => {
+    try {
+      let reqProjectId = '';
+      try { reqProjectId = String(new URL(req.url, 'http://127.0.0.1').searchParams.get('projectId') || '').trim(); } catch (_) {}
+      let activeProjId = reqProjectId;
+      if (!activeProjId) {
+        try { const p = getProjectManager().getActiveProject(); activeProjId = p && p.id ? String(p.id) : ''; } catch (_) {}
+      }
+      const listOpts = activeProjId ? { projectId: activeProjId } : undefined;
+      respondJson(res, 200, { ...overseer.snapshot(), projectId: activeProjId, workers: subagents.list(listOpts).map(w => ({
       id: w.id, runId: w.runId, parentStreamId: w.parentStreamId, streamId: w.streamId,
+      projectId: w.projectId || '', sessionId: w.sessionId || '',
       status: w.status, working: w.working, startedAt: w.startedAt, prompt: String(w.prompt || '').slice(0, 80),
       // the parent's DELEGATED card (frontend/app/delegated.js): who, which dispatch, and whether STOP can act
       agentId: w.agentId, parentRunId: w.parentRunId || '', generation: w.generation, completedAt: w.completedAt || 0,
@@ -15223,6 +15232,8 @@ const ROUTES = [
     })) }); }
     catch (e) { respondJson(res, 503, { error: e.message }); }
   } },
+  { m: 'POST', exact: '/api/subagents/clear', h: handleSubagentsClear },
+  { m: 'POST', rx: /^\/api\/projects\/([A-Za-z0-9_-]{1,64})\/steer(?:\?.*)?$/, h: (req, res, m) => handleProjectSteer(req, res, m[1]) },
   { m: 'POST', exact: '/api/projects/bless', h: handleProjectBless },   // NS-5c: ADD a project (interactive-only, blesses through the same path-grant machinery)
   { m: 'POST', exact: '/api/projects/discover', h: handleProjectDiscover }, // explicit bounded scan; returns candidates and grants nothing
   { m: 'POST', exact: '/api/projects/forget', h: handleProjectForget },   // Projects rail: hard-forget revoked metadata (never withdraws trust)
@@ -24630,7 +24641,22 @@ async function handleAgentDelete(req, res) {
     learningCooldown.forget(agentId);   // W1.4: its NONE streak, failure classes and feedback tokens go too, and a pass still running arms nothing
     persistStudyState();
   } catch (_) {}
-  return json(200, { ok: true, agentId, rosterRemoved: removed, archived, cronRemoved });
+  // Permanently remove matching ephemeral sub-* records from subagents.json & overseer
+  let subagentsRemoved = 0;
+  try {
+    subagentsRemoved = subagents.removeByAgentId(agentId);
+    const activeProj = getProjectManager().getActiveProject();
+    overseer.collect(subagents.list(activeProj && activeProj.id ? { projectId: activeProj.id } : undefined));
+  } catch (_) {}
+  // Persist updated roster snapshot to the active project so deleted agents never respawn on switch/reload
+  try {
+    const liveRosterList = [...agentRoster].map(([aid, rec]) => formatRosterAgentPublic(aid, rec));
+    const activeProj = getProjectManager().getActiveProject();
+    if (activeProj && activeProj.id) {
+      getProjectManager().saveProjectRosterSnapshot(activeProj.id, liveRosterList);
+    }
+  } catch (_) {}
+  return json(200, { ok: true, agentId, rosterRemoved: removed, subagentsRemoved, archived, cronRemoved });
   } finally {
     deletion.finish();
   }
@@ -28395,6 +28421,7 @@ async function runOnceCore(o) {
   const capCtx = makeCapCtx(resolved, Object.assign({
     emit, consent, summon, timeoutMs: CAPS.toolTimeoutMs, runId, streamId, signal: signal, ownerTrusted, commanderWords,
     approvalMode: agentApprovalModeNow(),
+    projectId: (() => { try { const p = getProjectManager().getActiveProject(); return (p && p.id) || ''; } catch (_) { return ''; } })(),
     // Host-minted routine identity for routine.notepad. Interactive/model-authored runs cannot name another
     // job: only the autonomous schedule path receives this context field.
     cronJobId: (surface === 'autonomous' && isRoutineTrigger(trigger)) ? String(o.cronJobId || '') : '',
@@ -32310,6 +32337,43 @@ async function handleRunSteer(req, res) {
   json(out.status, out.body);
 }
 
+async function handleSubagentsClear(req, res) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body = {};
+  try { body = JSON.parse(await readBody(req, 1 << 14)) || {}; } catch (_) {}
+  let projectId = String(body.projectId || '').trim();
+  if (!projectId) {
+    try { const p = getProjectManager().getActiveProject(); projectId = p && p.id ? String(p.id) : ''; } catch (_) {}
+  }
+  const cleared = subagents.clearFinished(projectId ? { projectId } : {});
+  try {
+    overseer.collect(subagents.list(projectId ? { projectId } : undefined));
+  } catch (_) {}
+  return json(200, { ok: true, cleared, projectId });
+}
+
+async function handleProjectSteer(req, res, projectId) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  let body; try { body = JSON.parse(await readBody(req, 1 << 20)) || {}; } catch (e) { return json(400, { ok: false, error: 'bad json' }); }
+  const text = String(body.text == null ? '' : body.text).trim();
+  if (!text) return json(400, { ok: false, error: 'steering text is required' });
+  const targetAgentId = String(body.agentId || 'agent').trim() || 'agent';
+  let runId = String(body.runId || '').trim();
+  if (!runId || !runReachable(runId)) {
+    const live = (runTable && typeof runTable.live === 'function') ? runTable.live() : [];
+    const match = live.find(r => r && r.agentId === targetAgentId && runReachable(r.runId))
+      || live.find(r => r && r.agentId === 'agent' && runReachable(r.runId))
+      || live.find(r => r && runReachable(r.runId));
+    if (match) runId = String(match.runId);
+  }
+  if (!runId || !runReachable(runId)) {
+    return json(404, { ok: false, error: 'no active in-flight run to steer', projectId });
+  }
+  const noteId = String(body.noteId || ('steer_' + crypto.randomUUID().slice(0, 8)));
+  const out = steerBufs.post(runId, text, true, noteId, body.message);
+  return json(out.status, Object.assign({}, out.body, { projectId, runId, noteId, status: out.status < 300 ? 'queued' : 'failed' }));
+}
+
 /* GET /api/run/steer?runId= — WHICH SEND NOW NOTES A RUN READ (0.13.5 live walk, 2026-10-14). A page that lost its memory
    (a reload — which also cancels its run —, a closed window, a crash, DISCONNECT and re-entry) still holds the lines it
    handed to a run, and asks here before it shows one as read or gives it back. The steer buffer's ledger answers while
@@ -35172,7 +35236,9 @@ function getAgentCache() {
 
 function syncActiveProjectToLiveRoster(rosterAgents) {
   if (Array.isArray(rosterAgents) && rosterAgents.length) {
-    replaceAgentRoster(rosterAgents);
+    // Never carry ephemeral sub-* worker records across project switches or creations
+    const cleaned = rosterAgents.filter((a) => a && !String(a.agentId || '').startsWith('sub-'));
+    replaceAgentRoster(cleaned.length ? cleaned : rosterAgents);
     saveAgentRoster();
   }
 }

@@ -75,7 +75,11 @@ export function CommandBar() {
     const text = prompt.trim();
     if (!text) return;
     setPrompt('');
-    void commandActions.sendPrompt(text);
+    if (store.activeRunAbort) {
+      void commandActions.steerActiveRun(text);
+    } else {
+      void commandActions.sendPrompt(text);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -86,7 +90,7 @@ export function CommandBar() {
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (!store.activeRunAbort) submitDirective();
+      submitDirective();
     }
   };
 
@@ -147,7 +151,12 @@ export function CommandBar() {
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={voiceStatus || 'Issue directive to Cereberus… (Enter to run, Shift+Enter for newline)'}
+            placeholder={
+              voiceStatus ||
+              (store.activeRunAbort
+                ? `Send mid-run directive / steer ${targetAgent?.label || 'OVERSEER'}… (Enter to queue)`
+                : 'Issue directive to Cereberus… (Enter to run, Shift+Enter for newline)')
+            }
             style={{ minHeight: `${MIN_COMPOSER_HEIGHT}px`, maxHeight: `${MAX_COMPOSER_HEIGHT}px` }}
             className="w-full resize-none overflow-y-auto bg-transparent px-2 py-2.5 pr-7 text-sm leading-5 text-slate-100 placeholder-slate-500 outline-none"
           />
@@ -261,15 +270,27 @@ export function CommandBar() {
           </button>
 
           {store.activeRunAbort ? (
-            <button
-              type="button"
-              onClick={() => void commandActions.stopActiveRun()}
-              title="Cancel active run"
-              className="flex items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-950/50 px-3 py-2 font-mono text-xs text-rose-200 transition hover:bg-rose-900/60"
-            >
-              <Square className="h-3.5 w-3.5 fill-current" />
-              Stop
-            </button>
+            <>
+              <button
+                type="submit"
+                disabled={!prompt.trim()}
+                title="Queue mid-run steering directive without aborting"
+                className="flex items-center gap-1.5 rounded-xl border border-cyan-500/45 bg-cyan-500/20 px-3 py-2 font-mono text-xs font-medium text-cyan-100 transition hover:bg-cyan-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Steer
+              </button>
+              <button
+                type="button"
+                onClick={() => void commandActions.stopActiveRun()}
+                title="Cancel active run"
+                aria-label="Stop active run"
+                className="flex items-center gap-1 rounded-xl border border-rose-500/50 bg-rose-950/50 px-2.5 py-2 font-mono text-xs text-rose-200 transition hover:bg-rose-900/60"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                Stop
+              </button>
+            </>
           ) : (
             <button
               type="submit"

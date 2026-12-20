@@ -558,7 +558,20 @@ export function InspectorDrawer() {
                                 : 'border-slate-800/80 bg-slate-950/50 font-mono text-[10px] text-slate-400'
                           }`}
                         >
-                          <div className="whitespace-pre-wrap break-words">{item.text}</div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="whitespace-pre-wrap break-words">{item.text}</div>
+                            {item.role === 'user' && item.steerStatus && (
+                              <span
+                                className={`shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[8.5px] font-semibold uppercase tracking-wide ${
+                                  item.steerStatus === 'applied'
+                                    ? 'border-emerald-500/40 bg-emerald-950/50 text-emerald-300'
+                                    : 'animate-pulse border-amber-500/45 bg-amber-950/50 text-amber-200'
+                                }`}
+                              >
+                                {item.steerStatus}
+                              </span>
+                            )}
+                          </div>
                           {store.devLogsEnabled && item.meta && (
                             <div className="mt-1 truncate font-mono text-[10px] text-slate-500">
                               {item.meta}

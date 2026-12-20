@@ -570,6 +570,8 @@ export interface TranscriptEntry {
   runId: string;
   role: 'user' | 'assistant' | 'tool' | 'system' | 'error';
   text: string;
+  steerNoteId?: string;
+  steerStatus?: 'queued' | 'applied';
   meta?: string;
   callId?: string;
   toolName?: string;

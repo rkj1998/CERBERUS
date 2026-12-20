@@ -6,6 +6,7 @@ import {
   apiFetch,
   cancelRun,
   clearAgentCache,
+  clearFinishedSubagents,
   clearBrowserSession,
   connectChannel,
   createCronJob,
@@ -50,6 +51,7 @@ import {
   setBrowserLiveCapture,
   speakStationText,
   steerAgentRun,
+  steerProjectRun,
   streamAgentRun,
   submitElicitationForm,
   triggerNightShiftBeat,
@@ -396,6 +398,7 @@ let reconnectTimer: number | null = null;
 let pollTimer: number | null = null;
 let pulsePruneTimer: number | null = null;
 let runAbortController: AbortController | null = null;
+const deletedAgentIds = new Set<string>();
 let started = false;
 let seq = 0;
 const seenCacheHitRunIds = new Set<string>();
@@ -1060,6 +1063,27 @@ export function ingestEvent(name: string, rawPayload: Record<string, unknown>): 
       }
       break;
     }
+    case 'agent.steer.applied': {
+      const noteId = String(p.noteId || '').trim();
+      const noteText = String(p.text || '').trim();
+      let updated = false;
+      const nextTranscript = state.transcript.map((tr) => {
+        if (updated || tr.role !== 'user' || tr.steerStatus !== 'queued') return tr;
+        if (noteId && tr.steerNoteId === noteId) {
+          updated = true;
+          return { ...tr, steerStatus: 'applied' as const };
+        }
+        if (!noteId && tr.agentId === agentId && (!noteText || tr.text === noteText)) {
+          updated = true;
+          return { ...tr, steerStatus: 'applied' as const };
+        }
+        return tr;
+      });
+      if (updated) {
+        setState({ transcript: nextTranscript });
+      }
+      break;
+    }
     case 'agent.run.error': {
       const message = String(p.message || p.failureCode || 'Run error');
       upsertAgent(agentId, {
@@ -1359,6 +1383,7 @@ async function pollSnapshots(): Promise<void> {
         workers?: Array<{
           id?: string;
           agentId?: string;
+          projectId?: string;
           runId?: string;
           status?: string;
           working?: boolean;
@@ -1369,6 +1394,9 @@ async function pollSnapshots(): Promise<void> {
       const workers = Array.isArray(data?.workers) ? data.workers : [];
       for (const w of workers) {
         const id = String(w.agentId || w.id || 'agent');
+        // Never resurrect deleted agents or leak sub-* workers from other projects
+        if (deletedAgentIds.has(id) || (w.id && deletedAgentIds.has(String(w.id)))) continue;
+        if (w.projectId && state.activeProjectId && w.projectId !== state.activeProjectId) continue;
         upsertAgent(id, {
           runId: String(w.runId || ''),
           status: w.working ? 'running' : String(w.status || 'idle'),
@@ -2250,6 +2278,7 @@ export const commandActions = {
   },
   async removeAgent(agentId: string) {
     if (agentId === 'agent') return { ok: false, error: 'Cannot remove primary OVERSEER' };
+    deletedAgentIds.add(agentId);
     await deleteRosterAgent(agentId);
     const nextAgents = { ...state.agents };
     delete nextAgents[agentId];
@@ -2258,6 +2287,24 @@ export const commandActions = {
       selectedAgentId: state.selectedAgentId === agentId ? 'agent' : state.selectedAgentId,
     });
     return { ok: true };
+  },
+  async clearFinishedSubagents() {
+    const res = await clearFinishedSubagents(state.activeProjectId || undefined);
+    const nextAgents: Record<string, AgentNode> = {};
+    for (const [id, agent] of Object.entries(state.agents)) {
+      const isSub = id.startsWith('sub-');
+      const isLive = agent.status === 'running' || agent.status === 'streaming' || agent.visualState === 'streaming';
+      if (isSub && !isLive) {
+        deletedAgentIds.add(id);
+        continue;
+      }
+      nextAgents[id] = agent;
+    }
+    setState({
+      agents: nextAgents,
+      selectedAgentId: nextAgents[state.selectedAgentId] ? state.selectedAgentId : 'agent',
+    });
+    return res;
   },
   placeCapabilityModule(slotId: number, kind: PlacedCapabilityModule['kind'], label: string) {
     const filtered = state.placedModules.filter((m) => m.slotId !== slotId);
@@ -2511,7 +2558,9 @@ export const commandActions = {
     const res = await createProjectApi(input);
     if (res.ok) {
       const rawAgents = Array.isArray(res.agents) ? (res.agents as Array<Record<string, unknown>>) : [];
-      const nextAgents = rawAgents.length ? mapRawRosterAgents(rawAgents, true) : state.agents;
+      const cleanedRaw = rawAgents.filter((a) => !String(a.agentId || '').startsWith('sub-'));
+      deletedAgentIds.clear();
+      const nextAgents = cleanedRaw.length ? mapRawRosterAgents(cleanedRaw, true) : (rawAgents.length ? mapRawRosterAgents(rawAgents, true) : state.agents);
       const layout = (res.layout || {}) as { theme?: EnvironmentThemeId; preset?: WorkspacePresetId; items?: FurnitureItem[] | null };
       const preset = layout.preset || 'department-cubicles';
       const items = Array.isArray(layout.items)
@@ -2552,7 +2601,9 @@ export const commandActions = {
     const res = await activateProjectApi(projectId);
     if (res.ok) {
       const rawAgents = Array.isArray(res.agents) ? (res.agents as Array<Record<string, unknown>>) : [];
-      const nextAgents = rawAgents.length ? mapRawRosterAgents(rawAgents, true) : state.agents;
+      const cleanedRaw = rawAgents.filter((a) => !String(a.agentId || '').startsWith('sub-'));
+      deletedAgentIds.clear();
+      const nextAgents = cleanedRaw.length ? mapRawRosterAgents(cleanedRaw, true) : (rawAgents.length ? mapRawRosterAgents(rawAgents, true) : state.agents);
       const layout = (res.layout || {}) as { theme?: EnvironmentThemeId; preset?: WorkspacePresetId; items?: FurnitureItem[] | null };
       const preset = layout.preset || 'department-cubicles';
       const items = Array.isArray(layout.items)
@@ -2847,6 +2898,33 @@ export const commandActions = {
       void pollSnapshots();
       void pollCacheStats();
     }
+  },
+  async steerActiveRun(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) return { ok: false };
+    const agentId = state.selectedAgentId || 'agent';
+    const noteId = nextId('steer');
+    const activeRunId = state.agents[agentId]?.runId || state.agents.agent?.runId || '';
+    appendTranscript({
+      agentId,
+      runId: activeRunId,
+      role: 'user',
+      text: trimmed,
+      steerNoteId: noteId,
+      steerStatus: 'queued',
+    });
+    const res = await steerProjectRun(state.activeProjectId || 'default', {
+      text: trimmed,
+      runId: activeRunId || undefined,
+      agentId,
+      noteId,
+    });
+    if (!res.ok && (res.statusCode === 404 || res.statusCode === 409)) {
+      // Run already finished before steer landed — fall back cleanly to a normal prompt
+      await commandActions.sendPrompt(trimmed, { agentId });
+      return { ok: true, fallback: true };
+    }
+    return { ok: res.ok, error: res.error };
   },
   async rerunFresh(prompt: string, agentId?: string) {
     await commandActions.sendPrompt(prompt, { forceFresh: true, agentId });

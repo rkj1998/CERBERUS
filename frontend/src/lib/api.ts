@@ -705,12 +705,71 @@ export async function saveAutonomyPosture(posture: Record<string, unknown>): Pro
 }
 
 // ---- Phase 6: Task Brief Steer / Clarify Answer ----
-export async function steerAgentRun(runId: string, text: string): Promise<boolean> {
+export async function steerAgentRun(
+  runId: string,
+  text: string,
+  noteId?: string
+): Promise<boolean> {
   const res = await apiFetch('/api/run/steer', {
     method: 'POST',
-    body: JSON.stringify({ runId, text }),
+    body: JSON.stringify({ runId, text, ...(noteId ? { noteId } : {}) }),
   });
   return res.ok;
+}
+
+export async function steerProjectRun(
+  projectId: string,
+  payload: { text: string; runId?: string; agentId?: string; noteId?: string }
+): Promise<{
+  ok: boolean;
+  statusCode: number;
+  runId?: string;
+  noteId?: string;
+  pending?: number;
+  status?: string;
+  error?: string;
+}> {
+  const pid = encodeURIComponent(projectId || 'default');
+  const res = await apiFetch(`/api/projects/${pid}/steer`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    runId?: string;
+    noteId?: string;
+    pending?: number;
+    status?: string;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    statusCode: res.status,
+    runId: data.runId,
+    noteId: data.noteId,
+    pending: data.pending,
+    status: data.status,
+    error: data.error,
+  };
+}
+
+export async function clearFinishedSubagents(
+  projectId?: string
+): Promise<{ ok: boolean; cleared: number; error?: string }> {
+  const res = await apiFetch('/api/subagents/clear', {
+    method: 'POST',
+    body: JSON.stringify(projectId ? { projectId } : {}),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    cleared?: number;
+    error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && data.ok !== false),
+    cleared: Number(data.cleared || 0),
+    error: data.error,
+  };
 }
 
 // ---- Milestone C.3: Overseer Squad & Workspace Provisioning Elicitation ----

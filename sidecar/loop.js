@@ -1454,6 +1454,7 @@
           const structuredId = note.noteId || note.id;
           if (TurnKinds) TurnKinds.tag(folded, 'steer', structuredId ? { noteId: structuredId } : undefined);
           messages.push(folded);
+          emit('agent.steer.applied', { agentId, runId, noteId: structuredId || '', text: String(note.text || '') });
           emit('agent.token', { agentId, runId, delta: '\n[steering] ' + wire + '\n' });
           steerReplyPending = true;
           n++;
@@ -1463,6 +1464,8 @@
         if (!t) continue;
         // surface the note in the live transcript as an agent.token delta (a registered event) so the
         // Commander SEES their steer land, then inject it as a system message for the next model call.
+        const noteId = (note && typeof note === 'object' && note.noteId) ? String(note.noteId) : '';
+        emit('agent.steer.applied', { agentId, runId, noteId, text: t });
         emit('agent.token', { agentId, runId, delta: '\n[steering] ' + t + '\n' });
         const folded = { role: 'system', content: '<steering_note>' + t + '</steering_note>' };
         // the folded note is a row of its own in the transcript (turn identity, commit 10): tagged off-wire (a non-enumerable Symbol, so
