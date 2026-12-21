@@ -125,27 +125,76 @@ Cerberus supports multiple providers simultaneously so you can mix fast orchestr
 
 ---
 
-## Recommended Multi-Agent Crew & Engine Patterns
+## Configuring Multi-Agent Crews & Example Pattern
 
-The most reliable pattern for hard engineering, research, and optimization problems is an **Autonomous Multi-Agent Breakthrough Loop** separating *orchestration*, *debate*, *synthesis*, and *implementation*:
+Cerberus is intentionally **unopinionated** about how you structure your team. Depending on your task, you can run:
+- A single `OVERSEER` working solo on a focused objective.
+- A lightweight 2-agent pair (e.g., builder + reviewer).
+- A research, writing, or analysis squad.
+- A multi-round debate, synthesis, and verification loop using **any** combination of configured providers and models (`vertex`, `gemini`, `openrouter`, `anthropic`, `openai`, or `ollama`).
 
-| Role | Recommended Engine | Tools | Timeout / Mode | Responsibility |
+### Example Setup: Iterative Debate & Verification Loop
+
+Below is one example setup showing how roles, tool access, and engines can be split for iterative problem-solving — swap in whichever roles, providers, and models fit your project:
+
+| Role | Example Engine | Tools | Timeout / Mode | Responsibility |
 | --- | --- | --- | --- | --- |
-| **`OVERSEER`** | `vertex / gemini-helium` | Orchestration, FS, Shell | `Full Access` | Thin orchestrator. Runs the loop, enforces verification gates, logs exact metrics to `reports/`, and feeds numbers back to thinkers. |
-| **Lead Architect & Moderator** | `vertex / gemini-4-neon` | **NO tools** | Fast text turn | Resolves conflicts between thinkers and outputs **one crisp `<250`-word build spec** + exact go/no-go threshold per round. |
-| **Thinker 1 (Domain Specialist)** | `vertex / gemini-4-neon` | **NO tools** | Parallel, `<350` words | Deep structural/algorithmic optimization ideas, performance & architecture. |
+| **`OVERSEER`** | `vertex / gemini-helium` (or any fast model) | Orchestration, FS, Shell | `Full Access` | Thin orchestrator. Runs the loop, enforces verification gates, logs exact metrics to `reports/`, and feeds numbers back to thinkers. |
+| **Lead Architect & Moderator** | `vertex / gemini-4-neon` (or any strong reasoner) | **NO tools** | Fast text turn | Resolves conflicts between thinkers and outputs **one crisp `<250`-word build spec** + exact go/no-go threshold per round. |
+| **Thinker 1 (Domain Specialist)** | `vertex / gemini-4-neon` | **NO tools** | Parallel, `<350` words | Deep structural/algorithmic ideas, performance, and architecture. |
 | **Thinker 2 (Adversarial Critic)** | `openrouter / anthropic/...` | **NO tools** | Parallel, `<350` words | Blind-spot hunter. Challenges assumptions and finds failure modes. |
-| **Thinker 3 (Out-of-Box Strategist)** | `openrouter / openai/...` | **NO tools** | Parallel, `<350` words | Searches for the highest-ROI algorithmic jump or paradigm shift. |
+| **Thinker 3 (Out-of-Box Strategist)** | `openrouter / openai/...` | **NO tools** | Parallel, `<350` words | Searches for alternative approaches or high-ROI improvements. |
 | **`CODER_WORKER`** | `vertex / gemini-4-neon` | Full FS + `shell_exec` | `Full Access`, `dispatchTimeoutSec: 1200` | Implements **only** the Moderator's approved spec in a new versioned file per round, runs a fast 1-case smoke test, then runs the full gate & deterministic verifier. |
 
-### Proven Good Practices
-1. **Protect your banked baseline**: Never overwrite `OUTBOX/` deliverables until a full evaluation beats the baseline and passes your deterministic verifier.
-2. **Version every round**: Write `src/solver_v1.py`, `src/solver_v2.py`, etc. — never mutate prior working baselines in place.
+### General Tips for Long-Running Loops
+1. **Protect your banked baseline**: Keep verified outputs in `OUTBOX/` and avoid overwriting them until a full run beats the baseline and passes your verifier.
+2. **Version each iteration**: Write `src/solver_v1.py`, `src/solver_v2.py`, etc., instead of mutating prior working baselines in place.
 3. **Keep `shell_exec` alive with unbuffered output**: Use `python -u` (or equivalent flush) and periodic progress logs so active compute doesn't hit the `180s` `idle_timeout`.
-4. **Fail fast with smoke tests**: Gate every round on a quick 1-item smoke test before spending time on the full benchmark suite.
-5. **Keep thinker prompts compact**: Send exact metrics, deltas, wall times, and failure diagnostics — never dump entire huge source files into every thinker prompt.
-6. **Prevent cross-provider fallback surprises**: For OpenRouter critics, set explicit provider/model choices and avoid silently falling back to the same model family if you specifically want diverse critiques.
-7. **Always set explicit stop conditions**: Define the exact round limit (e.g., `k = 1..4`), target threshold for early stop, and instruct `OVERSEER` not to launch destructive or full-sweep steps automatically without your review.
+4. **Fail fast with smoke tests**: Run a quick 1-item smoke test before spending time on a full evaluation suite.
+5. **Keep thinker prompts compact**: Send exact metrics, deltas, wall times, and failure diagnostics rather than dumping entire large files into every prompt.
+6. **Be explicit about fallbacks**: If you want diverse perspectives from different model families, specify exact provider/model choices and note whether fallback to another family is allowed.
+7. **Set explicit stop conditions**: Define the round cap, target threshold for early exit, and any final steps you want held for your review.
+
+### Example Directive Template
+
+Adapt the placeholders (`[...]`) to match your own roles, models, and goals:
+
+```text
+AUTONOMOUS MULTI-AGENT LOOP (STRICT GATES & GOOD PRACTICES):
+- Banked best: `OUTBOX/[primary_deliverable]` ([baseline_score], [verification_status]). Do NOT overwrite it until a full run beats it and passes `[verifier_command]`.
+- Gate baseline ([subset_description]): `[baseline_metric]` = [value]
+  - [breakdown_line_1]
+  - [breakdown_line_2]
+- Target trajectory: Gate `[<= target_value]`.
+- Hard rules & constraints: [rules_and_limits].
+- Local compute: [runtime_and_libraries].
+
+ROLES (SWAP IN YOUR OWN MODELS & PROVIDERS):
+- `OVERSEER` (`[provider]` / `[model]`, `Full Access`): Thin orchestrator. Runs the loop, enforces verification gates, logs every round in `reports/loop_log.md`, and feeds exact numbers back to thinkers.
+- `ARCHITECT` (`[provider]` / `[model]`, NO tools): Lead Architect & Moderator. Resolves conflicts between thinkers and outputs ONE crisp `<250`-word build spec + exact go/no-go threshold per round.
+- 3 Thinkers (parallel, NO tools, `<350` words each):
+  1. `DOMAIN_THINKER` (`[provider]` / `[model]`): [domain_specialty].
+  2. `CRITIC_A` (`[provider]` / `[model]`): Adversarial blind-spot hunter.
+  3. `CRITIC_B` (`[provider]` / `[model]`): Highest-ROI alternative approach.
+- `CODER_WORKER` (`[provider]` / `[model]`, `Full Access`, `dispatchTimeoutSec: 1200`): Implements ONLY `ARCHITECT`'s approved spec in `src/[prefix]_v{k}.py`, runs the fast smoke test + gate benchmark, and verifies with `[verifier_command]`.
+
+GOOD PRACTICES:
+- One new versioned file per round (`src/[prefix]_v1.py`, `v2.py`, ...); never overwrite prior working baselines or `OUTBOX/[primary_deliverable]`.
+- Write code/notes early and use unbuffered progress prints (`python -u`) so `shell_exec` stays alive.
+- Always run a fast 1-case smoke test before launching the full gate benchmark.
+- Keep thinker prompts compact (metrics + failure diagnostics only; no huge file dumps).
+
+EXECUTION LOOP (RUN `k = 1..N`; STOP EARLY IF GATE <= [target_value]):
+- Send the latest exact numbers (total, breakdown, wall time, failure diagnostics) to the thinkers in parallel for 1-turn debate, then send responses to `ARCHITECT` for the next `<250`-word build spec.
+- Dispatch `CODER_WORKER` (`timeoutSec: 1200`) to build `src/[prefix]_v{k}.py`, run the smoke test + gate benchmark (`reports/v{k}_gate.csv`), and verify with `[verifier_command]`.
+- Log the exact comparison table to `reports/loop_log.md`.
+- If Gate <= `[target_value]`, STOP immediately and report ready for full evaluation.
+
+FINAL REPORT:
+- Round-by-round summary table (`Round | Idea | Gate | Delta | Breakdown | Verdict`).
+- Winning file path, verification output, and recommended next action.
+- Do NOT run the full final sweep or overwrite `OUTBOX/[primary_deliverable]` automatically.
+```
 
 ---
 

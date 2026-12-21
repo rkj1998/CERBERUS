@@ -24,15 +24,17 @@ Cerberus is a **local-first 3D multi-agent command center**. You give directives
 
 ## 2. How Agents, Tools & Delegation Work
 
-When designing a multi-agent workflow for Cerberus, separate roles cleanly:
+Cerberus is unopinionated — you can run a solo `OVERSEER`, a simple builder/reviewer pair, a research squad, or a larger multi-round team. Tailor roles, tools, and models to whatever the user is building.
+
+One **example pattern** for iterative engineering or research problems separates roles like this:
 
 1. **`OVERSEER` (Thin Orchestrator)**
    - Runs the multi-round loop, calls `team_dispatch`, enforces verification gates, logs results to `reports/`, and feeds exact metrics back to thinkers.
-   - Keep `OVERSEER` focused on orchestration and verification — don't make it do heavy coding inside the orchestrator turn.
+   - Keep `OVERSEER` focused on orchestration and verification — avoid doing heavy coding inside the orchestrator turn.
 2. **Toolless Thinkers / Critics (Parallel, concise)**
    - Configured with **NO tools** (`<350` words per turn).
    - Run in parallel so they debate independently without echoing each other.
-   - Best when spanning **multiple model providers** (e.g., Vertex Gemini + OpenRouter Anthropic + OpenRouter OpenAI) for genuine adversarial diversity.
+   - Can optionally span **multiple model providers** (e.g., Vertex + OpenRouter Anthropic + OpenRouter OpenAI) for diverse perspectives.
 3. **Toolless Lead Architect / Moderator**
    - Configured with **NO tools** (`<250` words per turn).
    - Receives all thinker responses, resolves conflicts, and outputs **one crisp build spec + exact go/no-go threshold** for the round.
@@ -45,15 +47,15 @@ When designing a multi-agent workflow for Cerberus, separate roles cleanly:
 
 ## 3. Providers & Exact Model Slugs
 
-Cerberus routes each agent independently by `(provider, model)`:
+Cerberus routes each agent independently by `(provider, model)` — pick whichever models the user has configured:
 
 - **`vertex`** (Google Cloud Vertex AI via local Application Default Credentials, `global` endpoint — **never hardcode a GCP project ID**; uses `GOOGLE_CLOUD_PROJECT` or `quota_project_id`):
-  - `gemini-helium` (great for thin `OVERSEER` orchestration)
-  - `gemini-4-neon` (great for Lead Architect, Domain Thinker, and `CODER_WORKER`)
+  - `gemini-helium`
+  - `gemini-4-neon`
   - `gemini-4-hydrogen`
   - `gemini-4-carbon`
 - **`gemini`** (Direct Google AI Studio API key)
-- **`openrouter`** (400+ models via `<vendor>/<model>`, e.g., `anthropic/...`, `openai/...` — great for cross-provider adversarial critics)
+- **`openrouter`** (400+ models via `<vendor>/<model>`, e.g., `anthropic/...`, `openai/...`)
 - **`ollama`** (Local offline models)
 
 **Tips:**
