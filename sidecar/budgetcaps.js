@@ -27,7 +27,7 @@
      panel shows a one-click RESUME that grants another cap of headroom, and the value is editable (0 = off).
      Unmetered runs (OAuth / subscription sign-ins) never touch it — there is no $ to govern. Andrew's call,
      2026-09-17, amending the older "quotas default off" decision for this one runaway-spend case. */
-  const DEFAULT_PER_DAY_USD = 25;
+  const DEFAULT_PER_DAY_USD = 250;
   const SHIPPED_DEFAULTS = Object.freeze({ perRun: 0, perAgent: 0, perDay: DEFAULT_PER_DAY_USD, global: 0 });
   /* MANAGED PER-RUN DEFAULT (issue #53, 2026-09-30). A Cereberus-credit run must reserve a FINITE amount before
      its first model call. With no per-run cap in force, admission used to reserve the ENTIRE wallet — and the

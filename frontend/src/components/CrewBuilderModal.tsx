@@ -9,10 +9,10 @@ import { CUBICLE_BAY_SLOTS } from '../scene/layout';
 import { ModelCatalogPicker } from './ModelCatalogPicker';
 
 const ROLE_PRESETS = [
-  { role: 'AP Reconciliation Specialist', persona: 'Strict three-way AP auditor. Flags every unit price or quantity variance and never posts unapproved entries.' },
-  { role: 'Inventory & Supply Chain Guard', persona: 'Monitors SKU stock levels, stalled orders, and drafts optimal supplier restock POs into OUTBOX.' },
-  { role: 'Contract & Compliance Auditor', persona: 'Read-only legal and procurement analyst extracting renewal windows, Net terms, and liability caps.' },
-  { role: 'Systems & SQL Engineer', persona: 'Executes read-only SQL diagnostics, verifies schema integrity, and runs automated test suites.' },
+  { role: 'Lead Architect & Moderator', persona: 'Resolves debates between thinkers and outputs one crisp build spec + exact go/no-go threshold per round.' },
+  { role: 'Adversarial Critic / Thinker', persona: 'Hunts blind spots, challenges assumptions, and proposes high-ROI algorithmic improvements (concise, no tools required).' },
+  { role: 'Implementation & Verification Worker', persona: 'Implements approved specs in versioned files, runs fast smoke tests, and validates outputs with deterministic verifiers.' },
+  { role: 'Research & Synthesis Analyst', persona: 'Gathers evidence, compares benchmarks, and logs structured reports to workspace files.' },
 ];
 
 const CAPABILITY_LOADOUTS = [
@@ -75,6 +75,8 @@ export function CrewBuilderModal() {
   const [avatarColor, setAvatarColor] = useState('#38bdf8');
   const [approvalMode, setApprovalMode] = useState<'ask' | 'auto' | 'full'>('ask');
   const [dispatchTimeoutSec, setDispatchTimeoutSec] = useState<number>(480);
+  const [maxRunUsd, setMaxRunUsd] = useState<number>(0);
+  const [maxTurns, setMaxTurns] = useState<number>(0);
   const [executionProfile, setExecutionProfile] = useState<ProfileValue>('trusted-project');
   const [capabilities, setCapabilities] = useState<string[]>(['cabinet', 'mcp', 'outbox', 'delegation']);
   const [cacheEnabled, setCacheEnabled] = useState(false);
@@ -137,6 +139,8 @@ export function CrewBuilderModal() {
     setAvatarColor('#38bdf8');
     setApprovalMode('ask');
     setDispatchTimeoutSec(480);
+    setMaxRunUsd(0);
+    setMaxTurns(0);
     setExecutionProfile('trusted-project');
     setCapabilities(['cabinet', 'mcp', 'outbox', 'delegation']);
     setCacheEnabled(false);
@@ -161,6 +165,8 @@ export function CrewBuilderModal() {
     setAvatarColor(agent.avatarColor || arch.defaultAccent);
     setApprovalMode(agent.approvalMode === 'auto_edit' ? 'auto' : (agent.approvalMode || 'ask'));
     setDispatchTimeoutSec(typeof agent.dispatchTimeoutSec === 'number' ? agent.dispatchTimeoutSec : 480);
+    setMaxRunUsd(typeof agent.maxRunUsd === 'number' ? agent.maxRunUsd : 0);
+    setMaxTurns(typeof agent.maxTurns === 'number' ? agent.maxTurns : 0);
     setExecutionProfile(normalizeUiProfile(agent.executionProfile));
     setCapabilities(defaultCapsForAgent(agent));
     setCacheEnabled(Boolean(agent.cacheEnabled));
@@ -190,6 +196,8 @@ export function CrewBuilderModal() {
           baySlot: store.pendingBaySlot ?? undefined,
           approvalMode,
           dispatchTimeoutSec: Math.max(60, Math.min(1800, Math.round(dispatchTimeoutSec || 480))),
+          maxRunUsd: Math.max(0, Number(maxRunUsd) || 0),
+          maxTurns: Math.max(0, Math.floor(Number(maxTurns) || 0)),
           executionProfile,
           capabilities,
           cacheEnabled,
@@ -221,6 +229,8 @@ export function CrewBuilderModal() {
           baySlot: store.pendingBaySlot ?? undefined,
           approvalMode,
           dispatchTimeoutSec: Math.max(60, Math.min(1800, Math.round(dispatchTimeoutSec || 480))),
+          maxRunUsd: Math.max(0, Number(maxRunUsd) || 0),
+          maxTurns: Math.max(0, Math.floor(Number(maxTurns) || 0)),
           executionProfile,
           capabilities,
           cacheEnabled,
@@ -606,6 +616,34 @@ export function CrewBuilderModal() {
                     />
                     <span className="text-[9px] text-slate-500">sec</span>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="space-y-1 font-mono text-[10px] text-slate-300">
+                    <span>Run Budget (USD, 0 = uncapped)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={maxRunUsd}
+                      onChange={(e) => setMaxRunUsd(Math.max(0, Number(e.target.value) || 0))}
+                      placeholder="0 (uncapped)"
+                      className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400/70"
+                    />
+                  </label>
+                  <label className="space-y-1 font-mono text-[10px] text-slate-300">
+                    <span>Max Turns (0 = uncapped)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      step={5}
+                      value={maxTurns}
+                      onChange={(e) => setMaxTurns(Math.max(0, Math.min(500, Math.floor(Number(e.target.value) || 0))))}
+                      placeholder="0 (uncapped)"
+                      className="w-full rounded-xl border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-cyan-400/70"
+                    />
+                  </label>
                 </div>
 
                 <div className="space-y-1 font-mono text-[10px] text-slate-300">

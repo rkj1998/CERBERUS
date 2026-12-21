@@ -1,60 +1,56 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
   CalendarClock,
   CheckCircle2,
   Coins,
-  FileSearch,
+  Cpu,
+  FolderOpen,
+  FolderPlus,
   GitBranch,
   LayoutDashboard,
-  Loader2,
-  PackageSearch,
-  Play,
-  ReceiptText,
-  Scale,
   ShieldAlert,
   Users,
   X,
   Zap,
 } from 'lucide-react';
-import { runErpWorkflow } from '../lib/api';
 import { commandActions, useCommandStore } from '../store/commandStore';
 
-const QUICK_WORKFLOWS = [
+const QUICK_ACTIONS = [
   {
-    slug: 'invoice-po-reconcile',
-    title: 'Invoice-to-PO Audit',
-    desc: 'Cross-check vendor invoice CSV against PO ledger & stage approval gate.',
-    tier: 'APPROVAL GATE',
-    Icon: ReceiptText,
-    tone: 'border-amber-500/35 hover:border-amber-400/70 bg-amber-950/15',
-  },
-  {
-    slug: 'three-way-match-ap',
-    title: '3-Way AP Match',
-    desc: 'Match Invoice + PO + Warehouse Receiving Slip for quantity & price deltas.',
-    tier: 'APPROVAL GATE',
-    Icon: Scale,
+    id: 'new-workspace',
+    title: 'New Custom Workspace',
+    desc: 'Create a clean isolated project with OVERSEER and your own mission brief.',
+    tag: 'WORKSPACE',
+    Icon: FolderPlus,
     tone: 'border-cyan-500/35 hover:border-cyan-400/70 bg-cyan-950/15',
   },
   {
-    slug: 'inventory-exception-guard',
-    title: 'Night Shift Stock Scan',
-    desc: 'Detect low stock & stalled orders, drafting supplier restock POs to Outbox.',
-    tier: 'STAGE DRAFT',
-    Icon: PackageSearch,
+    id: 'crew-setup',
+    title: 'Configure Crew & Timeouts',
+    desc: 'Add specialists, assign tools/models, and tune dispatchTimeoutSec & budgets.',
+    tag: 'ROSTER',
+    Icon: Users,
     tone: 'border-emerald-500/35 hover:border-emerald-400/70 bg-emerald-950/15',
   },
   {
-    slug: 'contract-clause-auditor',
-    title: 'Contract Clause Auditor',
-    desc: 'Extract renewal windows, Net terms, and liability caps (read-only).',
-    tier: 'READ-ONLY',
-    Icon: FileSearch,
-    tone: 'border-indigo-500/35 hover:border-indigo-400/70 bg-indigo-950/15',
+    id: 'engines',
+    title: 'Engines & Model Defaults',
+    desc: 'Switch default provider/model (Vertex ADC, Gemini Direct, OpenRouter) & fallbacks.',
+    tag: 'MODELS',
+    Icon: Cpu,
+    tone: 'border-violet-500/35 hover:border-violet-400/70 bg-violet-950/15',
   },
-];
+  {
+    id: 'open-folder',
+    title: 'Open Workspace Folder',
+    desc: 'Inspect workspace/, OUTBOX/, and session files directly in Explorer.',
+    tag: 'LOCAL FS',
+    Icon: FolderOpen,
+    tone: 'border-amber-500/35 hover:border-amber-400/70 bg-amber-950/15',
+  },
+] as const;
 
 function formatDuration(ms?: number): string {
   if (!ms || ms <= 0) return '—';
@@ -64,7 +60,6 @@ function formatDuration(ms?: number): string {
 
 export function MissionHomeModal() {
   const store = useCommandStore();
-  const [launchingSlug, setLaunchingSlug] = useState<string | null>(null);
 
   const agents = useMemo(
     () =>
@@ -87,14 +82,16 @@ export function MissionHomeModal() {
   const enabledCronCount = store.cronJobs.filter((j) => j.enabled).length;
   const recentRuns = store.runs.slice(0, 8);
 
-  const handleLaunchWorkflow = async (slug: string) => {
-    setLaunchingSlug(slug);
-    try {
-      commandActions.setMissionHomeOpen(false);
-      commandActions.setInspectorTab('transcript');
-      await runErpWorkflow(slug, store.selectedAgentId || 'agent');
-    } finally {
-      setLaunchingSlug(null);
+  const handleQuickAction = (id: (typeof QUICK_ACTIONS)[number]['id']) => {
+    commandActions.setMissionHomeOpen(false);
+    if (id === 'new-workspace') {
+      commandActions.setNewProjectWizardOpen(true);
+    } else if (id === 'crew-setup') {
+      commandActions.setCrewModalOpen(true);
+    } else if (id === 'engines') {
+      commandActions.setProvidersModalOpen(true);
+    } else if (id === 'open-folder') {
+      void commandActions.openProjectFolder('project');
     }
   };
 
@@ -269,59 +266,38 @@ export function MissionHomeModal() {
                 </div>
               </div>
 
-              {/* 1-Click Workflow Starters */}
+              {/* Workspace Quick Actions */}
               <div>
                 <div className="mb-2 flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-slate-400">
                   <span className="inline-flex items-center gap-1.5">
-                    <Play className="h-3 w-3 text-cyan-400" />
-                    1-Click Enterprise Workflow Starters
+                    <Zap className="h-3 w-3 text-cyan-400" />
+                    Workspace Quick Actions
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      commandActions.setMissionHomeOpen(false);
-                      commandActions.setErpModalOpen(true);
-                    }}
-                    className="text-[10px] text-cyan-300 hover:underline"
-                  >
-                    View all {store.erpSkills.length || 8} ERP skills →
-                  </button>
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                  {QUICK_WORKFLOWS.map((wf) => (
+                  {QUICK_ACTIONS.map((action) => (
                     <button
-                      key={wf.slug}
+                      key={action.id}
                       type="button"
-                      disabled={launchingSlug !== null}
-                      onClick={() => void handleLaunchWorkflow(wf.slug)}
-                      className={`flex flex-col justify-between rounded-2xl border p-3.5 text-left transition ${wf.tone}`}
+                      onClick={() => handleQuickAction(action.id)}
+                      className={`flex flex-col justify-between rounded-2xl border p-3.5 text-left transition ${action.tone}`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <wf.Icon className="h-4 w-4 text-slate-100" />
+                          <action.Icon className="h-4 w-4 text-slate-100" />
                           <span className="rounded bg-slate-950/75 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-slate-300">
-                            {wf.tier}
+                            {action.tag}
                           </span>
                         </div>
                         <div className="mt-2 font-mono text-xs font-bold text-slate-100">
-                          {wf.title}
+                          {action.title}
                         </div>
                         <div className="mt-1 text-[11px] leading-snug text-slate-400">
-                          {wf.desc}
+                          {action.desc}
                         </div>
                       </div>
                       <div className="mt-3 inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-cyan-200">
-                        {launchingSlug === wf.slug ? (
-                          <>
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                            Launching…
-                          </>
-                        ) : (
-                          <>
-                            <Play className="h-2.5 w-2.5" />
-                            Run Workflow
-                          </>
-                        )}
+                        Open →
                       </div>
                     </button>
                   ))}

@@ -1,102 +1,165 @@
-# Cerberus
+# Cerberus — Local-First 3D Multi-Agent Command Center
 
-**Local-First 3D Multi-Agent Command Center & Enterprise ERP Automation Platform**
+Cerberus is a local-first, visual multi-agent orchestration studio. It pairs a **Node.js orchestration sidecar** (`sidecar/`) with an interactive **3D React + Three.js Command Center** (`frontend/`) and optional **Tauri desktop shell**, giving you full control over custom isolated workspaces, multi-provider model routing, parallel subagent debates, permissions, live steering, timeouts, cost tracking, and deterministic verification loops.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
-
-Cerberus is an MIT-licensed, local-first desktop and browser harness for orchestrating real AI agent teams across corporate ERP systems (**Odoo, NetSuite, SAP, QuickBooks, PostgreSQL**) with zero-trust human-in-the-loop approval gates, OS keychain secret isolation, and cryptographic compliance auditing.
+> **Using an external AI assistant (ChatGPT, Claude, Gemini, etc.) to design your crew or write prompts?**
+> Give it a copy of [`docs/AI_HANDOFF_GUIDE.md`](docs/AI_HANDOFF_GUIDE.md) so it immediately understands how Cerberus works and how to write high-leverage multi-agent loop directives.
 
 ---
 
-## Core Capabilities
+## Architecture Overview
 
-### 1. Cinematic 3D Topological Command Center
-- **Obsidian-and-Titanium 3D Floor:** Built with React 19, TypeScript, Vite, React Three Fiber, Three.js post-processing, and `motion/react`.
-- **Truthful Spatial Telemetry:**
-  - **Central Core:** Displays live spend ledger, policy grant/bypass status, and sidecar health.
-  - **Agent Pods:** Reflect real-time SSE/NDJSON agent state via emissive materials — idle slate, pulsing cyan when streaming, amber beacon on `permission.prompt` / `connector_required`, crimson on `agent.run.error`.
-  - **Event-Driven Data Conduits:** Smoked-glass fiber-optic casings connect pods to Workspace FS, Shell, Web, Browser, MCP Connectors, and Outbox pylons; high-energy light pulses animate **strictly** when real `agent.tool_call`, `crew.tool_step`, or `workitem.*` events fire.
-  - **Interactive Pylons & Camera Presets:** Click any 3D pylon to open its corresponding drawer/modal, or switch camera presets via `1` (Overview), `2` (Focus Agent), and `3` (Top-Down).
-
-### 2. Zero-Trust Governance & Secret Isolation
-- **Human-in-the-Loop Approval Gates:** High-stakes tool calls and mutating ERP commits halt and emit a live `permission.prompt` card in the 3D HUD (`Allow Once`, `Session`, `Always`, `Deny`) wired to `POST /api/consent`.
-- **OS Keychain & Loopback Security:** Provider API keys live in the OS keychain (Tauri desktop) or sidecar credential store — never in browser `localStorage`. Every `/api/*` call requires loopback Host/Origin checks and a per-launch `X-Cerberus-Token` (or short-lived HMAC-SHA256 `ApiTicket` for SSE/file URLs).
-- **Configurable Policies & Workspace Branding:** Tune auto-approval variance thresholds (`$` and `%`), daily spend caps, Night Shift autonomous schedules, workspace display titles, and accent theme presets (`Obsidian Cyan`, `Emerald Ops`, `Titanium Amber`) directly in the UI (`GET/POST /api/erp/policies`).
-
-### 3. Governance-Tiered Enterprise ERP Skill Packs (`erp-skills/`)
-Every ERP workflow declares an explicit governance tier:
-- `read_only` — Non-mutating SQL/API queries and contract/ledger audits.
-- `stage_draft` — Drafts purchase orders, collection notices, or vendor records strictly into `erp-outbox/` for human review.
-- `commit_write_requires_approval` — Mutating ERP ledger writes gated by variance policy thresholds and interactive `permission.prompt` approval cards.
-
-**8 Built-In Runnable ERP Skills** (plus a **+ Create Custom Skill** builder in the UI):
-1. `invoice-po-reconcile` (`commit_write_requires_approval`) — Vendor invoice CSV/PDF vs. PO ledger variance reconciliation.
-2. `three-way-match-ap` (`commit_write_requires_approval`) — Invoice + PO + Warehouse Receiving Slip 3-way AP match.
-3. `gl-month-end-reconcile` (`commit_write_requires_approval`) — Bank statement CSV vs. ERP GL cash reconciliation & JE drafts.
-4. `inventory-exception-guard` (`stage_draft`) — Night Shift low-stock & stalled order scan drafting supplier restock POs to `OUTBOX`.
-5. `ar-collections-guard` (`stage_draft`) — Overdue AR aging & credit-limit exposure check staging collection reminders.
-6. `vendor-kyc-onboarding` (`stage_draft`) — Tax ID (EIN/GST/VAT), ACH/IBAN, and COI validation before staging vendor master records.
-7. `contract-clause-auditor` (`read_only`) — Extracts auto-renewal deadlines, Net terms, and liability caps from vendor contracts.
-8. `erp-ledger-audit` (`read_only`) — Non-mutating AP/AR subledger and GL trial balance checks.
-
-### 4. Deep Process Timeline & Signed SHA-256 Compliance Exports
-- Switch between **3D Floor** and **Graph & Ledger** to inspect multi-step execution timelines in **Business View** (matched vs. flagged diff tables, plain-English summaries, approval history) or **Developer Logs** (raw tool JSON inputs/outputs, timestamps, latency, searchable SSE feed).
-- Export complete compliance reports (`GET /api/audit/export?format=json|csv`) with a deterministic **SHA-256 integrity digest** (`X-Cerberus-Digest`).
+| Layer | Location | Responsibility |
+| --- | --- | --- |
+| **3D Command Center UI** | `frontend/` | React, Vite, Tailwind, React Three Fiber (`@react-three/fiber`), post-processing (`EffectComposer`, `N8AO`, `Bloom`), Zustand-style command store, HUD, inspector, crew & engine modals. |
+| **Orchestration Sidecar** | `sidecar/` | HTTP + SSE runtime managing isolated projects, multi-provider LLM streaming, tool execution (`shell_exec`, workspace FS, `team.dispatch`), steering queue, ephemeral checkpoints, pricing/budgets, and persistence. |
+| **Isolated Project Storage** | `~/.cerberus/projects/<projectId>/` | Self-contained directory per project containing `workspace/`, `OUTBOX/`, `sessions/`, `roster.json`, `workspace-layout.json`, and `agent-cache.json`. |
 
 ---
 
 ## Quick Start
 
-### Prerequisites
-- **Node.js** `>= 18` (Node 22 LTS recommended)
-- Optional for desktop packaging: **Rust / Cargo** toolchain (`tauri build`)
-- Optional for 100% local inference: **Ollama** running at `http://127.0.0.1:11434`
+### 1. Start the Sidecar & Frontend
 
-### Run Locally (Browser Command Center + Node Sidecar)
-```bash
-# 1. Install sidecar & frontend dependencies
+```powershell
+# Terminal 1 — Start the sidecar runtime
+cd sidecar
+node index.js
+
+# Terminal 2 — Start the frontend dev server
+cd frontend
 npm install
-npm --prefix frontend install
-
-# 2. Build the 3D Command Center bundle
-npm run build:frontend
-
-# 3. Start the Cerberus sidecar + UI on http://127.0.0.1:8787
-npm start
+npm run dev
 ```
 
-Open `http://127.0.0.1:8787` in your browser. Click **Engines** to configure OpenRouter, Anthropic, OpenAI, Google/Gemini, or scan local **Ollama** models, or click any **Quick-Start** chip to test an ERP workflow immediately.
+Open `http://localhost:5173` in your browser.
 
-### Headless CLI (`cerberus`)
-```bash
-node bin/cerberus.js --version
-node bin/cerberus.js -p "Audit open purchase order variances"
-```
+### 2. Configure Your Model Providers (`Engines` Modal)
 
-### Desktop Packaging (Tauri v2)
-```bash
-# Development desktop shell (auto-builds frontend/dist first)
-npm run desktop:dev
+Cerberus supports multiple providers simultaneously so you can mix fast orchestrators, deep reasoning models, and cross-provider adversarial critics in the same workspace:
 
-# Production desktop installer (Windows NSIS / macOS DMG)
-npm run desktop:build
-```
+- **Vertex AI (ADC)** (`vertex`):
+  - Uses local Application Default Credentials (`gcloud auth application-default login`).
+  - Resolves your GCP project strictly from `process.env.GOOGLE_CLOUD_PROJECT` or `quota_project_id` in your local `application_default_credentials.json` (never hardcoded in the repo — set `<your-gcp-project-id>` in your environment).
+  - Runs on the verified **`global`** endpoint with the 4 supported models:
+    - `gemini-helium`
+    - `gemini-4-neon`
+    - `gemini-4-hydrogen`
+    - `gemini-4-carbon`
+- **Google Gemini Direct** (`gemini`): Direct AI Studio API key (`GEMINI_API_KEY`).
+- **OpenRouter** (`openrouter`): Access 400+ models across Anthropic, OpenAI, Google, DeepSeek, and more from one searchable catalog.
+- **Anthropic / OpenAI / Local Ollama**: Configurable directly inside **Engines** for direct API or offline local inference.
 
 ---
 
-## Enterprise Integration, Deployment & Support Services
+## Complete Feature Guide
 
-Cerberus is open-core under the MIT License so engineering and finance teams can inspect, audit, and self-host the entire runtime on-premise or in air-gapped VPCs.
+### 1. 3D Command Center & Studio Floor Plan
+- **Structured Single-Plane Zoning**:
+  - **Central Hub (`OVERSEER`)**: Primary orchestrator command desk in the center of the floor.
+  - **Specialist Bays**: Dedicated, labeled workstations arranged around the hub with clean walkway runners.
+  - **Glass-Walled Idle Lounge**: Semi-enclosed seating area with sofas, coffee table, espresso station, and warm ambient lighting where idle agents rest.
+  - **Outbox / Delivery Zone**: Illuminated terminal console representing final deliverables in `OUTBOX/`.
+- **Strict State-Driven Movement (Zero Random Roaming)**:
+  - `idle`: Agent walks along the defined walkway grid to their assigned seat in the Idle Lounge.
+  - `streaming` / `working`: Agent walks directly to their workstation bay and types.
+  - `handoff`: Agent transits briefly along corridors to the recipient/hub during dossier transfers.
+  - `awaiting_approval` / `error`: Agent holds at their station while the bay signals status.
+- **Dynamic Activation Lighting**: Emissive overhead lamps, monitor textures, and floor strips shift cleanly per state (muted off-state when `idle`, cool-white/cyan when `streaming`, warm amber pulse when `awaiting_approval`, red accent on `error`).
+- **Camera Presets & Navigation**:
+  - `1 Overview` — Full architectural view of the floor.
+  - `2 Focus` — Front-facing framing of the central hub and active specialist bays.
+  - `3 Top-Down` — Overhead tactical layout view (ceiling light trusses automatically fade out).
+- **Click-to-Focus & Floating Badges**:
+  - Click any 3D avatar or bay to select that agent, open their live transcript, and glide the camera smoothly to their desk or lounge seat.
+  - Toggle translucent floating status badges above active agents from the HUD.
+- **Themes & Audio SFX**:
+  - Switch between studio themes (e.g., *Midnight Slate*, *Warm Executive*, *Emerald Terminal*, *Daylight Studio*) from the top bar or during project creation.
+  - Procedural Web Audio micro-SFX (bay activation chime, handoff whoosh, approval alert) bound to the HUD mute toggle.
 
-For organizations deploying Cerberus into production ERP environments, we offer commercial services including:
-- **Custom ERP Connector Engineering:** Production-hardened, read/write MCP connectors for SAP S/4HANA, NetSuite SuiteTalk, Odoo XML-RPC/JSON-RPC, QuickBooks Online/Enterprise, and custom PostgreSQL/Snowflake warehouses.
-- **On-Premise & Air-Gapped Deployment:** Signed enterprise desktop installers, SSO/IdP integration, private Ollama/vLLM model routing, and SOC 2 / SOX audit pipeline integration.
-- **Dedicated Support & Governance Tuning:** Custom skill pack authoring, approval workflow design, SLA-backed support, and security architecture reviews.
+### 2. Custom Isolated Workspaces & Local Files
+- **100% Custom Workspace Setup**: New workspaces start clean with **only `OVERSEER`** and `workspace/PROJECT-GOAL.md` — no pre-baked ERP, auditor, or legal templates. Pick your project name, paste your mission brief, choose a 3D theme, and optionally select a default engine.
+- **Direct Explorer Integration**:
+  - Click **`Open Folder`** in the top project bar (or Quick Actions bar) to open `~/.cerberus/projects/<projectId>/` directly in Windows Explorer.
+  - Inside the **`Files`** tab and **`OUTBOX`** drawer, use the copyable path breadcrumb bar with **`Copy Path`** and **`Open in Explorer`** buttons.
+- **Project-Scoped Subagents**:
+  - Ephemeral `sub-*` workers spawned during a run are strictly scoped to their owning project/session so they never leak across projects.
+  - Permanent crew stay visible in **Active Crew**; finished/errored `sub-*` workers are tucked into a collapsed **`Subagents (N)`** section with a one-click **`Clear Finished`** button that permanently removes them from disk and state.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for deep technical documentation on extending Cerberus with custom ERP connectors and skills.
+### 3. Multi-Provider Routing, Fallbacks & Thinking Traces
+- **Project Default vs. Per-Agent Overrides**: Set the default provider/model per project in **Engines** (or during creation). Override any individual agent inside **Crew** (`Use Project Default`, `Vertex AI`, `Google Direct`, `OpenRouter`, etc.).
+- **Automatic Provider Fallback**: Optionally configure `fallbackProvider` + `fallbackModel` per agent. If the primary provider returns `503` ("high demand"), `429`, or hits a stream connect timeout, Cerberus retries automatically on the fallback and logs a badge in the transcript.
+- **Live Thinking Traces**: Gemini and Vertex AI requests send `thinkingConfig: { includeThoughts: true }` so streamed `part.thought` reasoning traces appear live in the transcript (`thinkingTrace` / `thinkingStreaming`).
+- **Stream Connect Retries**: Automatic fast retries with backoff (`2s → 5s`) handle transient connect timeouts cleanly before failing a dispatch.
+
+### 4. Permissions & Live Mid-Run Steering
+- **Prompt Bar Permission Dropdown** (persisted per project):
+  - **`Ask` (`ask`)**: Prompts for approval before sensitive workspace writes, shell execution, or delegation.
+  - **`Auto-Edit` (`auto_edit`)**: Auto-approves workspace file reads/writes; asks before shell/risky operations.
+  - **`Full Access` (`full`)**: Immediately executes workspace reads/writes, `shell_exec`, `team_spawn`, `provision_crew_and_rooms`, and `team_dispatch` with **zero approval prompts** and **no 120s approval timeouts**. Delegated workers inherit `full` automatically.
+- **Mid-Run Steering (`Steer` Queue)**:
+  - The prompt composer stays **enabled while `OVERSEER` is running**.
+  - Submit follow-up instructions, corrections, or pivots mid-run via `Enter` / **Send** (`POST /api/projects/:id/steer`). Directives appear immediately in the transcript as **`queued` → `applied`** and are injected on the very next turn boundary without killing the run.
+  - A dedicated **`Stop`** button remains available at all times to abort immediately.
+
+### 5. Dispatch Timeouts, Ephemeral Failure Handoffs & `shell_exec`
+- **Per-Agent & Per-Dispatch Timeouts**:
+  - Set `dispatchTimeoutSec` per agent inside **Crew** (`60s–1800s`, default `480s`, quick presets: `2m`, `5m`, `8m`, `15m`, `25m`).
+  - Override per call via `team_dispatch(..., timeoutSec: 1200)`.
+  - A soft idle timer (`240s`) resets while thinking or tool output streams, while the configured `dispatchTimeoutSec` acts as the hard ceiling.
+- **Ephemeral Worker Failure Handoff**:
+  - If a dispatched worker times out or errors before finishing, Cerberus passes a structured **`[PARTIAL PROGRESS / LAST THOUGHTS]`** block back to `OVERSEER` containing the stop reason, files touched, tool calls completed, and the tail of the worker's `thinkingTrace` so `OVERSEER` can resume instead of starting over.
+  - On success, the ephemeral checkpoint is deleted automatically so context stays clean.
+- **`shell_exec` Dual Timeouts**:
+  - **`idle_timeout`** (default `180s`): resets on every `stdout` / `stderr` chunk. Always use unbuffered progress prints (e.g., `python -u`) for long-running scripts so live jobs never trigger `idle_timeout`.
+  - **`max_timeout`** (hard ceiling `60m` / `3600s`): prevents runaway infinite loops.
+  - Timeout errors explicitly distinguish `idle_timeout` vs `max_timeout`.
+
+### 6. Budgets, Max Turns & Live Cost Breakdown
+- **Uncapped-by-Default Run Controls**:
+  - Per-agent `maxRunUsd` and `maxTurns` both default to **`0` (uncapped)** and are editable per agent inside **Crew** (up to `500` turns when capped).
+  - Global safety defaults: `DEFAULT_PER_DAY_USD = 250`, `maxUnpricedTokens = 20,000,000`, `ORCH_WORKER_MAX_ITERS = 40`.
+- **Accurate Cost Tracking**:
+  - Uses provider-reported costs when available (e.g., OpenRouter) and falls back to `sidecar/model-pricing.js` for providers that return `usd: 0` with non-zero tokens (e.g., direct Gemini/Vertex).
+  - Clearly tags costs as **`provider-reported`** vs **`estimated`** with input/output token and dollar breakdowns in the HUD Burn Rate panel and Active Crew cards.
 
 ---
 
-## License & Attribution
+## Recommended Multi-Agent Crew & Engine Patterns
 
-Cerberus is released under the **MIT License** (see [LICENSE](LICENSE)). All required upstream third-party notices and credits are preserved in [NOTICE.md](NOTICE.md).
+The most reliable pattern for hard engineering, research, and optimization problems is an **Autonomous Multi-Agent Breakthrough Loop** separating *orchestration*, *debate*, *synthesis*, and *implementation*:
+
+| Role | Recommended Engine | Tools | Timeout / Mode | Responsibility |
+| --- | --- | --- | --- | --- |
+| **`OVERSEER`** | `vertex / gemini-helium` | Orchestration, FS, Shell | `Full Access` | Thin orchestrator. Runs the loop, enforces verification gates, logs exact metrics to `reports/`, and feeds numbers back to thinkers. |
+| **Lead Architect & Moderator** | `vertex / gemini-4-neon` | **NO tools** | Fast text turn | Resolves conflicts between thinkers and outputs **one crisp `<250`-word build spec** + exact go/no-go threshold per round. |
+| **Thinker 1 (Domain Specialist)** | `vertex / gemini-4-neon` | **NO tools** | Parallel, `<350` words | Deep structural/algorithmic optimization ideas, performance & architecture. |
+| **Thinker 2 (Adversarial Critic)** | `openrouter / anthropic/...` | **NO tools** | Parallel, `<350` words | Blind-spot hunter. Challenges assumptions and finds failure modes. |
+| **Thinker 3 (Out-of-Box Strategist)** | `openrouter / openai/...` | **NO tools** | Parallel, `<350` words | Searches for the highest-ROI algorithmic jump or paradigm shift. |
+| **`CODER_WORKER`** | `vertex / gemini-4-neon` | Full FS + `shell_exec` | `Full Access`, `dispatchTimeoutSec: 1200` | Implements **only** the Moderator's approved spec in a new versioned file per round, runs a fast 1-case smoke test, then runs the full gate & deterministic verifier. |
+
+### Proven Good Practices
+1. **Protect your banked baseline**: Never overwrite `OUTBOX/` deliverables until a full evaluation beats the baseline and passes your deterministic verifier.
+2. **Version every round**: Write `src/solver_v1.py`, `src/solver_v2.py`, etc. — never mutate prior working baselines in place.
+3. **Keep `shell_exec` alive with unbuffered output**: Use `python -u` (or equivalent flush) and periodic progress logs so active compute doesn't hit the `180s` `idle_timeout`.
+4. **Fail fast with smoke tests**: Gate every round on a quick 1-item smoke test before spending time on the full benchmark suite.
+5. **Keep thinker prompts compact**: Send exact metrics, deltas, wall times, and failure diagnostics — never dump entire huge source files into every thinker prompt.
+6. **Prevent cross-provider fallback surprises**: For OpenRouter critics, set explicit provider/model choices and avoid silently falling back to the same model family if you specifically want diverse critiques.
+7. **Always set explicit stop conditions**: Define the exact round limit (e.g., `k = 1..4`), target threshold for early stop, and instruct `OVERSEER` not to launch destructive or full-sweep steps automatically without your review.
+
+---
+
+## Development & Verification Commands
+
+```powershell
+# Syntax-check sidecar JavaScript modules
+node --check sidecar/project-manager.js
+node --check sidecar/index.js
+
+# Typecheck & build frontend
+cd frontend
+npm run typecheck
+npm run build
+```
+
+For an AI-ready, copy-pasteable briefing you can hand to your own AI assistant, see [`docs/AI_HANDOFF_GUIDE.md`](docs/AI_HANDOFF_GUIDE.md).

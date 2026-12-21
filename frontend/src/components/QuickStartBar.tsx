@@ -1,19 +1,10 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Sparkles, Zap } from 'lucide-react';
-import { runErpWorkflow } from '../lib/api';
+import { ChevronDown, ChevronUp, Cpu, FolderOpen, FolderPlus, Sparkles, Users } from 'lucide-react';
 import { commandActions, useCommandStore } from '../store/commandStore';
-
-const QUICK_CHIPS = [
-  { slug: 'invoice-po-reconcile', label: 'Reconcile Invoice' },
-  { slug: 'three-way-match-ap', label: '3-Way AP Match' },
-  { slug: 'inventory-exception-guard', label: 'Night Shift Stock Scan' },
-  { slug: 'contract-clause-auditor', label: 'Audit Contracts' },
-];
 
 export function QuickStartBar() {
   const store = useCommandStore();
   const [collapsed, setCollapsed] = useState(false);
-  const [busySlug, setBusySlug] = useState<string | null>(null);
 
   const agents = Object.values(store.agents);
   const activeAgent = agents.find((a) => a.visualState === 'streaming');
@@ -26,7 +17,7 @@ export function QuickStartBar() {
       ? `${activeAgent.label} is running — watching live tool conduits`
       : errorAgent
         ? `${errorAgent.label} reported an error — inspect transcript`
-        : 'System ready — click a workflow chip or issue a directive below';
+        : 'System ready — configure crew or issue a directive below';
 
   const statusDot = pendingApproval
     ? 'bg-amber-400 shadow-[0_0_8px_#f59e0b]'
@@ -35,16 +26,6 @@ export function QuickStartBar() {
       : errorAgent
         ? 'bg-rose-500 shadow-[0_0_8px_#ef4444]'
         : 'bg-emerald-400 shadow-[0_0_6px_#34d399]';
-
-  const triggerChip = async (slug: string) => {
-    setBusySlug(slug);
-    try {
-      await runErpWorkflow(slug, store.selectedAgentId || 'agent');
-      commandActions.refresh();
-    } finally {
-      setBusySlug(null);
-    }
-  };
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-4">
@@ -60,25 +41,45 @@ export function QuickStartBar() {
             className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
           >
             <Sparkles className="h-3 w-3 text-cyan-400" />
-            <span>Quick-Start</span>
+            <span>Quick Actions</span>
             {collapsed ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
           </button>
         </div>
 
         {!collapsed && (
           <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
-            {QUICK_CHIPS.map((chip) => (
-              <button
-                key={chip.slug}
-                type="button"
-                disabled={busySlug !== null}
-                onClick={() => void triggerChip(chip.slug)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/75 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-950/35 hover:text-cyan-100 disabled:opacity-45"
-              >
-                <Zap className="h-3 w-3 text-cyan-400" />
-                {busySlug === chip.slug ? 'Running…' : chip.label}
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => commandActions.setNewProjectWizardOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/75 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-950/35 hover:text-cyan-100"
+            >
+              <FolderPlus className="h-3 w-3 text-cyan-400" />
+              New Workspace
+            </button>
+            <button
+              type="button"
+              onClick={() => commandActions.setCrewModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/75 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-950/35 hover:text-cyan-100"
+            >
+              <Users className="h-3 w-3 text-emerald-400" />
+              Crew
+            </button>
+            <button
+              type="button"
+              onClick={() => commandActions.setProvidersModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/75 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-950/35 hover:text-cyan-100"
+            >
+              <Cpu className="h-3 w-3 text-violet-400" />
+              Engines
+            </button>
+            <button
+              type="button"
+              onClick={() => void commandActions.openProjectFolder('project')}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/75 px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-cyan-400/60 hover:bg-cyan-950/35 hover:text-cyan-100"
+            >
+              <FolderOpen className="h-3 w-3 text-amber-400" />
+              Open Folder
+            </button>
           </div>
         )}
       </div>

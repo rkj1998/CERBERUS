@@ -273,6 +273,8 @@ export interface AgentNode {
   reasoningEffort?: ReasoningEffort;
   approvalMode?: 'ask' | 'auto' | 'auto_edit' | 'full';
   dispatchTimeoutSec?: number;
+  maxRunUsd?: number;
+  maxTurns?: number;
   executionProfile?: 'standard' | 'safe-cell' | 'full-access' | 'trusted-project' | 'this-computer' | 'station-gear';
   capabilities?: string[];
   avatarId?: string;

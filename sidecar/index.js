@@ -1001,7 +1001,7 @@ const MAX_CONCURRENT_AGENTS = resolveKnob('maxConcurrentAgents');   // P1-9: env
 const ORCH_PER_WORKER = num(ENV('BUDGET_PER_WORKER'), 0);
 // Per-worker tool-turn ceiling (Milestone G.2: defaults to 14 steps with a step-13 wrap-up synthesis prompt in loop.js
 // so parallel sub-agent research workers return cleanly well before the 480s wall-clock timeout).
-const ORCH_WORKER_MAX_ITERS = num(ENV('WORKER_MAX_ITERS'), 14);
+const ORCH_WORKER_MAX_ITERS = num(ENV('WORKER_MAX_ITERS'), 40);
 // Background-worker LIVENESS (Step 2 F3, subagents.js checkStalls): a worker that emits no progress (tokens, tool
 // calls/results, cost) for this long is stopped and marked stale. A no-progress check, NOT a duration cap — a worker
 // that keeps producing runs as long as it needs. While one of its tool calls is in flight the longer IN_TOOL window
@@ -2789,6 +2789,18 @@ function normalizeDispatchTimeoutSec(v) {
   return Math.max(60, Math.min(1800, n));
 }
 
+function normalizeNonNegNum(v) {
+  if (v == null || v === '') return 0;
+  const n = Number(v);
+  return (Number.isFinite(n) && n > 0) ? n : 0;
+}
+
+function normalizeMaxTurns(v) {
+  if (v == null || v === '') return 0;
+  const n = Math.floor(Number(v));
+  return (Number.isFinite(n) && n > 0) ? Math.min(500, n) : 0;
+}
+
 function normalizeVertexModelSlug(providerId, model) {
   const m = String(model || '').trim();
   if (String(providerId || '').trim().toLowerCase() === 'vertex' && m.toLowerCase() === 'gemini-4-helium') {
@@ -2821,6 +2833,8 @@ function replaceAgentRoster(list) {
       role,
       approvalMode: approvalMode,   // per-agent consent posture: 'full' bypasses the gate (see runOnce)
       dispatchTimeoutSec: normalizeDispatchTimeoutSec(a && a.dispatchTimeoutSec),
+      maxRunUsd: normalizeNonNegNum(a && a.maxRunUsd),
+      maxTurns: normalizeMaxTurns(a && a.maxTurns),
       executionProfile: normalizeCerberusProfile(a && a.executionProfile, {
         approvalMode,
         backendId: process.env.STARNET_EXEC_BACKEND || process.env.SKYNET_EXEC_BACKEND || 'local'
@@ -2877,7 +2891,7 @@ function loadAgentRoster() {
 // P1.1: the fields saveAgentRoster() rebuilds from the live Map — the KNOWN shape. Preserved unknown fields (any
 // key a newer frontend added that this sidecar doesn't model) are spread UNDER these on save, so they survive a
 // re-save by older code rather than being dropped. agentId is always rebuilt (identity), never preserved raw.
-const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'fallbackProvider', 'fallbackModel', 'dispatchTimeoutSec', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'avatarId', 'avatarColor', 'baySlot', 'cacheEnabled', 'cacheTtlMs', 'cacheMode', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
+const ROSTER_KNOWN_FIELDS = ['agentId', 'system', 'persona', 'name', 'model', 'provider', 'fallbackProvider', 'fallbackModel', 'dispatchTimeoutSec', 'maxRunUsd', 'maxTurns', 'role', 'approvalMode', 'executionProfile', 'capabilities', 'avatarId', 'avatarColor', 'baySlot', 'cacheEnabled', 'cacheTtlMs', 'cacheMode', 'skills', 'effortSource', 'effortPicked', 'reasoningEffort', 'track'];
 // saveAgentRoster(updatedAt?) — persist the live roster. The optional updatedAt is the CLIENT's freshness stamp
 // (from POST /api/roster body.updatedAt); handleRoster passes it after its anti-clobber gate accepts a push, so the
 // stored envelope records the exact stamp we accepted (a later push older than it is refused). Server-internal
@@ -2899,6 +2913,8 @@ function saveAgentRoster(updatedAt) {
         role: a.role || '',
         approvalMode: normalizeApprovalMode(a.approvalMode),
         dispatchTimeoutSec: normalizeDispatchTimeoutSec(a.dispatchTimeoutSec),
+        maxRunUsd: normalizeNonNegNum(a.maxRunUsd),
+        maxTurns: normalizeMaxTurns(a.maxTurns),
         executionProfile: normalizeCerberusProfile(a.executionProfile, { approvalMode: a.approvalMode, backendId: executionEnvironment && executionEnvironment.backendId }),
         capabilities: normalizeCapabilitiesList(a.capabilities, isPrimaryLeadAgent(agentId, a)),
         avatarId: a.avatarId || '',
@@ -24160,6 +24176,12 @@ async function handleRosterPatch(req, res, agentId) {
   const nextDispatchTimeoutSec = body.dispatchTimeoutSec !== undefined
     ? normalizeDispatchTimeoutSec(body.dispatchTimeoutSec)
     : normalizeDispatchTimeoutSec(prev.dispatchTimeoutSec);
+  const nextMaxRunUsd = body.maxRunUsd !== undefined
+    ? normalizeNonNegNum(body.maxRunUsd)
+    : normalizeNonNegNum(prev.maxRunUsd);
+  const nextMaxTurns = body.maxTurns !== undefined
+    ? normalizeMaxTurns(body.maxTurns)
+    : normalizeMaxTurns(prev.maxTurns);
   const nextReasoningEffort = body.reasoningEffort !== undefined ? (normalizeReasoningEffort(body.reasoningEffort) || null) : prev.reasoningEffort;
   const nextCaps = Array.isArray(body.capabilities)
     ? normalizeCapabilitiesList(body.capabilities, primary)
@@ -24190,6 +24212,8 @@ async function handleRosterPatch(req, res, agentId) {
     fallbackProvider: nextFallbackProvider,
     fallbackModel: nextFallbackModel,
     dispatchTimeoutSec: nextDispatchTimeoutSec,
+    maxRunUsd: nextMaxRunUsd,
+    maxTurns: nextMaxTurns,
     reasoningEffort: nextReasoningEffort,
     approvalMode: nextApproval,
     executionProfile: nextProfile,
@@ -27341,7 +27365,9 @@ async function runOnceCore(o) {
   // The per-run cap the loop enforces (billing-class.js runBillingFor): the caller's o.maxCostUsd (a delegated worker's
   // perWorker), else PER RUN for a dollar payer (0/∞ => ungoverned); a plan or local run is not capped at an imaginary
   // figure (2026-07-23, Andrew-approved); a line hop's o.ceilingUsd only ever LOWERS a dollar payer's cap (QA 2026-10-02).
-  const runBilling = billing.runBillingFor({ providerId, callerCapUsd: o.maxCostUsd, ceilingUsd: o.ceilingUsd, perRunUsd: effectiveCaps.perRun });
+  const recLimits = agentRoster.get(String(agentId || '')) || {};
+  const effectiveCallerCapUsd = (o.maxCostUsd > 0 && isFinite(o.maxCostUsd)) ? o.maxCostUsd : (recLimits.maxRunUsd > 0 ? recLimits.maxRunUsd : o.maxCostUsd);
+  const runBilling = billing.runBillingFor({ providerId, callerCapUsd: effectiveCallerCapUsd, ceilingUsd: o.ceilingUsd, perRunUsd: effectiveCaps.perRun });
   const runRoutes = [runBilling.classify];   // every route this run ran on (the finalizer's row class); onFallback adds a provider fallback's
   let runCapUsd = runBilling.runCapUsd;
   // a Claude Code call that billed nothing per call keeps the payer's answer fresh for the rest of the run (cli-payer.js noteCall)
@@ -27360,8 +27386,10 @@ async function runOnceCore(o) {
   // worker's ORCH_WORKER_MAX_ITERS) is honored, but may only LOWER the ceiling. Without this the value
   // orchestration.js has always passed was silently dropped and every worker ran the lead's full budget.
   const stationMaxIters = (CAPS.maxIters > 0 && isFinite(CAPS.maxIters)) ? CAPS.maxIters : Infinity;
-  const runMaxIters = (o.maxIters > 0 && isFinite(o.maxIters))
-    ? Math.max(1, Math.min(Math.floor(o.maxIters), stationMaxIters))
+  const agentMaxTurns = (recLimits.maxTurns > 0 && isFinite(recLimits.maxTurns)) ? Math.floor(recLimits.maxTurns) : 0;
+  const requestedIters = (o.maxIters > 0 && isFinite(o.maxIters)) ? o.maxIters : agentMaxTurns;
+  const runMaxIters = (requestedIters > 0 && isFinite(requestedIters))
+    ? Math.max(1, Math.min(Math.floor(requestedIters), stationMaxIters))
     : stationMaxIters;
   // WHO IS MANAGED (issue #6, 2026-08-30): only a run whose spend actually lands on the managed account.
   // On a device-LINKED station that is solely the 'starnet' relay provider — a BYOK run (own Gemini/OpenAI/…
@@ -35387,6 +35415,7 @@ async function handleProjectCreate(req, res) {
     name: body.name,
     goal: body.goal,
     blueprintId: body.blueprintId,
+    theme: body.theme,
     provider: body.provider,
     model: body.model,
     defaultProvider: provOpts.defaultProvider,

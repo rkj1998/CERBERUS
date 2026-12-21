@@ -902,6 +902,7 @@ export async function createProjectApi(input: {
   name: string;
   goal?: string;
   blueprintId: string;
+  theme?: string;
   provider?: string;
   model?: string;
 }): Promise<Record<string, unknown>> {

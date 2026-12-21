@@ -1520,8 +1520,8 @@
               // Commander past the lead's end instead of being denied by it, and still fail closed on the consent timeout
               detachedConsent: o2.background === true,
               extraObjects: kitFor(job.builder),   // + the LENT BUILDER when the lead dispatched it with builder:true
-              maxCostUsd: perWorker,           // a runaway worker can't blow the lead's per-run ceiling
-              maxIters: bound ? lowerPositive(workerMaxIters, bound.maxIters) : workerMaxIters,
+              maxCostUsd: (job.ident && job.ident.maxRunUsd > 0) ? job.ident.maxRunUsd : perWorker,
+              maxIters: bound ? lowerPositive((job.ident && job.ident.maxTurns > 0) ? job.ident.maxTurns : workerMaxIters, bound.maxIters) : ((job.ident && job.ident.maxTurns > 0) ? job.ident.maxTurns : workerMaxIters),
               maxToolCalls: bound ? bound.maxTools : undefined,
               onlyHost: job.onlyHost || undefined,   // the lead's host scope (hostScopeOf); the run host enforces it
               steer: typeof o2.steer === 'function' ? o2.steer : undefined

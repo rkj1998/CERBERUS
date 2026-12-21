@@ -1659,6 +1659,8 @@ function mapRawRosterAgents(raw: Array<Record<string, unknown>>, replaceAll: boo
       reasoningEffort: (r.reasoningEffort ? String(r.reasoningEffort) : prev.reasoningEffort || '') as AgentNode['reasoningEffort'],
       approvalMode: (r.approvalMode as AgentNode['approvalMode']) || prev.approvalMode,
       dispatchTimeoutSec: typeof r.dispatchTimeoutSec === 'number' ? r.dispatchTimeoutSec : (prev.dispatchTimeoutSec ?? 480),
+      maxRunUsd: typeof r.maxRunUsd === 'number' ? r.maxRunUsd : (prev.maxRunUsd ?? 0),
+      maxTurns: typeof r.maxTurns === 'number' ? r.maxTurns : (prev.maxTurns ?? 0),
       executionProfile: (r.executionProfile as AgentNode['executionProfile']) || prev.executionProfile,
       capabilities: Array.isArray(r.capabilities) ? r.capabilities.map(String) : prev.capabilities,
       avatarId: r.avatarId ? String(r.avatarId) : prev.avatarId,
@@ -2191,6 +2193,8 @@ export const commandActions = {
     avatarColor?: string;
     approvalMode?: 'ask' | 'auto' | 'full';
     dispatchTimeoutSec?: number;
+    maxRunUsd?: number;
+    maxTurns?: number;
     executionProfile?: AgentNode['executionProfile'];
     capabilities: string[];
     baySlot?: number;
@@ -2213,6 +2217,8 @@ export const commandActions = {
       avatarColor: spec.avatarColor || '',
       approvalMode: spec.approvalMode || 'ask',
       ...(typeof spec.dispatchTimeoutSec === 'number' ? { dispatchTimeoutSec: spec.dispatchTimeoutSec } : {}),
+      ...(typeof spec.maxRunUsd === 'number' ? { maxRunUsd: spec.maxRunUsd } : {}),
+      ...(typeof spec.maxTurns === 'number' ? { maxTurns: spec.maxTurns } : {}),
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
       baySlot: spec.baySlot,
@@ -2261,6 +2267,8 @@ export const commandActions = {
       baySlot?: number;
       approvalMode?: 'ask' | 'auto' | 'full';
       dispatchTimeoutSec?: number;
+      maxRunUsd?: number;
+      maxTurns?: number;
       executionProfile?: AgentNode['executionProfile'];
       capabilities: string[];
       cacheEnabled?: boolean;
@@ -2285,6 +2293,8 @@ export const commandActions = {
       ...(spec.cacheMode ? { cacheMode: spec.cacheMode } : {}),
       approvalMode: spec.approvalMode || 'ask',
       ...(typeof spec.dispatchTimeoutSec === 'number' ? { dispatchTimeoutSec: spec.dispatchTimeoutSec } : {}),
+      ...(typeof spec.maxRunUsd === 'number' ? { maxRunUsd: spec.maxRunUsd } : {}),
+      ...(typeof spec.maxTurns === 'number' ? { maxTurns: spec.maxTurns } : {}),
       executionProfile: spec.executionProfile || 'trusted-project',
       capabilities: spec.capabilities,
     });
@@ -2310,6 +2320,8 @@ export const commandActions = {
         cacheMode: (srv.cacheMode === 'strict' ? 'strict' : (spec.cacheMode || prev.cacheMode || 'exact_and_normalized')) as AgentCacheMode,
         approvalMode: (srv.approvalMode as AgentNode['approvalMode']) || spec.approvalMode || 'ask',
         dispatchTimeoutSec: typeof srv.dispatchTimeoutSec === 'number' ? srv.dispatchTimeoutSec : (typeof spec.dispatchTimeoutSec === 'number' ? spec.dispatchTimeoutSec : (prev.dispatchTimeoutSec ?? 480)),
+        maxRunUsd: typeof srv.maxRunUsd === 'number' ? srv.maxRunUsd : (typeof spec.maxRunUsd === 'number' ? spec.maxRunUsd : (prev.maxRunUsd ?? 0)),
+        maxTurns: typeof srv.maxTurns === 'number' ? srv.maxTurns : (typeof spec.maxTurns === 'number' ? spec.maxTurns : (prev.maxTurns ?? 0)),
         executionProfile: (srv.executionProfile as AgentNode['executionProfile']) || spec.executionProfile || 'trusted-project',
         capabilities: Array.isArray(srv.capabilities) ? srv.capabilities.map(String) : spec.capabilities,
         updatedAt: Date.now(),
@@ -2612,6 +2624,7 @@ export const commandActions = {
     name: string;
     goal?: string;
     blueprintId: string;
+    theme?: string;
     provider?: string;
     model?: string;
   }) {

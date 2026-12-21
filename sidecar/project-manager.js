@@ -23,232 +23,16 @@ const DEFAULT_PROJECT_ID = 'default';
 
 const PROJECT_BLUEPRINTS = [
   {
-    id: 'ap-invoice-audit',
-    name: 'AP & Invoice Audit',
-    tagline: 'Three-way invoice reconciliation, variance gating & vendor memos.',
-    theme: 'midnight-slate',
-    preset: 'department-cubicles',
-    accent: '#f59e0b',
-    starterFiles: [
-      {
-        name: 'sample-invoices.csv',
-        content:
-          'invoice_id,po_number,vendor,sku,qty_invoiced,unit_price\n' +
-          'INV-2026-9012,PO-4019,Apex Titanium Supply,TI-VALVE-400,20,157.50\n' +
-          'INV-2026-9012,PO-4019,Apex Titanium Supply,OBS-SEAL-90,55,12.50\n',
-      },
-      {
-        name: 'AP-AUDIT-RUNBOOK.md',
-        content:
-          '# AP & Invoice Audit Runbook\n\n' +
-          '1. Read incoming vendor invoices from `workspace/sample-invoices.csv`.\n' +
-          '2. Cross-check unit prices and received quantities against Purchase Orders.\n' +
-          '3. Pause at the Zero-Trust Approval Gate whenever variance exceeds $50 or 2%.\n',
-      },
-    ],
-    crew: [
-      {
-        agentId: 'ap-auditor',
-        name: 'AP-AUDITOR',
-        role: 'AP Reconciliation Specialist',
-        persona: 'Strict three-way AP auditor. Flags every unit price or quantity variance and never posts unapproved entries.',
-        avatarId: 'auditor',
-        avatarColor: '#f59e0b',
-        baySlot: 1,
-        capabilities: ['cabinet', 'mcp', 'outbox', 'delegation'],
-        cacheEnabled: true,
-      },
-      {
-        agentId: 'gl-controller',
-        name: 'GL-CONTROLLER',
-        role: 'GL & Variance Controller',
-        persona: 'Reconciles ledger entries, prepares journal adjustments, and verifies audit trail completeness.',
-        avatarId: 'strategist',
-        avatarColor: '#38bdf8',
-        baySlot: 2,
-        capabilities: ['cabinet', 'mcp', 'outbox'],
-        cacheEnabled: true,
-      },
-      {
-        agentId: 'vendor-ops',
-        name: 'VENDOR-OPS',
-        role: 'Vendor Comms & Credit Memos',
-        persona: 'Drafts crisp discrepancy notices and credit memo requests into OUTBOX for operator review.',
-        avatarId: 'analyst',
-        avatarColor: '#10b981',
-        baySlot: 3,
-        capabilities: ['cabinet', 'outbox', 'dish'],
-        cacheEnabled: false,
-      },
-    ],
-  },
-  {
-    id: 'legal-contract-review',
-    name: 'Legal & Contract Review',
-    tagline: 'Clause risk extraction, liability caps, renewal traps & compliance review.',
-    theme: 'warm-executive',
-    preset: 'executive-suite',
-    accent: '#8b5cf6',
-    starterFiles: [
-      {
-        name: 'MSA-Summary-Draft.md',
-        content:
-          '# Master Services Agreement — Key Terms\n\n' +
-          '- **Auto-Renewal:** 12 months unless terminated 60 days prior.\n' +
-          '- **Payment Terms:** Net 45 days from invoice receipt.\n' +
-          '- **Liability Cap:** 12 months of fees paid.\n',
-      },
-      {
-        name: 'Clause-Risk-Checklist.md',
-        content:
-          '# Contract Clause Audit Checklist\n\n' +
-          '- [ ] Auto-renewal notice window <= 30 days\n' +
-          '- [ ] Mutual indemnification & liability cap verified\n' +
-          '- [ ] Data processing & confidentiality schedules attached\n',
-      },
-    ],
-    crew: [
-      {
-        agentId: 'counsel',
-        name: 'COUNSEL',
-        role: 'Contract & Clause Reviewer',
-        persona: 'Read-only legal analyst extracting renewal deadlines, Net terms, indemnity scope, and liability caps.',
-        avatarId: 'diplomat',
-        avatarColor: '#8b5cf6',
-        baySlot: 1,
-        capabilities: ['cabinet', 'outbox', 'delegation'],
-        cacheEnabled: true,
-      },
-      {
-        agentId: 'compliance-guard',
-        name: 'COMPLIANCE-GUARD',
-        role: 'Policy & Regulatory Auditor',
-        persona: 'Audits NDAs, DPAs, and SOC2/GDPR vendor requirements, staging structured risk scorecards.',
-        avatarId: 'sentinel',
-        avatarColor: '#f43f5e',
-        baySlot: 2,
-        capabilities: ['cabinet', 'mcp', 'outbox'],
-        cacheEnabled: true,
-      },
-    ],
-  },
-  {
-    id: 'engineering-qa-sprint',
-    name: 'Engineering & QA Sprint',
-    tagline: 'Architecture review, automated test matrices & zero-regression shipping.',
-    theme: 'emerald-terminal',
-    preset: 'high-density-ops',
-    accent: '#10b981',
-    starterFiles: [
-      {
-        name: 'SPRINT-BRIEF.md',
-        content:
-          '# Engineering Sprint Brief\n\n' +
-          '- **Goal:** Deliver resilient API endpoints with full unit & integration test coverage.\n' +
-          '- **Gate:** Zero regressions and clean static analysis before merge.\n',
-      },
-      {
-        name: 'QA-TEST-MATRIX.md',
-        content:
-          '# QA Verification Matrix\n\n' +
-          '| Suite | Scope | Target |\n' +
-          '| --- | --- | --- |\n' +
-          '| Unit | Core logic | 100% pass |\n' +
-          '| E2E | Browser & API | 0 console errors |\n',
-      },
-    ],
-    crew: [
-      {
-        agentId: 'architect',
-        name: 'ARCHITECT',
-        role: 'Systems & Code Architect',
-        persona: 'Designs modular interfaces, reviews diffs for edge cases, and enforces clean conventions.',
-        avatarId: 'architect',
-        avatarColor: '#38bdf8',
-        baySlot: 1,
-        capabilities: ['cabinet', 'workbench', 'outbox', 'delegation'],
-        cacheEnabled: true,
-      },
-      {
-        agentId: 'qa-sentinel',
-        name: 'QA-SENTINEL',
-        role: 'Automated QA & Test Engineer',
-        persona: 'Builds deterministic test harnesses, verifies browser flows, and catches subtle regressions.',
-        avatarId: 'engineer',
-        avatarColor: '#f59e0b',
-        baySlot: 2,
-        capabilities: ['cabinet', 'workbench', 'browser', 'outbox'],
-        cacheEnabled: false,
-      },
-      {
-        agentId: 'release-ops',
-        name: 'RELEASE-OPS',
-        role: 'Release & Build Engineer',
-        persona: 'Maintains build reproducibility, security checks, and clean changelog/release packaging.',
-        avatarId: 'operator',
-        avatarColor: '#10b981',
-        baySlot: 3,
-        capabilities: ['cabinet', 'workbench', 'outbox'],
-        cacheEnabled: true,
-      },
-    ],
-  },
-  {
-    id: 'research-intel-desk',
-    name: 'Research & Intel Desk',
-    tagline: 'Market intelligence, competitive synthesis & verified source briefs.',
-    theme: 'daylight-studio',
-    preset: 'minimalist-zen',
-    accent: '#38bdf8',
-    starterFiles: [
-      {
-        name: 'RESEARCH-BRIEF.md',
-        content:
-          '# Research & Intelligence Brief\n\n' +
-          '- **Objective:** Synthesize primary sources into an executive decision memo.\n' +
-          '- **Standard:** Every claim linked to a verifiable source.\n',
-      },
-      {
-        name: 'SOURCE-TRACKER.csv',
-        content: 'source_id,title,category,status\nSRC-01,Primary Market Benchmark,Industry,Pending\n',
-      },
-    ],
-    crew: [
-      {
-        agentId: 'lead-analyst',
-        name: 'LEAD-ANALYST',
-        role: 'Market & Competitive Analyst',
-        persona: 'Synthesizes findings into crisp executive briefs, comparison tables, and actionable insights.',
-        avatarId: 'strategist',
-        avatarColor: '#38bdf8',
-        baySlot: 1,
-        capabilities: ['cabinet', 'dish', 'outbox', 'delegation'],
-        cacheEnabled: true,
-      },
-      {
-        agentId: 'field-scout',
-        name: 'FIELD-SCOUT',
-        role: 'Source Discovery & Fact Checker',
-        persona: 'Gathers primary sources, cross-checks statistics, and logs citations into workspace files.',
-        avatarId: 'scout',
-        avatarColor: '#10b981',
-        baySlot: 2,
-        capabilities: ['cabinet', 'dish', 'browser', 'outbox'],
-        cacheEnabled: true,
-      },
-    ],
-  },
-  {
     id: 'custom-overseer',
-    name: 'Custom — Ask Overseer',
-    tagline: 'Blank isolated studio — let OVERSEER design a tailored squad on demand.',
+    name: 'Custom Workspace',
+    tagline: 'Clean isolated studio — start with OVERSEER and define your own crew or provision specialists on demand.',
     theme: 'midnight-slate',
     preset: 'department-cubicles',
     accent: '#22d3ee',
     starterFiles: [
       {
         name: 'PROJECT-GOAL.md',
-        content: '# Custom Project Workspace\n\nDescribe your mission to `@OVERSEER` to auto-provision specialist agents and 3D cubicles.\n',
+        content: '# Custom Project Workspace\n\nDefine your mission, roles, verification gates, and constraints, or send a directive to `@OVERSEER`.\n',
       },
     ],
     crew: [],
@@ -660,7 +444,7 @@ function makeProjectManager(opts) {
     };
   }
 
-  function createProject({ name, goal, blueprintId, provider, model, defaultProvider, defaultModel, permissionMode }) {
+  function createProject({ name, goal, blueprintId, theme, provider, model, defaultProvider, defaultModel, permissionMode }) {
     const cleanName = String(name || '').trim().slice(0, 64);
     if (!cleanName) return { ok: false, error: 'Project name is required' };
     const bp = PROJECT_BLUEPRINTS.find((b) => b.id === blueprintId) || PROJECT_BLUEPRINTS[0];
@@ -671,6 +455,7 @@ function makeProjectManager(opts) {
 
     const dirs = ensureDirs(id);
     const now = Date.now();
+    const resolvedTheme = String(theme || bp.theme || 'midnight-slate').trim();
     const resolvedProvider = String(provider || defaultProvider || 'openrouter').trim();
     const resolvedModel = String(model || defaultModel || 'google/gemini-4-hydrogen').trim();
     const resolvedPermissionMode = normalizePermissionMode(permissionMode);
@@ -733,7 +518,7 @@ function makeProjectManager(opts) {
     // Build initial 3D layout with tiled cubicles for spawned specialists (or preset default if custom)
     const layoutItems = specialistAgents.length ? buildCubicleItemsForCrew(specialistAgents) : null;
     const layout = {
-      theme: bp.theme,
+      theme: resolvedTheme,
       preset: bp.preset,
       items: layoutItems,
       updatedAt: new Date(now).toISOString(),
@@ -746,7 +531,7 @@ function makeProjectManager(opts) {
       name: cleanName,
       goal: String(goal || bp.tagline).trim().slice(0, 320),
       blueprintId: bp.id,
-      theme: bp.theme,
+      theme: resolvedTheme,
       preset: bp.preset,
       defaultProvider: resolvedProvider,
       defaultModel: resolvedModel,
